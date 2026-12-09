@@ -1770,9 +1770,11 @@ async def run_clear_queue_from_button(interaction, queue_name):
 
     target_channel = bot.get_channel(queue_channel_id) if queue_channel_id else interaction.channel
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
-    await create_queue_message(target_channel, replace_existing=True)
+    await delete_queue_message()
+    await update_queue_message()
+    await ensure_queue_launcher(repost=True)
     await interaction.followup.send(
-        f"5v5 queue cleared and refreshed. Refunded active bets: **{refunded_bets}**",
+        "Queue cleared. Choose a queue type using the four buttons in #queues.",
         ephemeral=True
     )
 
@@ -1840,7 +1842,7 @@ class QueueLauncherView(discord.ui.View):
         await self.start_selected(interaction, "mayram")
 
 
-async def ensure_queue_launcher():
+async def ensure_queue_launcher(repost=False):
     guild = bot.get_guild(1515283503657259108)
     if guild is None:
         return
@@ -1854,8 +1856,11 @@ async def ensure_queue_launcher():
     if row:
         try:
             message = await channel.fetch_message(row[0])
-            await message.edit(embed=embed,view=QueueLauncherView())
-            return
+            if repost:
+                await message.delete()
+            else:
+                await message.edit(embed=embed,view=QueueLauncherView())
+                return
         except discord.NotFound:
             pass
     message = await channel.send(embed=embed,view=QueueLauncherView())
@@ -3633,6 +3638,8 @@ async def clearqueue(ctx):
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
 
     await delete_queue_message()
+    await update_queue_message()
+    await ensure_queue_launcher(repost=True)
 
     await send_embed(
         ctx,
