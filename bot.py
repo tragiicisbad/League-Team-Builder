@@ -1814,16 +1814,30 @@ class QueueLauncherView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.select(placeholder="Start a queue", custom_id="pcl_queue_launcher", options=[
-        discord.SelectOption(label=label, value=key) for key,label in QUEUE_TYPES.items()])
-    async def choose(self, interaction, select):
+    async def start_selected(self, interaction, queue_type):
         await interaction.response.defer(ephemeral=True)
         async with queue_start_lock:
             if queue_message_id or queue_locked or player_queue:
                 await interaction.followup.send("There is already an active queue or game.", ephemeral=True)
                 return
-            await create_queue_message(interaction.channel, replace_existing=False, queue_type=select.values[0])
+            await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
         await interaction.followup.send("Queue started.", ephemeral=True)
+
+    @discord.ui.button(label="Open - All Ranks", style=discord.ButtonStyle.primary, custom_id="pcl_queue_open", row=0)
+    async def open_queue(self, interaction, button):
+        await self.start_selected(interaction, "open")
+
+    @discord.ui.button(label="Emerald and Below", style=discord.ButtonStyle.success, custom_id="pcl_queue_emerald", row=0)
+    async def emerald_queue(self, interaction, button):
+        await self.start_selected(interaction, "emerald")
+
+    @discord.ui.button(label="Diamond and Up", style=discord.ButtonStyle.primary, custom_id="pcl_queue_diamond", row=1)
+    async def diamond_queue(self, interaction, button):
+        await self.start_selected(interaction, "diamond")
+
+    @discord.ui.button(label="Mayrams", style=discord.ButtonStyle.secondary, custom_id="pcl_queue_mayram", row=1)
+    async def mayram_queue(self, interaction, button):
+        await self.start_selected(interaction, "mayram")
 
 
 async def ensure_queue_launcher():
