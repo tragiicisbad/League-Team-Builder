@@ -64,6 +64,22 @@ VERIFIED_ROLE_NAME = "Verified"
 GAMETIME_CHANNEL_NAME = "queues"
 QUEUE_TYPES = {"open":"Open - All Ranks", "emerald":"Emerald and Below", "diamond":"Diamond and Up", "mayram":"Mayrams"}
 QUEUE_TYPES["captains"] = "Captains Draft"
+QUEUE_THEMES = {
+    "open": ("🌐", 0x38BDF8),
+    "emerald": ("💚", 0x22C55E),
+    "diamond": ("💎", 0x818CF8),
+    "mayram": ("🔥", 0xF97316),
+    "captains": ("👑", 0xFACC15),
+}
+
+
+def queue_heading():
+    return f"{QUEUE_THEMES[active_queue_type][0]} {QUEUE_TYPES[active_queue_type]}"
+
+
+def queue_color():
+    return QUEUE_THEMES[active_queue_type][1]
+
 captain_draft = None
 active_queue_type = "open"
 queue_start_lock = asyncio.Lock()
@@ -1360,7 +1376,7 @@ def calculate_current_team_totals():
 
 def build_teams_embed(title="Balanced Teams Generated", description=None):
     if active_queue_type == "mayram":
-        embed = discord.Embed(title="Mayrams - Balanced Teams", description="No lane assignments. Mayrams do not change lane ratings.", color=COLOR_SUCCESS)
+        embed = discord.Embed(title=f"{queue_heading()} - Balanced Teams", description="No lane assignments. Mayrams do not change lane ratings.", color=queue_color())
         for label, team in (("Blue",last_blue_team),("Red",last_red_team)):
             embed.add_field(name=f"{label} Team - {sum(p['rating'] for p in team)} Rating", value="\n".join(f"<@{p['discord_id']}> - {p['rating']}" for p in team), inline=True)
         return embed
@@ -1379,9 +1395,9 @@ def build_teams_embed(title="Balanced Teams Generated", description=None):
         )
 
     embed = discord.Embed(
-        title=title,
+        title=f"{queue_heading()} | {title}",
         description=description,
-        color=COLOR_SUCCESS
+        color=queue_color()
     )
 
     embed.add_field(
@@ -1619,11 +1635,11 @@ def build_queue_embed():
     lock_status = "🔒 Locked" if queue_locked else "🔓 Open"
 
     embed = discord.Embed(
-        title=f"{QUEUE_TYPES[active_queue_type]} Queue ({len(player_queue)}/{MAX_QUEUE_SIZE}) — {lock_status}",
+        title=f"{queue_heading()} Queue ({len(player_queue)}/{MAX_QUEUE_SIZE}) — {lock_status}",
         description=(
             "React with ✅ to join. First 10 are active. Extra players go to waitlist."
         ),
-        color=COLOR_QUEUE
+        color=queue_color()
     )
 
     if not player_queue:
@@ -1932,7 +1948,7 @@ class CaptainDraftView(discord.ui.View):
         return True
 
     def embed(self):
-        embed = discord.Embed(title="Captains Draft",description="Staff may replace either captain before starting. Snake draft: Blue, Red, Red, Blue, Blue, Red, Red, Blue.",color=COLOR_QUEUE)
+        embed = discord.Embed(title="👑 Captains Draft",description="Staff may replace either captain before starting. Snake draft: Blue, Red, Red, Blue, Blue, Red, Red, Blue.",color=QUEUE_THEMES["captains"][1])
         for side,label in enumerate(("Blue","Red")):
             embed.add_field(name=f"{label} Team",value="\n".join(f"<@{uid}>" + (" (Captain)" if uid == self.captains[side] else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
         return embed
@@ -1971,23 +1987,23 @@ class QueueLauncherView(discord.ui.View):
             await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
         await interaction.followup.send("Queue started.", ephemeral=True)
 
-    @discord.ui.button(label="Open - All Ranks", style=discord.ButtonStyle.primary, custom_id="pcl_queue_open", row=0)
+    @discord.ui.button(label="Open - All Ranks", emoji="🌐", style=discord.ButtonStyle.primary, custom_id="pcl_queue_open", row=0)
     async def open_queue(self, interaction, button):
         await self.start_selected(interaction, "open")
 
-    @discord.ui.button(label="Emerald and Below", style=discord.ButtonStyle.success, custom_id="pcl_queue_emerald", row=0)
+    @discord.ui.button(label="Emerald and Below", emoji="💚", style=discord.ButtonStyle.success, custom_id="pcl_queue_emerald", row=0)
     async def emerald_queue(self, interaction, button):
         await self.start_selected(interaction, "emerald")
 
-    @discord.ui.button(label="Diamond and Up", style=discord.ButtonStyle.primary, custom_id="pcl_queue_diamond", row=1)
+    @discord.ui.button(label="Diamond and Up", emoji="💎", style=discord.ButtonStyle.primary, custom_id="pcl_queue_diamond", row=1)
     async def diamond_queue(self, interaction, button):
         await self.start_selected(interaction, "diamond")
 
-    @discord.ui.button(label="Mayrams", style=discord.ButtonStyle.secondary, custom_id="pcl_queue_mayram", row=1)
+    @discord.ui.button(label="Mayrams", emoji="🔥", style=discord.ButtonStyle.danger, custom_id="pcl_queue_mayram", row=1)
     async def mayram_queue(self, interaction, button):
         await self.start_selected(interaction, "mayram")
 
-    @discord.ui.button(label="Captains Draft", style=discord.ButtonStyle.secondary, custom_id="pcl_queue_captains", row=2)
+    @discord.ui.button(label="Captains Draft", emoji="👑", style=discord.ButtonStyle.secondary, custom_id="pcl_queue_captains", row=2)
     async def captains_queue(self, interaction, button):
         await self.start_selected(interaction, "captains")
 
@@ -2003,6 +2019,10 @@ async def ensure_queue_launcher(repost=False):
         conn.execute("CREATE TABLE IF NOT EXISTS queue_launcher (channel_id BIGINT PRIMARY KEY, message_id BIGINT NOT NULL)")
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
     embed = discord.Embed(title="Play a Game", description="Choose a queue below. Anyone can start one; only one queue can be active at a time.\n\nOpen: all ranks\nEmerald and Below: below Diamond IV\nDiamond and Up: Diamond IV or higher\nMayrams: rating-balanced teams without lanes\n\nRank limits use your PCL rating. All queues require signup and a 5-minute ready check.",color=COLOR_QUEUE)
+    embed.description = "Choose your game below. Anyone can start a queue; only one can be active at a time."
+    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "Matched-rating captains draft teams, then assign roles.")):
+        embed.add_field(name=f"{QUEUE_THEMES[key][0]} {QUEUE_TYPES[key]}",value=details,inline=True)
+    embed.set_footer(text="Complete signup to join. All 10 players must pass a 5-minute ready check.")
     if row:
         try:
             message = await channel.fetch_message(row[0])
@@ -2223,7 +2243,7 @@ def cancel_ready_check():
 
 def ready_check_embed(check, title="Ready Check"):
     return discord.Embed(
-        title=title,
+        title=f"{queue_heading()} | {title}",
         description=(
             "React with " + JOIN_EMOJI + " when you are ready to play.\n"
             "All 10 players must confirm within 5 minutes or the queue is canceled.\n"
@@ -2233,7 +2253,7 @@ def ready_check_embed(check, title="Ready Check"):
                 for uid in check["players"]
             )
         ),
-        color=COLOR_QUEUE
+        color=queue_color()
     )
 
 

@@ -80,3 +80,8 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .role-choice.is-avoided,.role-choice.is-avoided:hover{background:#49262d;border-color:#ee7283;color:#ffe9ed}
 .role-choice.is-avoided span{color:#ffb6c1}
 .role-choice.is-selected,.role-choice.is-selected:hover{background:#182e36;border-color:var(--cyan);color:var(--silver)}
+.queue-panel[data-queue-type="open"]{border-top:3px solid #38bdf8}
+.queue-panel[data-queue-type="emerald"]{border-top:3px solid #22c55e}
+.queue-panel[data-queue-type="diamond"]{border-top:3px solid #818cf8}
+.queue-panel[data-queue-type="mayram"]{border-top:3px solid #f97316}
+.queue-panel[data-queue-type="captains"]{border-top:3px solid #facc15}
