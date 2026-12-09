@@ -3305,6 +3305,38 @@ async def website_moderate(discord_id, body):
                 except (TypeError, ValueError):
                     raise web.HTTPBadRequest(text="Invalid player.")
                 await website_leave_queue(uid)
+            elif action == "delete_player":
+                try:
+                    uid = int(body.get("player_id"))
+                except (TypeError,ValueError):
+                    raise web.HTTPBadRequest(text="Invalid player.")
+                if body.get("confirm_id") != str(uid):
+                    raise web.HTTPBadRequest(text="Confirm the player to remove.")
+                existing = get_player(uid)
+                if not existing:
+                    raise web.HTTPNotFound(text="Player not found.")
+                if queue_locked and any(p['discord_id'] == uid for p in last_blue_team + last_red_team):
+                    raise web.HTTPConflict(text="Finish or clear the active game before removing this player.")
+                try:
+                    target = await guild.fetch_member(uid)
+                except discord.NotFound:
+                    target = None
+                except discord.HTTPException:
+                    raise web.HTTPServiceUnavailable(text="Could not check the player's Discord roles. Please retry.")
+                if target:
+                    names = set(RANK_ROLE_NAMES) | set(QUEUE_ROLE_BY_SELECTION.values()) | {VERIFIED_ROLE_NAME}
+                    roles = [role for role in target.roles if role.name in names]
+                    if roles:
+                        try:
+                            await target.remove_roles(*roles,reason=f"Signup removed by moderator {discord_id}")
+                        except discord.HTTPException:
+                            raise web.HTTPConflict(text="Cannot remove signup roles. Check bot Manage Roles permission and role order.")
+                if queue_locked and any(p['discord_id'] == uid for p in last_blue_team + last_red_team):
+                    raise web.HTTPConflict(text="This player's game just started. Finish or clear it before removal.")
+                if not remove_player_from_database(uid):
+                    raise web.HTTPNotFound(text="Player already removed.")
+                await website_leave_queue(uid)
+                await update_winrate_channel(guild)
             elif action == "rating":
                 uid = body.get("player_id")
                 ratings = body.get("ratings")

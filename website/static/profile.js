@@ -42,6 +42,47 @@
   const playerSection = make('section');
   playerSection.append(make('h3','Signup player ratings'), searchLabel, playerLabel, ratingForm);
   const modLayout = make('div'); modLayout.className = 'mod-layout'; modLayout.append(queueSection, playerSection);
+  const rosterSection = make('section'); rosterSection.className = 'mod-accounts';
+  const rosterHeading = make('h3','All registered players');
+  const rosterSearchLabel = make('label','Search players by name or Discord ID'); rosterSearchLabel.className = 'profile-field';
+  const rosterSearch = make('input'); rosterSearch.type = 'search'; rosterSearchLabel.append(rosterSearch);
+  const rosterList = make('div');
+  const rosterPager = make('div'); rosterPager.className = 'mod-actions';
+  const previousPlayers = make('button','Previous'); previousPlayers.type = 'button'; previousPlayers.className = 'button';
+  const nextPlayers = make('button','Next'); nextPlayers.type = 'button'; nextPlayers.className = 'button';
+  const rosterPageLabel = make('span');
+  rosterPager.append(previousPlayers,rosterPageLabel,nextPlayers);
+  rosterSection.append(rosterHeading,rosterSearchLabel,rosterList,rosterPager); modLayout.append(rosterSection);
+  let rosterPage = 0;
+  function renderPlayers() {
+    const players = modData?.players || [];
+    const query = rosterSearch.value.trim().toLowerCase();
+    const filtered = players.filter(p=>p.name.toLowerCase().includes(query) || p.id.includes(query));
+    const pages = Math.max(1,Math.ceil(filtered.length/25));
+    rosterPage = Math.min(rosterPage,pages-1);
+    rosterHeading.textContent = 'All registered players (' + players.length + ')';
+    rosterPageLabel.textContent = (rosterPage+1) + ' / ' + pages + ' / ' + filtered.length + ' players';
+    previousPlayers.disabled = rosterPage === 0; nextPlayers.disabled = rosterPage+1 === pages;
+    rosterList.replaceChildren();
+    filtered.slice(rosterPage*25,rosterPage*25+25).forEach(player=>{
+      const row = make('div'); row.className = 'mod-account-row';
+      const identity = make('div'); identity.append(make('strong',player.name),make('small',player.id),make('small',player.rank + ' / ' + player.rating + ' MMR'));
+      const actions = make('div'); actions.className = 'mod-actions';
+      const edit = make('button','Edit ratings'); edit.type = 'button'; edit.className = 'button';
+      edit.addEventListener('click',()=>{search.value = '';filterPlayers();playerSelect.value = player.id;showPlayer();playerSection.scrollIntoView({behavior:'smooth',block:'start'});});
+      const remove = make('button','Remove player'); remove.type = 'button'; remove.className = 'button mod-remove-player';
+      remove.addEventListener('click',()=>{
+        if (modBusy) return;
+        if (!confirm('Permanently remove ' + player.name + ' (' + player.id + ') from league signup? Their normal ratings and season record will be deleted, and signup Discord roles removed. Match history, Mayrams records, and website login are kept. They can sign up again.')) return;
+        modRequest({action:'delete_player',player_id:player.id,confirm_id:player.id});
+      });
+      actions.append(edit,remove); row.append(identity,actions); rosterList.append(row);
+    });
+    if (!filtered.length) rosterList.append(make('p','No matching players.'));
+  }
+  rosterSearch.addEventListener('input',()=>{rosterPage=0;renderPlayers();});
+  previousPlayers.addEventListener('click',()=>{rosterPage--;renderPlayers();});
+  nextPlayers.addEventListener('click',()=>{rosterPage++;renderPlayers();});
   const accountSection = make('section'); accountSection.className = 'mod-accounts';
   const accountHeading = make('h3','Website accounts');
   const accountSearchLabel = make('label','Find website account'); accountSearchLabel.className = 'profile-field';
@@ -115,12 +156,12 @@
     try {
       const response = await fetch('/api/mod', body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)} : {cache:'no-store',signal:AbortSignal.timeout(20000)});
       if (!response.ok) throw Error(await response.text());
-      modData = await response.json(); filterPlayers(); renderModQueue(); renderAccounts();
+      modData = await response.json(); filterPlayers(); renderModQueue(); renderAccounts(); renderPlayers();
       modStatus.textContent = (body ? 'Saved. ' : '') + (modData.queue.locked ? 'Game in progress.' : modData.queue.active ? 'Queue active.' : 'No active queue.');
       modButton.hidden = false;
       if (body) await refreshQueue();
     } catch(error) {modStatus.textContent = error.message || 'Dashboard unavailable.'; if (!body) {modData = null; modButton.hidden = true; modLayout.hidden = true;}}
-    finally {modBusy = false; modActions.querySelectorAll('button').forEach(b=>b.disabled = false); showPlayer();}
+    finally {modBusy = false; modActions.querySelectorAll('button').forEach(b=>b.disabled = false); showPlayer(); if (modData) renderPlayers();}
   }
   [['start','Start queue'],['cancel','Cancel queue']].forEach(([action,title])=>{
     const button = make('button',title); button.type = 'button'; button.className = 'button';

@@ -85,3 +85,4 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .queue-panel[data-queue-type="diamond"]{border-top:3px solid #818cf8}
 .queue-panel[data-queue-type="mayram"]{border-top:3px solid #f97316}
 .queue-panel[data-queue-type="captains"]{border-top:3px solid #facc15}
+.mod-remove-player{color:#ffb4bf!important;border-color:#a94558!important;background:#3a1e26!important}.mod-layout>section{scroll-margin-top:100px}.mod-account-row .mod-actions{align-items:center;flex-shrink:0}
