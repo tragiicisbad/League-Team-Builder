@@ -1819,13 +1819,22 @@ class QueueTeamsView(discord.ui.View):
         await run_test_fill_from_button(interaction, "5v5")
 
 
+def select_captains(roster):
+    pairs = list(itertools.combinations(roster, 2))
+    gap = lambda pair: abs(roster[pair[0]]["rating"] - roster[pair[1]]["rating"])
+    eligible = [pair for pair in pairs if gap(pair) <= 200]
+    if not eligible:
+        closest = min(map(gap, pairs))
+        eligible = [pair for pair in pairs if gap(pair) == closest]
+    return sorted(random.choice(eligible), key=lambda uid: roster[uid]["rating"])
+
+
 class CaptainDraftView(discord.ui.View):
     def __init__(self, channel):
         super().__init__(timeout=900)
         self.channel = channel
         self.roster = dict(player_queue)
-        self.captains = random.sample(list(self.roster), 2)
-        self.captains.sort(key=lambda uid: self.roster[uid]["rating"])
+        self.captains = select_captains(self.roster)
         self.teams = [[self.captains[0]], [self.captains[1]]]
         self.started = False
         self.turn = 0
