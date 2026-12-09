@@ -59,6 +59,8 @@ function renderVoice(payload) {
   const waitlist = Array.isArray(queue.waitlist) ? queue.waitlist : [];
   const capacity = Number(queue.capacity) || 10;
   $('queue-state').textContent = queue.state;
+  const queueTitle = document.querySelector('.queue-panel h3');
+  if (queueTitle) queueTitle.textContent = queue.label || "Summoner's Rift";
   const meta = node('div', null, 'queue-meta');
   meta.append(node('span', players.length + '/' + capacity + ' players'),
     node('small', queue.state === 'Queue open' ? Math.max(0, capacity - players.length) + ' spots open' : queue.state));

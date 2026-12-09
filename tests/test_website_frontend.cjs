@@ -17,6 +17,7 @@ const document = {
   getElementById(id) {if (!ids.has(id)) ids.set(id, new Element('div')); return ids.get(id);},
   createElement(tag) {return new Element(tag);},
   querySelectorAll() {return [];},
+  querySelector() {return new Element('h3');},
   addEventListener() {},
   documentElement: {style: {setProperty(){}}, scrollHeight: 1000},
   hidden: false

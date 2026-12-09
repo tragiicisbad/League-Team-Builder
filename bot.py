@@ -60,7 +60,20 @@ tournament_service = None
 JOIN_EMOJI = "✅"
 STAFF_ROLE_NAMES = ["Customs Admin", "Moderator"]
 VERIFIED_ROLE_NAME = "Verified"
-GAMETIME_CHANNEL_NAME = "gametime"
+GAMETIME_CHANNEL_NAME = "queues"
+QUEUE_TYPES = {"open":"Open - All Ranks", "emerald":"Emerald and Below", "diamond":"Diamond and Up", "mayram":"Mayrams"}
+active_queue_type = "open"
+queue_start_lock = asyncio.Lock()
+queue_creation_lock = asyncio.Lock()
+
+
+def queue_eligibility(player):
+    rating = player["rating"]
+    if active_queue_type == "emerald" and rating >= RANK_RATINGS["Diamond IV"]:
+        return "This queue is for Emerald and below (PCL rating below Diamond IV)."
+    if active_queue_type == "diamond" and rating < RANK_RATINGS["Diamond IV"]:
+        return "This queue is for Diamond and up (PCL rating Diamond IV or higher)."
+    return None
 PROMOTION_CHANNEL_NAME = "general"
 MATCH_HISTORY_CHANNEL_NAME = "match-history"
 WINRATE_CHANNEL_NAME = "winrates"
@@ -1343,6 +1356,11 @@ def calculate_current_team_totals():
 
 
 def build_teams_embed(title="Balanced Teams Generated", description=None):
+    if active_queue_type == "mayram":
+        embed = discord.Embed(title="Mayrams - Balanced Teams", description="No lane assignments. Mayrams do not change lane ratings.", color=COLOR_SUCCESS)
+        for label, team in (("Blue",last_blue_team),("Red",last_red_team)):
+            embed.add_field(name=f"{label} Team - {sum(p['rating'] for p in team)} Rating", value="\n".join(f"<@{p['discord_id']}> - {p['rating']}" for p in team), inline=True)
+        return embed
     blue_total, red_total = calculate_current_team_totals()
 
     rating_diff = abs(blue_total - red_total)
@@ -1523,6 +1541,9 @@ def add_to_queue_or_waitlist(user_id, player):
     Players with 2600+ overall rating are treated as Fill for their secondary role
     while they are in queue.
     """
+    reason = queue_eligibility(player)
+    if reason:
+        raise ValueError(reason)
     player = apply_high_rating_fill_rule(player)
 
     if user_id in player_queue:
@@ -1595,7 +1616,7 @@ def build_queue_embed():
     lock_status = "🔒 Locked" if queue_locked else "🔓 Open"
 
     embed = discord.Embed(
-        title=f"League 5v5 Queue ({len(player_queue)}/{MAX_QUEUE_SIZE}) — {lock_status}",
+        title=f"{QUEUE_TYPES[active_queue_type]} Queue ({len(player_queue)}/{MAX_QUEUE_SIZE}) — {lock_status}",
         description=(
             "React with ✅ to join. First 10 are active. Extra players go to waitlist."
         ),
@@ -1787,6 +1808,45 @@ class QueueTeamsView(discord.ui.View):
     @discord.ui.button(label="Test", style=discord.ButtonStyle.secondary, custom_id="queue_test_fill")
     async def test_fill(self, interaction: discord.Interaction, button: discord.ui.Button):
         await run_test_fill_from_button(interaction, "5v5")
+
+
+class QueueLauncherView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.select(placeholder="Start a queue", custom_id="pcl_queue_launcher", options=[
+        discord.SelectOption(label=label, value=key) for key,label in QUEUE_TYPES.items()])
+    async def choose(self, interaction, select):
+        await interaction.response.defer(ephemeral=True)
+        async with queue_start_lock:
+            if queue_message_id or queue_locked or player_queue:
+                await interaction.followup.send("There is already an active queue or game.", ephemeral=True)
+                return
+            await create_queue_message(interaction.channel, replace_existing=False, queue_type=select.values[0])
+        await interaction.followup.send("Queue started.", ephemeral=True)
+
+
+async def ensure_queue_launcher():
+    guild = bot.get_guild(1515283503657259108)
+    if guild is None:
+        return
+    channel = discord.utils.get(guild.text_channels, name=GAMETIME_CHANNEL_NAME)
+    if channel is None:
+        return
+    with connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS queue_launcher (channel_id BIGINT PRIMARY KEY, message_id BIGINT NOT NULL)")
+        row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
+    embed = discord.Embed(title="Play a Game", description="Choose a queue below. Anyone can start one; only one queue can be active at a time.\n\nOpen: all ranks\nEmerald and Below: below Diamond IV\nDiamond and Up: Diamond IV or higher\nMayrams: rating-balanced teams without lanes\n\nRank limits use your PCL rating. All queues require signup and a 5-minute ready check.",color=COLOR_QUEUE)
+    if row:
+        try:
+            message = await channel.fetch_message(row[0])
+            await message.edit(embed=embed,view=QueueLauncherView())
+            return
+        except discord.NotFound:
+            pass
+    message = await channel.send(embed=embed,view=QueueLauncherView())
+    with connect() as conn:
+        conn.execute("INSERT INTO queue_launcher VALUES (%s,%s) ON CONFLICT (channel_id) DO UPDATE SET message_id=EXCLUDED.message_id",(channel.id,message.id))
 
 
 class QueueRestartView(discord.ui.View):
@@ -2095,12 +2155,24 @@ async def delete_queue_message():
     return channel
 
 
-async def create_queue_message(channel, replace_existing=True, duration_seconds=None):
+async def create_queue_message(channel, replace_existing=True, duration_seconds=None, queue_type=None):
+    async with queue_creation_lock:
+        if not replace_existing and (queue_message_id or queue_locked):
+            return None
+        return await create_queue_message_unlocked(channel, replace_existing, duration_seconds, queue_type)
+
+
+async def create_queue_message_unlocked(channel, replace_existing=True, duration_seconds=None, queue_type=None):
+    global active_queue_type
     global queue_message_id, queue_channel_id
     global queue_started_at, queue_last_activity_at, queue_expire_at
 
     if channel is None:
         return None
+    if queue_type is not None:
+        if queue_type not in QUEUE_TYPES:
+            raise ValueError("Unknown queue type")
+        active_queue_type = queue_type
 
     if replace_existing and queue_message_id is not None:
         await delete_queue_message()
@@ -2719,7 +2791,9 @@ async def on_ready():
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView())
         bot.add_view(QueueRestartView())
+        bot.add_view(QueueLauncherView())
         persistent_views_registered = True
+    await ensure_queue_launcher()
 
     if SYNC_SLASH_COMMANDS:
         try:
@@ -2838,6 +2912,7 @@ last_queue_snapshot = None
 def queue_snapshot():
     return {
         "players": player_queue, "waitlist": waitlist_queue,
+        "queue_type": active_queue_type,
         "message_id": queue_message_id, "channel_id": queue_channel_id,
         "locked": queue_locked,
         "blue": last_blue_team, "red": last_red_team,
@@ -2871,6 +2946,7 @@ async def persist_queue_loop():
 
 
 async def restore_queue_snapshot():
+    global active_queue_type
     global queue_snapshot_restored, queue_snapshot_task
     global player_queue, waitlist_queue, queue_message_id, queue_channel_id
     global queue_locked, queue_started_at, queue_last_activity_at, queue_expire_at
@@ -2883,6 +2959,7 @@ async def restore_queue_snapshot():
         row = conn.execute("SELECT payload FROM bot_queue_state WHERE id = 1").fetchone()
     if row:
         state = json.loads(row[0])
+        active_queue_type = state.get("queue_type", "open")
         player_queue = {int(uid): player for uid, player in state["players"].items()}
         waitlist_queue = {int(uid): player for uid, player in state["waitlist"].items()}
         queue_message_id = state["message_id"]
@@ -2928,8 +3005,8 @@ async def website_moderate(discord_id, body):
                     raise web.HTTPConflict(text="A queue or game already exists.")
                 channel = discord.utils.get(guild.text_channels, name=GAMETIME_CHANNEL_NAME)
                 if channel is None:
-                    raise web.HTTPConflict(text="#gametime was not found.")
-                await create_queue_message(channel)
+                    raise web.HTTPConflict(text="#queues was not found.")
+                await create_queue_message(channel, replace_existing=False, queue_type="open")
             elif action == "cancel":
                 if queue_locked:
                     raise web.HTTPConflict(text="Cannot cancel a game already in progress.")
@@ -3057,7 +3134,10 @@ async def website_join_queue(discord_id):
     if not queue_message_id:
         raise web.HTTPConflict(text="There is no active queue. Start one in Discord first.")
     already_joined = discord_id in player_queue or discord_id in waitlist_queue
-    result = add_to_queue_or_waitlist(discord_id, player)
+    try:
+        result = add_to_queue_or_waitlist(discord_id, player)
+    except ValueError as exc:
+        raise web.HTTPForbidden(text=str(exc))
     if not already_joined:
         touch_queue_activity()
     await update_queue_message()
@@ -3123,6 +3203,7 @@ def website_voice_channels():
         return result
     return {"channels": channels, "queue": {
         "capacity": MAX_QUEUE_SIZE,
+        "type": active_queue_type, "label": QUEUE_TYPES[active_queue_type],
         "state": "In game" if queue_locked else "Ready check" if ready_check else "Queue open" if queue_message_id else "No active queue",
         "players": queue_members(player_queue), "waitlist": queue_members(waitlist_queue)
     }}
@@ -3415,7 +3496,21 @@ async def on_raw_reaction_add(payload):
         )
         return
 
-    result = add_to_queue_or_waitlist(payload.user_id, player)
+    try:
+        result = add_to_queue_or_waitlist(payload.user_id, player)
+    except ValueError as exc:
+        try:
+            await member.send(str(exc))
+        except discord.HTTPException:
+            pass
+        channel = bot.get_channel(payload.channel_id)
+        if channel:
+            try:
+                message = await channel.fetch_message(payload.message_id)
+                await message.remove_reaction(JOIN_EMOJI,member)
+            except discord.HTTPException:
+                pass
+        return
     touch_queue_activity()
 
     if result in ["waitlist", "waitlist_locked"]:
@@ -4932,10 +5027,16 @@ async def generate_teams(ctx):
         return
 
     players = list(player_queue.values())[:MAX_QUEUE_SIZE]
-    best_blue, best_red, rating_diff, lane_diff, role_penalty_total = find_balanced_teams(players)
+    if active_queue_type == "mayram":
+        total = sum(p["rating"] for p in players)
+        indices = min(itertools.combinations(range(len(players)),5), key=lambda ids:abs(total - 2*sum(players[i]["rating"] for i in ids)))
+        best_blue = [dict(p) for i,p in enumerate(players) if i in indices]
+        best_red = [dict(p) for i,p in enumerate(players) if i not in indices]
+    else:
+        best_blue, best_red, rating_diff, lane_diff, role_penalty_total = find_balanced_teams(players)
 
     tournament_code = None
-    if riot.enabled() and not queue_test_mode:
+    if riot.enabled() and not queue_test_mode and active_queue_type != "mayram":
         try:
             tournament_code = await riot.create_game({
                 "blue": best_blue, "red": best_red, "channel_id": ctx.channel.id,
@@ -4965,9 +5066,10 @@ async def generate_teams(ctx):
     last_teams_message_id = msg.id
     last_teams_channel_id = ctx.channel.id
 
-    await post_generated_teams_to_match_history(ctx.guild)
+    if active_queue_type != "mayram":
+        await post_generated_teams_to_match_history(ctx.guild)
 
-    if not queue_test_mode:
+    if not queue_test_mode and active_queue_type != "mayram":
         await open_betting_for_current_match(ctx.guild)
 
     if tournament_code:
@@ -5132,6 +5234,13 @@ async def record_result(ctx, winner: str):
 
     if not last_blue_team or not last_red_team:
         await send_embed(ctx, "No Teams Found", "Use `!teams` before recording a result.", COLOR_WARNING)
+        return
+
+    if active_queue_type == "mayram":
+        await clear_5v5_queue_state("Mayrams finished.")
+        await delete_queue_message()
+        await update_queue_message()
+        await send_embed(ctx, "Mayrams Finished", f"{winner.title()} team won. No lane ratings were changed. Start the next queue from the launcher.", COLOR_SUCCESS)
         return
 
     if queue_test_mode:
