@@ -25,11 +25,17 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         cls = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainDraftView')
         selector = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'select_captains')
+        option_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_option')
+        role_view = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainRoleView')
         players = {uid:{'name':f'Player {uid}','rating':uid*100} for uid in range(10)}
         namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':__import__('asyncio'),
                      'player_queue':players,'ROLES':['Top','Jungle','Mid','ADC','Support'],
                      'role_display_name':lambda role:role}
-        exec(compile(ast.Module(body=[selector,cls],type_ignores=[]),'bot.py','exec'),namespace)
+        exec(compile(ast.Module(body=[selector,option_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
+        option = namespace['captain_player_option'](1,dict(players[1],primary_role='Mid',secondary_role='Top',avoided_role='Support'))
+        self.assertIn('Primary: Mid',option.description)
+        self.assertIn('Secondary: Top',option.description)
+        self.assertIn('Avoid: Support',option.description)
         view = namespace['CaptainDraftView'](None)
         self.assertEqual(len(set(view.captains)),2)
         self.assertTrue(set(view.captains) <= set(players))
@@ -43,6 +49,19 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view.started = True
         view.teams = [list(range(5)),list(range(5,10))]
         view.refresh_controls()
-        self.assertEqual(len(view.children),5)
-        self.assertTrue(all(len(control.options) == 10 for control in view.children))
+        self.assertEqual(len(view.children),2)
+        for side in (0,1):
+            private = namespace['CaptainRoleView'](view,side)
+            self.assertEqual(len(private.children),5)
+            for control in private.children:
+                self.assertEqual({int(option.value) for option in control.options},set(view.teams[side]))
+            private.stop()
+        namespace['captain_draft'] = view
+        namespace['queue_locked'] = False
+        namespace['queue_test_mode'] = False
+        response = SimpleNamespace(send_message=AsyncMock())
+        wrong_captain = SimpleNamespace(user=SimpleNamespace(id=view.captains[1]),response=response)
+        await view.children[0].callback(wrong_captain)
+        response.send_message.assert_awaited_once()
+        self.assertTrue(response.send_message.call_args.kwargs['ephemeral'])
         view.stop()

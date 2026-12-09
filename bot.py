@@ -1845,6 +1845,62 @@ def select_captains(roster):
     return sorted(random.choice(eligible), key=lambda uid: roster[uid]["rating"])
 
 
+def captain_player_option(uid, player):
+    primary = role_display_name(player.get("primary_role", "Fill"))
+    secondary = role_display_name(player.get("secondary_role", "Fill"))
+    avoided = player.get("avoided_role", "None")
+    return discord.SelectOption(label=f"{player['name']} - {player['rating']}"[:100], value=str(uid),
+        description=f"Primary: {primary} | Secondary: {secondary} | Avoid: {role_display_name(avoided) if avoided != 'None' else 'None'}"[:100])
+
+
+class CaptainRoleView(discord.ui.View):
+    def __init__(self, draft, side):
+        super().__init__(timeout=900)
+        self.draft = draft
+        self.side = side
+        self.refresh_controls()
+
+    def embed(self):
+        draft, side = self.draft, self.side
+        embed = discord.Embed(title=f"{'Blue' if side == 0 else 'Red'} Team - Assign Roles", color=QUEUE_THEMES['captains'][1])
+        embed.description = "\n".join(f"{role_display_name(role)}: " + (f"<@{draft.assignments[side][role]}>" if role in draft.assignments[side] else "Not assigned") for role in ROLES)
+        return embed
+
+    def refresh_controls(self):
+        self.clear_items()
+        draft, side = self.draft, self.side
+        for index,role in enumerate(ROLES):
+            select = discord.ui.Select(placeholder=f"Assign {role_display_name(role)}", options=[captain_player_option(uid,draft.roster[uid]) for uid in draft.teams[side]],row=index)
+            for option in select.options:
+                option.default = draft.assignments[side].get(role) == int(option.value)
+            async def assign(interaction, role=role, select=select):
+                async with draft.mutex:
+                    if not await draft.valid(interaction): return
+                    if interaction.user.id != draft.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                        await interaction.response.send_message("Only this team's captain can assign its roles.",ephemeral=True)
+                        return
+                    uid = int(select.values[0])
+                    if uid not in draft.teams[side]:
+                        await interaction.response.send_message("Choose a player on your own team.",ephemeral=True)
+                        return
+                    draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
+                    draft.assignments[side][role] = uid
+                    complete = all(len(a) == 5 for a in draft.assignments)
+                    self.refresh_controls()
+                    await interaction.response.edit_message(embed=self.embed(),view=None if complete else self)
+                    if draft.message:
+                        await draft.message.edit(content="Roles assigned. Creating match." if complete else "Captains: open your private role menu to assign your team.",embed=draft.embed(),view=None if complete else draft)
+                    if complete:
+                        draft.completed = True
+                        draft.stop()
+                        self.stop()
+                        ctx = SimpleNamespace(send=draft.channel.send,channel=draft.channel,guild=draft.channel.guild)
+                        async with team_generation_lock:
+                            await generate_teams(ctx,drafted=draft)
+            select.callback = assign
+            self.add_item(select)
+
+
 class CaptainDraftView(discord.ui.View):
     def __init__(self, channel):
         super().__init__(timeout=900)
@@ -1853,6 +1909,7 @@ class CaptainDraftView(discord.ui.View):
         self.captains = select_captains(self.roster)
         self.teams = [[self.captains[0]], [self.captains[1]]]
         self.started = False
+        self.completed = False
         self.turn = 0
         self.assignments = [{},{}]
         self.order = [0,1,1,0,0,1,1,0]
@@ -1864,32 +1921,20 @@ class CaptainDraftView(discord.ui.View):
         self.clear_items()
         remaining = [uid for uid in self.roster if uid not in self.teams[0] + self.teams[1]]
         if self.started and not remaining:
-            for index,role in enumerate(ROLES):
-                select = discord.ui.Select(placeholder=f"Assign {role_display_name(role)} (captains)",options=[discord.SelectOption(label=f"{'Blue' if uid in self.teams[0] else 'Red'}: {self.roster[uid]['name']}"[:100],value=str(uid)) for uid in self.roster],row=index)
-                async def assign(interaction, role=role, select=select):
+            for side in (0,1):
+                button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger)
+                async def open_roles(interaction, side=side):
                     async with self.mutex:
                         if not await self.valid(interaction): return
-                        testing_staff = queue_test_mode and is_admin_member(interaction.user)
-                        if interaction.user.id not in self.captains and not testing_staff:
-                            await interaction.response.send_message("Only captains can assign roles.",ephemeral=True); return
-                        uid = int(select.values[0])
-                        side = (0 if uid in self.teams[0] else 1) if testing_staff else self.captains.index(interaction.user.id)
-                        if uid not in self.teams[side]:
-                            await interaction.response.send_message("Choose a player on your own team.",ephemeral=True); return
-                        self.assignments[side] = {r:p for r,p in self.assignments[side].items() if p != uid}
-                        self.assignments[side][role] = uid
-                        complete = all(len(a) == 5 for a in self.assignments)
-                        await interaction.response.edit_message(content="Roles assigned. Creating match." if complete else "Captains: assign each player a role.",embed=self.embed(),view=None if complete else self)
-                        if complete:
-                            self.stop()
-                            ctx = SimpleNamespace(send=self.channel.send,channel=self.channel,guild=self.channel.guild)
-                            async with team_generation_lock:
-                                await generate_teams(ctx,drafted=self)
-                select.callback = assign
-                self.add_item(select)
+                        if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                            await interaction.response.send_message("Only this team's captain can open its role menu.",ephemeral=True); return
+                        view = CaptainRoleView(self,side)
+                        await interaction.response.send_message(embed=view.embed(),view=view,ephemeral=True)
+                button.callback = open_roles
+                self.add_item(button)
         elif not self.started:
             for side in (0,1):
-                select = discord.ui.Select(placeholder=f"Replace {'Blue' if side == 0 else 'Red'} captain (staff)", options=[discord.SelectOption(label=p['name'][:100],value=str(uid)) for uid,p in self.roster.items()],row=side)
+                select = discord.ui.Select(placeholder=f"Replace {'Blue' if side == 0 else 'Red'} captain (staff)", options=[captain_player_option(uid,p) for uid,p in self.roster.items()],row=side)
                 async def replace(interaction, side=side, select=select):
                     async with self.mutex:
                         if not await self.valid(interaction): return
@@ -1921,7 +1966,7 @@ class CaptainDraftView(discord.ui.View):
             button.callback = begin
             self.add_item(button)
         elif remaining:
-            select = discord.ui.Select(placeholder="Draft a player",options=[discord.SelectOption(label=f"{self.roster[uid]['name']} - {self.roster[uid]['rating']}"[:100],value=str(uid)) for uid in remaining])
+            select = discord.ui.Select(placeholder="Draft a player",options=[captain_player_option(uid,self.roster[uid]) for uid in remaining])
             async def pick(interaction):
                 async with self.mutex:
                     if not await self.valid(interaction): return
@@ -1943,7 +1988,7 @@ class CaptainDraftView(discord.ui.View):
             self.add_item(select)
 
     async def valid(self, interaction):
-        if captain_draft is not self or set(player_queue) != set(self.roster) or queue_locked:
+        if captain_draft is not self or self.completed or set(player_queue) != set(self.roster) or queue_locked:
             await interaction.response.send_message("This draft is no longer active. The queue changed.",ephemeral=True)
             return False
         return True
