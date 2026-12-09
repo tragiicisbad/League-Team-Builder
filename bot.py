@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 
 import discord
 import riot_integration as riot
+from season_standings import SeasonStandings
 from discord.ext import commands
 from dotenv import load_dotenv
 
@@ -3051,10 +3052,14 @@ class RoleChangeView(discord.ui.View):
 @bot.event
 async def on_ready():
     global persistent_views_registered
+    global season_standings_board
 
     setup_database()
     riot.setup()
     await restore_queue_snapshot()
+    if season_standings_board is None:
+        season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
+    season_standings_board.start()
     if riot.enabled() or os.getenv("WEBSITE_ENABLED", "false").lower() == "true":
         await start_tournament_service()
 
@@ -6479,6 +6484,18 @@ async def history(ctx):
 @bot.command()
 async def ping(ctx):
     await send_embed(ctx, "Pong", "The bot is online and responding.", COLOR_SUCCESS)
+
+
+season_standings_board = None
+
+
+@bot.command(name="standingspost")
+async def standingspost(ctx):
+    if not await require_admin(ctx):
+        return
+    if season_standings_board is not None:
+        await season_standings_board.update()
+        await ctx.send("Season accolades refreshed in #standings.")
 
 
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
