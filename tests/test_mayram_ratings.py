@@ -1,17 +1,25 @@
 import ast
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import mayram_ratings
 import database
 
 
 class MayramRatingsTests(unittest.TestCase):
+    def test_legacy_schema_adds_streak_and_name_default_without_dropping_data(self):
+        executor = Mock()
+        database.ensure_mayram_schema(executor)
+        statements = [call.args[0] for call in executor.execute.call_args_list]
+        self.assertIn('ALTER TABLE mayram_players ADD COLUMN IF NOT EXISTS streak INTEGER NOT NULL DEFAULT 0',statements)
+        self.assertIn("ALTER TABLE mayram_players ALTER COLUMN name SET DEFAULT 'Player'",statements)
+        self.assertFalse(any('DROP ' in sql or 'DELETE ' in sql for sql in statements))
+
     def test_signup_assigns_default_without_resetting_existing_mayram_rating(self):
         with patch('database.connect') as connect:
             database.save_player(42,'Player','Iron IV',0,'Top','Mid')
             cursor = connect.return_value.cursor.return_value
-            cursor.execute.assert_any_call('INSERT INTO mayram_players (discord_id) VALUES (%s) ON CONFLICT DO NOTHING',(42,))
+            cursor.execute.assert_any_call('INSERT INTO mayram_players (discord_id,name) VALUES (%s,%s) ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name',(42,'Player'))
             connect.return_value.commit.assert_called_once()
 
     def test_starting_rating_reset_runs_only_once(self):

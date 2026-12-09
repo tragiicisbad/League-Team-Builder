@@ -19,6 +19,15 @@ def connect():
     return psycopg.connect(DATABASE_URL, row_factory=tuple_row)
 
 
+def ensure_mayram_schema(executor):
+    executor.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT \'Player\', rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
+    # Earlier Mayrams tables required name and did not have streaks.
+    executor.execute("ALTER TABLE mayram_players ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT 'Player'")
+    executor.execute("ALTER TABLE mayram_players ALTER COLUMN name SET DEFAULT 'Player'")
+    executor.execute('ALTER TABLE mayram_players ADD COLUMN IF NOT EXISTS streak INTEGER NOT NULL DEFAULT 0')
+    executor.execute('ALTER TABLE mayram_players ALTER COLUMN rating SET DEFAULT 1000')
+
+
 def setup_database():
     """
     Creates the tables used by the bot. The ALTER statements keep older
@@ -27,7 +36,7 @@ def setup_database():
     conn = connect()
     cursor = conn.cursor()
 
-    cursor.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
+    ensure_mayram_schema(cursor)
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS players (
@@ -241,7 +250,7 @@ def save_player(discord_id, name, rank, rating, primary_role, secondary_role, av
         primary_role, secondary_role, avoided_role
     ))
 
-    cursor.execute('INSERT INTO mayram_players (discord_id) VALUES (%s) ON CONFLICT DO NOTHING', (discord_id,))
+    cursor.execute('INSERT INTO mayram_players (discord_id,name) VALUES (%s,%s) ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name', (discord_id,name))
 
     conn.commit()
     conn.close()

@@ -1,13 +1,13 @@
 """Independent Mayrams ratings and idempotent match results."""
 import json
-from database import connect
+from database import connect, ensure_mayram_schema
 
 
 def setup():
     with connect() as conn:
-        conn.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
+        ensure_mayram_schema(conn)
         conn.execute('CREATE TABLE IF NOT EXISTS mayram_results (message_id BIGINT PRIMARY KEY, winner TEXT NOT NULL, changes TEXT NOT NULL)')
-        conn.execute('INSERT INTO mayram_players (discord_id) SELECT discord_id FROM players WHERE TRUE ON CONFLICT DO NOTHING')
+        conn.execute('INSERT INTO mayram_players (discord_id,name) SELECT discord_id,name FROM players WHERE TRUE ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name')
         conn.execute('CREATE TABLE IF NOT EXISTS mayram_migrations (name TEXT PRIMARY KEY)')
         reset = conn.execute("INSERT INTO mayram_migrations VALUES ('starting_rating_1000_v1') ON CONFLICT DO NOTHING RETURNING name").fetchone()
         if reset:
