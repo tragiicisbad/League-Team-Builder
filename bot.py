@@ -4,6 +4,7 @@ import json
 import copy
 import asyncio
 import random
+import mayram_ratings
 from types import SimpleNamespace
 from datetime import datetime, timedelta
 
@@ -1090,6 +1091,8 @@ def refresh_player_in_queues(discord_id):
         return
 
     adjusted_player = apply_high_rating_fill_rule(player)
+    if active_queue_type == "mayram":
+        adjusted_player = dict(adjusted_player, **mayram_ratings.get_rating(discord_id))
 
     if discord_id in player_queue:
         player_queue[discord_id] = adjusted_player
@@ -1266,6 +1269,8 @@ def shared_top_two_role(highest_player, second_highest_player):
 
 
 def clean_player_line(player):
+    if active_queue_type == "mayram":
+        return f"🔥 **{player['name']}** — **{player['rating']} Mayrams MMR**"
     """
     Compact queue line to prevent Discord embeds from cutting off around 7-8 players.
     Format:
@@ -1292,6 +1297,8 @@ def clean_player_line(player):
 
 
 def clean_waitlist_line(index, player):
+    if active_queue_type == "mayram":
+        return f"**#{index}** {clean_player_line(player)}"
     avoided_role = player.get("avoided_role", "None")
 
     avoid_text = ""
@@ -1377,7 +1384,7 @@ def calculate_current_team_totals():
 
 def build_teams_embed(title="Balanced Teams Generated", description=None):
     if active_queue_type == "mayram":
-        embed = discord.Embed(title=f"{queue_heading()} - Balanced Teams", description="No lane assignments. Mayrams do not change lane ratings.", color=queue_color())
+        embed = discord.Embed(title=f"{queue_heading()} - Balanced Teams", description="Separate Mayrams ratings. Everyone starts at 1000. No lane assignments.", color=queue_color())
         for label, team in (("Blue",last_blue_team),("Red",last_red_team)):
             embed.add_field(name=f"{label} Team - {sum(p['rating'] for p in team)} Rating", value="\n".join(f"<@{p['discord_id']}> - {p['rating']}" for p in team), inline=True)
         return embed
@@ -1565,6 +1572,8 @@ def add_to_queue_or_waitlist(user_id, player):
     if reason:
         raise ValueError(reason)
     player = apply_high_rating_fill_rule(player)
+    if active_queue_type == "mayram":
+        player = dict(player, **mayram_ratings.get_rating(user_id))
 
     if user_id in player_queue:
         return "active"
@@ -3055,6 +3064,7 @@ async def on_ready():
     global season_standings_board
 
     setup_database()
+    mayram_ratings.setup()
     riot.setup()
     await restore_queue_snapshot()
     if season_standings_board is None:
@@ -3632,6 +3642,8 @@ async def profile(ctx, member: discord.Member = None):
         role_lines.append(f"{role_emoji(role)} **{role}:** {player['role_ratings'][role]}")
 
     embed = discord.Embed(title=f"{player['name']}'s Profile", color=COLOR_PROFILE)
+    mayram = mayram_ratings.get_rating(member.id)
+    embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
     calculated_overall = calculate_overall_from_selected_roles(player)
     current_rank = rank_for_rating(calculated_overall)
@@ -5320,6 +5332,8 @@ async def generate_teams(ctx, drafted=None):
             return
         best_blue, best_red = [[dict(player_queue[assignment[role]],assigned_role=role) for role in ROLES] for assignment in drafted.assignments]
     elif active_queue_type == "mayram":
+        if not queue_test_mode:
+            players = [dict(p, **mayram_ratings.get_rating(p["discord_id"])) for p in players]
         total = sum(p["rating"] for p in players)
         indices = min(itertools.combinations(range(len(players)),5), key=lambda ids:abs(total - 2*sum(players[i]["rating"] for i in ids)))
         best_blue = [dict(p) for i,p in enumerate(players) if i in indices]
@@ -5529,10 +5543,21 @@ async def record_result(ctx, winner: str):
         return
 
     if active_queue_type == "mayram":
+        changes = []
+        if not queue_test_mode:
+            try:
+                changes = mayram_ratings.record(last_teams_message_id,
+                    [p['discord_id'] for p in last_blue_team], [p['discord_id'] for p in last_red_team],
+                    winner, calculate_streak_rating_change)
+            except ValueError as exc:
+                await ctx.send(str(exc))
+                return
+        last_result_rollback = None
         await clear_5v5_queue_state("Mayrams finished.")
         await delete_queue_message()
         await update_queue_message()
-        await send_embed(ctx, "Mayrams Finished", f"{winner.title()} team won. No lane ratings were changed. Start the next queue from the launcher.", COLOR_SUCCESS)
+        summary = '\n'.join(f"<@{p['id']}>: **{p['rating']}** ({p['change']:+}) {streak_display(p['streak'])}" for p in changes)
+        await send_embed(ctx, "Mayrams Finished", f"{winner.title()} team won. Regular ratings were not changed.\n" + (summary or "Test game: no ratings changed."), COLOR_SUCCESS)
         return
 
     if queue_test_mode:
