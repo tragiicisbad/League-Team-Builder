@@ -4,6 +4,7 @@ import json
 import copy
 import asyncio
 import random
+import logging
 import mayram_ratings
 from types import SimpleNamespace
 from datetime import datetime, timedelta
@@ -3642,8 +3643,13 @@ async def profile(ctx, member: discord.Member = None):
         role_lines.append(f"{role_emoji(role)} **{role}:** {player['role_ratings'][role]}")
 
     embed = discord.Embed(title=f"{player['name']}'s Profile", color=COLOR_PROFILE)
-    mayram = mayram_ratings.get_rating(member.id)
-    embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
+    try:
+        mayram = mayram_ratings.get_rating(member.id)
+    except Exception:
+        logging.exception("Mayrams profile lookup failed for %s",member.id)
+        embed.add_field(name="🔥 Mayrams",value="Mayrams ratings are temporarily unavailable.",inline=False)
+    else:
+        embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
     calculated_overall = calculate_overall_from_selected_roles(player)
     current_rank = rank_for_rating(calculated_overall)
@@ -3664,6 +3670,21 @@ async def profile(ctx, member: discord.Member = None):
     embed.add_field(name="Role Ratings", value="\n".join(role_lines), inline=False)
 
     await ctx.send(embed=embed)
+
+
+@profile.error
+async def profile_error(ctx, error):
+    original = getattr(error, "original", error)
+    logging.error("Profile command failed: %s", original, exc_info=(type(original),original,original.__traceback__))
+    if isinstance(error, commands.MemberNotFound):
+        await ctx.send("I couldn't find that member. Try `!profile` or `!profile @player`.")
+    elif isinstance(original, discord.Forbidden):
+        try:
+            await ctx.send("I need Send Messages and Embed Links permissions in this channel to display profiles.")
+        except discord.Forbidden:
+            pass
+    else:
+        await ctx.send("Couldn't load the profile. Staff can check the Railway logs for 'Profile command failed'.")
 
 
 @bot.command()
