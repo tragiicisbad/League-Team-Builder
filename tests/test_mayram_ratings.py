@@ -3,9 +3,17 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 import mayram_ratings
+import database
 
 
 class MayramRatingsTests(unittest.TestCase):
+    def test_signup_assigns_default_without_resetting_existing_mayram_rating(self):
+        with patch('database.connect') as connect:
+            database.save_player(42,'Player','Iron IV',0,'Top','Mid')
+            cursor = connect.return_value.cursor.return_value
+            cursor.execute.assert_any_call('INSERT INTO mayram_players (discord_id) VALUES (%s) ON CONFLICT DO NOTHING',(42,))
+            connect.return_value.commit.assert_called_once()
+
     def test_starting_rating_reset_runs_only_once(self):
         for marker, expected in [(('starting_rating_1000_v1',),True),(None,False)]:
             with self.subTest(marker=marker), patch('mayram_ratings.connect') as connect:

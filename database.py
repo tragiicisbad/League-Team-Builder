@@ -27,6 +27,8 @@ def setup_database():
     conn = connect()
     cursor = conn.cursor()
 
+    cursor.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS players (
         discord_id BIGINT PRIMARY KEY,
@@ -238,6 +240,8 @@ def save_player(discord_id, name, rank, rating, primary_role, secondary_role, av
         role_ratings["Support"],
         primary_role, secondary_role, avoided_role
     ))
+
+    cursor.execute('INSERT INTO mayram_players (discord_id) VALUES (%s) ON CONFLICT DO NOTHING', (discord_id,))
 
     conn.commit()
     conn.close()
