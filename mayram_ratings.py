@@ -8,6 +8,10 @@ def setup():
         conn.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
         conn.execute('CREATE TABLE IF NOT EXISTS mayram_results (message_id BIGINT PRIMARY KEY, winner TEXT NOT NULL, changes TEXT NOT NULL)')
         conn.execute('INSERT INTO mayram_players (discord_id) SELECT discord_id FROM players WHERE TRUE ON CONFLICT DO NOTHING')
+        conn.execute('CREATE TABLE IF NOT EXISTS mayram_migrations (name TEXT PRIMARY KEY)')
+        reset = conn.execute("INSERT INTO mayram_migrations VALUES ('starting_rating_1000_v1') ON CONFLICT DO NOTHING RETURNING name").fetchone()
+        if reset:
+            conn.execute('UPDATE mayram_players SET rating=1000')
 
 
 def get_rating(discord_id):

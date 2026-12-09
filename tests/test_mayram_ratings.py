@@ -6,6 +6,15 @@ import mayram_ratings
 
 
 class MayramRatingsTests(unittest.TestCase):
+    def test_starting_rating_reset_runs_only_once(self):
+        for marker, expected in [(('starting_rating_1000_v1',),True),(None,False)]:
+            with self.subTest(marker=marker), patch('mayram_ratings.connect') as connect:
+                conn = connect.return_value.__enter__.return_value
+                conn.execute.return_value.fetchone.return_value = marker
+                mayram_ratings.setup()
+                statements = [call.args[0] for call in conn.execute.call_args_list]
+                self.assertEqual('UPDATE mayram_players SET rating=1000' in statements,expected)
+
     def setUp(self):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         function = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'calculate_streak_rating_change')
