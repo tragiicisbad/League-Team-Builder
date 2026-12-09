@@ -1825,6 +1825,7 @@ class CaptainDraftView(discord.ui.View):
         self.channel = channel
         self.roster = dict(player_queue)
         self.captains = random.sample(list(self.roster), 2)
+        self.captains.sort(key=lambda uid: self.roster[uid]["rating"])
         self.teams = [[self.captains[0]], [self.captains[1]]]
         self.started = False
         self.turn = 0
@@ -1886,6 +1887,8 @@ class CaptainDraftView(discord.ui.View):
                     if not await self.valid(interaction): return
                     if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
                         await interaction.response.send_message("A captain or staff member must start the draft.",ephemeral=True); return
+                    self.captains.sort(key=lambda uid: self.roster[uid]["rating"])
+                    self.teams = [[self.captains[0]], [self.captains[1]]]
                     self.started = True
                     self.refresh_controls()
                     await interaction.response.edit_message(content=f"<@{self.captains[0]}>, you're picking first.",embed=self.embed(),view=self)

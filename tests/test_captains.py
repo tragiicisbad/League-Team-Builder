@@ -17,6 +17,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view = namespace['CaptainDraftView'](None)
         self.assertEqual(len(set(view.captains)),2)
         self.assertTrue(set(view.captains) <= set(players))
+        self.assertLessEqual(players[view.captains[0]]['rating'], players[view.captains[1]]['rating'])
         self.assertEqual(view.order.count(0),4)
         self.assertEqual(view.order.count(1),4)
         self.assertEqual(len(view.children),3)
