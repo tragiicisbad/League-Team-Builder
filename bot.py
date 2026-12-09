@@ -1869,10 +1869,11 @@ class CaptainDraftView(discord.ui.View):
                 async def assign(interaction, role=role, select=select):
                     async with self.mutex:
                         if not await self.valid(interaction): return
-                        if interaction.user.id not in self.captains:
+                        testing_staff = queue_test_mode and is_admin_member(interaction.user)
+                        if interaction.user.id not in self.captains and not testing_staff:
                             await interaction.response.send_message("Only captains can assign roles.",ephemeral=True); return
-                        side = self.captains.index(interaction.user.id)
                         uid = int(select.values[0])
+                        side = (0 if uid in self.teams[0] else 1) if testing_staff else self.captains.index(interaction.user.id)
                         if uid not in self.teams[side]:
                             await interaction.response.send_message("Choose a player on your own team.",ephemeral=True); return
                         self.assignments[side] = {r:p for r,p in self.assignments[side].items() if p != uid}
@@ -1925,7 +1926,7 @@ class CaptainDraftView(discord.ui.View):
                 async with self.mutex:
                     if not await self.valid(interaction): return
                     side = self.order[self.turn]
-                    if interaction.user.id != self.captains[side]:
+                    if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                         await interaction.response.send_message("It is the other captain's turn.",ephemeral=True); return
                     uid = int(select.values[0])
                     if uid not in [p for p in self.roster if p not in self.teams[0]+self.teams[1]]:
@@ -5232,6 +5233,10 @@ async def generate_teams(ctx, drafted=None):
             f"Need exactly {MAX_QUEUE_SIZE} active players. Current active queue: **{len(player_queue)}/{MAX_QUEUE_SIZE}**.",
             COLOR_WARNING
         )
+        return
+
+    if active_queue_type == "captains" and drafted is None:
+        await start_captain_draft(ctx.channel)
         return
 
     players = list(player_queue.values())[:MAX_QUEUE_SIZE]

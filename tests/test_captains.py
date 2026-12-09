@@ -4,9 +4,23 @@ import random
 import itertools
 import unittest
 import discord
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 
 class CaptainsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_test_players_start_draft_instead_of_generating_teams(self):
+        tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
+        function = next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name == 'generate_teams')
+        start = AsyncMock()
+        namespace = {'queue_locked':False,'active_queue_type':'captains','captain_draft':None,
+                     'queue_test_mode':True,'MAX_QUEUE_SIZE':10,'player_queue':dict.fromkeys(range(10)),
+                     'start_captain_draft':start}
+        exec(compile(ast.Module(body=[function],type_ignores=[]),'bot.py','exec'),namespace)
+        channel = object()
+        await namespace['generate_teams'](SimpleNamespace(channel=channel))
+        start.assert_awaited_once_with(channel)
+
     async def test_random_captains_and_draft_controls(self):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         cls = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainDraftView')
