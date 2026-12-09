@@ -1853,6 +1853,10 @@ def captain_player_option(uid, player):
         description=f"Primary: {primary} | Secondary: {secondary} | Avoid: {role_display_name(avoided) if avoided != 'None' else 'None'}"[:100])
 
 
+def captain_player_line(uid, player):
+    return f"<@{uid}> {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
+
+
 class CaptainRoleView(discord.ui.View):
     def __init__(self, draft, side):
         super().__init__(timeout=900)
@@ -1863,7 +1867,8 @@ class CaptainRoleView(discord.ui.View):
     def embed(self):
         draft, side = self.draft, self.side
         embed = discord.Embed(title=f"{'Blue' if side == 0 else 'Red'} Team - Assign Roles", color=QUEUE_THEMES['captains'][1])
-        embed.description = "\n".join(f"{role_display_name(role)}: " + (f"<@{draft.assignments[side][role]}>" if role in draft.assignments[side] else "Not assigned") for role in ROLES)
+        embed.description = "\n".join(f"{role_display_name(role)}: " + (captain_player_line(draft.assignments[side][role],draft.roster[draft.assignments[side][role]]) if role in draft.assignments[side] else "Not assigned") for role in ROLES)
+        embed.set_footer(text="Emojis: primary / secondary. Confirm your team on the shared draft message when finished.")
         return embed
 
     def refresh_controls(self):
@@ -1885,18 +1890,12 @@ class CaptainRoleView(discord.ui.View):
                         return
                     draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
                     draft.assignments[side][role] = uid
-                    complete = all(len(a) == 5 for a in draft.assignments)
+                    draft.confirmed[side] = False
                     self.refresh_controls()
-                    await interaction.response.edit_message(embed=self.embed(),view=None if complete else self)
+                    draft.refresh_controls()
+                    await interaction.response.edit_message(embed=self.embed(),view=self)
                     if draft.message:
-                        await draft.message.edit(content="Roles assigned. Creating match." if complete else "Captains: open your private role menu to assign your team.",embed=draft.embed(),view=None if complete else draft)
-                    if complete:
-                        draft.completed = True
-                        draft.stop()
-                        self.stop()
-                        ctx = SimpleNamespace(send=draft.channel.send,channel=draft.channel,guild=draft.channel.guild)
-                        async with team_generation_lock:
-                            await generate_teams(ctx,drafted=draft)
+                        await draft.message.edit(content="Captains: assign roles, then each confirm your team below.",embed=draft.embed(),view=draft)
             select.callback = assign
             self.add_item(select)
 
@@ -1912,6 +1911,7 @@ class CaptainDraftView(discord.ui.View):
         self.completed = False
         self.turn = 0
         self.assignments = [{},{}]
+        self.confirmed = [False,False]
         self.order = [0,1,1,0,0,1,1,0]
         self.message = None
         self.mutex = asyncio.Lock()
@@ -1922,7 +1922,7 @@ class CaptainDraftView(discord.ui.View):
         remaining = [uid for uid in self.roster if uid not in self.teams[0] + self.teams[1]]
         if self.started and not remaining:
             for side in (0,1):
-                button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger)
+                button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger,row=0)
                 async def open_roles(interaction, side=side):
                     async with self.mutex:
                         if not await self.valid(interaction): return
@@ -1932,6 +1932,26 @@ class CaptainDraftView(discord.ui.View):
                         await interaction.response.send_message(embed=view.embed(),view=view,ephemeral=True)
                 button.callback = open_roles
                 self.add_item(button)
+                confirm = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'}: {'Confirmed' if self.confirmed[side] else 'Confirm Team'}",style=discord.ButtonStyle.success,row=1,disabled=self.confirmed[side] or len(self.assignments[side]) != 5)
+                async def confirm_team(interaction, side=side):
+                    async with self.mutex:
+                        if not await self.valid(interaction): return
+                        if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                            await interaction.response.send_message("Only this team's captain can confirm it.",ephemeral=True); return
+                        if len(self.assignments[side]) != 5 or set(self.assignments[side].values()) != set(self.teams[side]):
+                            await interaction.response.send_message("Assign all five players to different roles first.",ephemeral=True); return
+                        self.confirmed[side] = True
+                        complete = all(self.confirmed)
+                        self.refresh_controls()
+                        await interaction.response.edit_message(content="Both captains confirmed. Creating match." if complete else "Waiting for the other captain to confirm.",embed=self.embed(),view=None if complete else self)
+                        if complete:
+                            self.completed = True
+                            self.stop()
+                            ctx = SimpleNamespace(send=self.channel.send,channel=self.channel,guild=self.channel.guild)
+                            async with team_generation_lock:
+                                await generate_teams(ctx,drafted=self)
+                confirm.callback = confirm_team
+                self.add_item(confirm)
         elif not self.started:
             for side in (0,1):
                 select = discord.ui.Select(placeholder=f"Replace {'Blue' if side == 0 else 'Red'} captain (staff)", options=[captain_player_option(uid,p) for uid,p in self.roster.items()],row=side)
@@ -1996,7 +2016,8 @@ class CaptainDraftView(discord.ui.View):
     def embed(self):
         embed = discord.Embed(title="👑 Captains Draft",description="Staff may replace either captain before starting. Snake draft: Blue, Red, Red, Blue, Blue, Red, Red, Blue.",color=QUEUE_THEMES["captains"][1])
         for side,label in enumerate(("Blue","Red")):
-            embed.add_field(name=f"{label} Team",value="\n".join(f"<@{uid}>" + (" (Captain)" if uid == self.captains[side] else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+            embed.add_field(name=f"{label} Team" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == self.captains[side] else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+        embed.set_footer(text="Role emojis: primary / secondary. Both captains must confirm before the match starts.")
         return embed
 
     async def on_timeout(self):
@@ -5286,6 +5307,9 @@ async def generate_teams(ctx, drafted=None):
 
     players = list(player_queue.values())[:MAX_QUEUE_SIZE]
     if drafted is not None:
+        if not all(drafted.confirmed):
+            await ctx.send("Both captains must confirm their teams first.")
+            return
         if drafted is not captain_draft or set(player_queue) != set(drafted.roster):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return

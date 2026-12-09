@@ -27,11 +27,13 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         selector = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'select_captains')
         option_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_option')
         role_view = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainRoleView')
+        line_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_line')
         players = {uid:{'name':f'Player {uid}','rating':uid*100} for uid in range(10)}
         namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':__import__('asyncio'),
                      'player_queue':players,'ROLES':['Top','Jungle','Mid','ADC','Support'],
-                     'role_display_name':lambda role:role}
-        exec(compile(ast.Module(body=[selector,option_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
+                     'role_display_name':lambda role:role, 'role_emoji':lambda role:f'[{role}]',
+                     'QUEUE_THEMES':{'captains':('',0xFACC15)}}
+        exec(compile(ast.Module(body=[selector,option_helper,line_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
         option = namespace['captain_player_option'](1,dict(players[1],primary_role='Mid',secondary_role='Top',avoided_role='Support'))
         self.assertIn('Primary: Mid',option.description)
         self.assertIn('Secondary: Top',option.description)
@@ -49,7 +51,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view.started = True
         view.teams = [list(range(5)),list(range(5,10))]
         view.refresh_controls()
-        self.assertEqual(len(view.children),2)
+        self.assertEqual(len(view.children),4)
         for side in (0,1):
             private = namespace['CaptainRoleView'](view,side)
             self.assertEqual(len(private.children),5)
@@ -64,4 +66,19 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await view.children[0].callback(wrong_captain)
         response.send_message.assert_awaited_once()
         self.assertTrue(response.send_message.call_args.kwargs['ephemeral'])
+        self.assertIn('[Fill] / [Fill]',view.embed().fields[0].value)
+        view.assignments = [dict(zip(namespace['ROLES'],view.teams[0])),dict(zip(namespace['ROLES'],view.teams[1]))]
+        view.refresh_controls()
+        self.assertFalse(view.children[1].disabled)
+        captain_response = SimpleNamespace(edit_message=AsyncMock(),send_message=AsyncMock())
+        captain_interaction = SimpleNamespace(user=SimpleNamespace(id=view.captains[0]),response=captain_response)
+        await view.children[1].callback(captain_interaction)
+        self.assertEqual(view.confirmed,[True,False])
+        self.assertFalse(view.completed)
+        # A changed role assignment invalidates only that captain's confirmation.
+        private = namespace['CaptainRoleView'](view,0)
+        private.children[0]._values = [str(view.teams[0][0])]
+        await private.children[0].callback(captain_interaction)
+        self.assertEqual(view.confirmed,[False,False])
+        private.stop()
         view.stop()
