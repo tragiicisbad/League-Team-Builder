@@ -1829,6 +1829,86 @@ async def run_command_from_button(interaction, command_name, *args):
     await command.callback(ctx, *args)
 
 
+async def confirm_match_result(interaction, match_message_id, winner):
+    if not is_admin_member(interaction.user):
+        await interaction.response.send_message("Only staff can record results.",ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    async with result_lock:
+        if match_message_id != last_teams_message_id or not queue_locked or not last_blue_team or not last_red_team:
+            await interaction.followup.send("This match is no longer awaiting a result.",ephemeral=True)
+            return
+        ctx = SimpleNamespace(send=interaction.channel.send,channel=interaction.channel,guild=interaction.guild,author=interaction.user)
+        try:
+            game = riot.pending_game() if active_queue_type != 'mayram' else None
+            if game and game['status'] in ('processing','needs_review'):
+                await interaction.followup.send("This result needs staff review before it can be recorded.",ephemeral=True)
+                return
+            if game:
+                await record_tournament_result(ctx,winner,game)
+            else:
+                await record_result(ctx,winner)
+        except Exception:
+            logging.exception("Match result button failed for message %s",match_message_id)
+            await interaction.followup.send("Result could not finish. Check Railway logs before retrying; ratings may already have been saved.",ephemeral=True)
+            return
+        if last_teams_message_id != match_message_id or not queue_locked:
+            try:
+                message = await interaction.channel.fetch_message(match_message_id)
+                await message.edit(view=None)
+            except discord.HTTPException:
+                pass
+            await interaction.followup.send("Result recorded.",ephemeral=True)
+        else:
+            await interaction.followup.send("The match is still awaiting a result. Check the bot's message in this channel.",ephemeral=True)
+
+
+class MatchResultConfirmView(discord.ui.View):
+    def __init__(self, match_message_id, winner):
+        super().__init__(timeout=60)
+        self.match_message_id = match_message_id
+        self.winner = winner
+
+    @discord.ui.button(label="Confirm Winner",style=discord.ButtonStyle.success)
+    async def confirm(self,interaction,button):
+        await confirm_match_result(interaction,self.match_message_id,self.winner)
+        self.stop()
+
+
+class MatchResultView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def choose(self,interaction,winner):
+        if not is_admin_member(interaction.user):
+            await interaction.response.send_message("Only staff can record results.",ephemeral=True)
+            return
+        if interaction.message.id != last_teams_message_id or not queue_locked:
+            await interaction.response.send_message("This is not the current active match.",ephemeral=True)
+            return
+        await interaction.response.send_message(f"Record **{winner.title()} Team** as the winner? This updates player ratings.",view=MatchResultConfirmView(interaction.message.id,winner),ephemeral=True)
+
+    @discord.ui.button(label="Blue Won",emoji="🔵",style=discord.ButtonStyle.primary,custom_id="pcl_match_result_blue")
+    async def blue(self,interaction,button):
+        await self.choose(interaction,'blue')
+
+    @discord.ui.button(label="Red Won",emoji="🔴",style=discord.ButtonStyle.danger,custom_id="pcl_match_result_red")
+    async def red(self,interaction,button):
+        await self.choose(interaction,'red')
+
+
+async def restore_match_result_buttons():
+    if not queue_locked or not last_teams_message_id or not last_teams_channel_id:
+        return
+    channel = bot.get_channel(last_teams_channel_id)
+    if channel:
+        try:
+            message = await channel.fetch_message(last_teams_message_id)
+            await message.edit(view=MatchResultView())
+        except discord.HTTPException:
+            logging.exception("Could not restore match result buttons")
+
+
 class QueueTeamsView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -3078,8 +3158,10 @@ async def on_ready():
         bot.add_view(QueueTeamsView())
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
+        bot.add_view(MatchResultView())
         persistent_views_registered = True
     await ensure_queue_launcher()
+    await restore_match_result_buttons()
 
     if SYNC_SLASH_COMMANDS:
         try:
@@ -5422,9 +5504,10 @@ async def generate_teams(ctx, drafted=None):
         description=last_teams_embed_description
     )
 
-    msg = await ctx.send(embed=embed)
+    msg = await ctx.send(embed=embed,view=MatchResultView())
     last_teams_message_id = msg.id
     last_teams_channel_id = ctx.channel.id
+    save_queue_snapshot()
 
     if active_queue_type != "mayram":
         await post_generated_teams_to_match_history(ctx.guild)
