@@ -32,12 +32,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player onboarding and ratings
 
-#### 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
-- Status — Confirmed requirement. High priority.
-- Goal — Staff select one qualifying peak from ranked Solo/Duo in the previous 12 months. Use existing PCL conversions to assign the peak to primary, two divisions lower to secondary, and four divisions lower to the other three roles, including the avoided role.
-- Done when — The calculator returns all five ratings, crosses rank boundaries correctly, floors ordinary ratings at Iron IV, and keeps every rating for Master+ peaks at or above Master 0–200 LP. Master+ brackets are 0–200, then 201–400, 401–600, 601–800, 801–1000 and continuing in 200 LP increments.
-- Notes — Reuse role mappings and rating conversion in `bot.py` and `database.py`. Decide Master+ deduction increments, `Fill` handling, and conflicting preferred and avoided roles before computing those cases. Staff-confirmed evidence can be used without automated history retrieval.
-
 #### 70xrightt-onboarding-preview-01 — Show a staff rating preview
 - Status — Confirmed requirement. High priority.
 - Goal — Show the Discord player, submitted OP.GG profile, selected peak, primary, secondary and avoided preferences, and all five proposed ratings before writing anything.
