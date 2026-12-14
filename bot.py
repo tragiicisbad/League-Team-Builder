@@ -17,6 +17,7 @@ from membership import MembershipMonitor
 from ticket_activity import setup_activity
 from ticketing import TicketConfig, TicketError, TicketService
 from season_standings import SeasonStandings
+from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
 from discord.ext import commands
 from dotenv import load_dotenv
 
@@ -141,7 +142,6 @@ FLEX_SECONDARY_ROLE_PENALTY = 25
 FLEX_FILL_PREFERENCE_ROLE_PENALTY = 75
 FLEX_OFF_ROLE_PENALTY = 450
 
-ROLES = ["Top", "Jungle", "Mid", "ADC", "Support"]
 QUEUE_ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support", "Fill"]
 QUEUE_ROLE_BY_SELECTION = {
     "Top": "Top",
@@ -165,38 +165,6 @@ COLOR_ERROR = discord.Color.red()
 COLOR_PROFILE = discord.Color.purple()
 COLOR_BLUE_TEAM = discord.Color.from_rgb(52, 152, 219)
 COLOR_RED_TEAM = discord.Color.from_rgb(231, 76, 60)
-
-RANK_RATINGS = {
-    "Iron IV": 0,
-    "Iron III": 100,
-    "Iron II": 200,
-    "Iron I": 300,
-    "Bronze IV": 400,
-    "Bronze III": 500,
-    "Bronze II": 600,
-    "Bronze I": 700,
-    "Silver IV": 800,
-    "Silver III": 900,
-    "Silver II": 1000,
-    "Silver I": 1100,
-    "Gold IV": 1200,
-    "Gold III": 1300,
-    "Gold II": 1400,
-    "Gold I": 1500,
-    "Platinum IV": 1600,
-    "Platinum III": 1700,
-    "Platinum II": 1800,
-    "Platinum I": 1900,
-    "Emerald IV": 2000,
-    "Emerald III": 2100,
-    "Emerald II": 2200,
-    "Emerald I": 2300,
-    "Diamond IV": 2400,
-    "Diamond III": 2500,
-    "Diamond II": 2600,
-    "Diamond I": 2700,
-    "Master": 2800
-}
 
 RANK_ALIASES = {
     "Iron": "Iron IV",
@@ -354,20 +322,6 @@ def valid_role_names(include_none=False):
         names.append("None")
 
     return ", ".join(names)
-
-
-def rank_for_rating(rating):
-    """
-    Returns the highest rank a rating qualifies for.
-    Example: 1710 -> Platinum III
-    """
-    qualified_rank = "Iron IV"
-
-    for rank, required_rating in RANK_RATINGS.items():
-        if rating >= required_rating:
-            qualified_rank = rank
-
-    return qualified_rank
 
 
 def update_overall_rating_from_selected_roles(discord_id):

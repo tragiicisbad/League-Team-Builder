@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
+- By — @70xrightt
+- Changed — Authorized ticket staff can enter a qualifying peak and calculate all five proposed standard-role ratings using the shared PCL scale. Master+ deductions, Fill and ambiguous preferences route to manual review. Calculations do not apply ratings or verification.
+- Verified — All 104 Python tests, frontend regression, compilation and Git diff checks passed. Live Discord testing is pending.
+- Follow-up — `70xrightt-onboarding-preview-01`, then `70xrightt-onboarding-apply-01`.
+
 ## 2026-12-13 — 70xrightt-captains-03 — Select the two lowest-rated captains
 - By — @70xrightt • [PR #7](https://github.com/tragiicisbad/League-Team-Builder/pull/7)
 - Changed — Captains Draft selects the two lowest overall PCL ratings using a fixed, randomized tie order. Staff can retry a draft paused for invalid ratings or excuse a captain and promote the next eligible player before the independent priority draw.
