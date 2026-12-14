@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-signup-01 — Shared Discord signup and safe registration
+- Owner and branch — @70xrightt • 70xrightt-signup-01
+- Status and last update — In progress • 2026-12-13
+- Scope — Share the Discord signup launcher, bind its controls to the player, and protect signup writes in `bot.py` and `database.py` with focused tests.
+- Handoff — Open a PR for teammate review after regression testing.
