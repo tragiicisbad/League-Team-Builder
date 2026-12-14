@@ -1,10 +1,11 @@
 import ast
 import asyncio
+import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, MagicMock
 
 import discord
 
@@ -23,6 +24,54 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
         self.interaction = SimpleNamespace(user=SimpleNamespace(staff=True),message=SimpleNamespace(id=123),
             response=response,followup=SimpleNamespace(send=AsyncMock()),guild=object(),
             channel=SimpleNamespace(send=AsyncMock(),fetch_message=AsyncMock(return_value=SimpleNamespace(edit=AsyncMock()))))
+
+    def setup_mayram(self):
+        self.setup_flow('mayram')
+        names = {'record_result', 'clear_5v5_queue_state', 'clear_5v5_queue_state_unlocked',
+                 'restore_queue_snapshot', 'create_queue_message', 'create_queue_message_unlocked'}
+        tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
+        nodes = [n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name in names]
+        ns = self.namespace
+        ns.update(asyncio=asyncio, json=json, connect=MagicMock(), queue_snapshot_restored=False,
+                  persist_queue_loop=AsyncMock(), restart_queue_expire_task=Mock(),
+                  captain_draft=None, cancel_ready_check=Mock(), queue_test_mode=False,
+                  player_queue={1: {}}, waitlist_queue={}, queue_message_id=42,
+                  last_blue_team=[{'discord_id': i} for i in range(5)],
+                  last_red_team=[{'discord_id': i} for i in range(5, 10)],
+                  mayram_ratings=Mock(), calculate_streak_rating_change=Mock(),
+                  refund_active_betting=AsyncMock(), update_queue_message=AsyncMock(),
+                  send_embed=AsyncMock(), COLOR_SUCCESS=1, queue_creation_lock=asyncio.Lock(),
+                  datetime=Mock(), build_queue_embed=Mock(), QueueTeamsView=Mock(), JOIN_EMOJI='+')
+        async def delete():
+            ns['queue_message_id'] = None
+        ns['delete_queue_message'] = delete
+        ns['mayram_ratings'].record.return_value = []
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), 'bot.py', 'exec'), ns)
+        return ns
+
+    async def test_mayram_confirmation_releases_normal_queue(self):
+        ns = self.setup_mayram()
+        await asyncio.wait_for(ns['confirm_match_result'](self.interaction, 123, 'blue'), 1)
+        ns['mayram_ratings'].record.assert_called_once()
+        self.assertFalse(ns['result_lock'].locked())
+        self.assertFalse(ns['player_queue'])
+        channel = SimpleNamespace(id=77, send=AsyncMock())
+        self.assertIsNotNone(await ns['create_queue_message'](channel, replace_existing=False))
+        self.assertEqual(ns['active_queue_type'], 'open')
+
+    async def test_restart_only_clears_committed_mayram(self):
+        for completed in (True, False):
+            ns = self.setup_mayram()
+            state = dict(queue_type='mayram', players={'1': {}}, waitlist={}, locked=True,
+                         teams_message=123, message_id=42, channel_id=77,
+                         started=None, activity=None, expires=None)
+            conn = ns['connect'].return_value.__enter__.return_value
+            conn.execute.return_value.fetchone.side_effect = [(json.dumps(state),), (1,) if completed else None]
+            await asyncio.wait_for(ns['restore_queue_snapshot'](), 1)
+            await ns['queue_snapshot_task']
+            self.assertEqual(ns['queue_locked'], not completed)
+            self.assertEqual(ns['queue_message_id'], None if completed else 42)
+            ns['mayram_ratings'].record.assert_not_called()
 
     async def test_all_five_queues_show_winner_confirmation(self):
         for queue_type in ('open','emerald','diamond','mayram','captains'):

@@ -1763,7 +1763,7 @@ async def clear_5v5_queue_state(refund_reason="Queue was cleared."):
 
 
 async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
-    global captain_draft
+    global captain_draft, active_queue_type
     if captain_draft:
         captain_draft.stop()
         captain_draft = None
@@ -1772,7 +1772,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     global queue_started_at, queue_last_activity_at, queue_expire_at
 
     cancel_ready_check()
-    if riot.enabled():
+    if active_queue_type != "mayram" and riot.enabled():
         game = riot.pending_game()
         if game:
             riot.set_status(game["code"], "cancelled")
@@ -1780,6 +1780,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
 
     player_queue.clear()
     waitlist_queue.clear()
+    active_queue_type = "open"
     queue_locked = False
     last_blue_team = []
     last_red_team = []
@@ -3340,6 +3341,17 @@ async def restore_queue_snapshot():
         queue_started_at = datetime.fromisoformat(state["started"]) if state["started"] else None
         queue_last_activity_at = datetime.fromisoformat(state["activity"]) if state["activity"] else None
         queue_expire_at = datetime.fromisoformat(state["expires"]) if state["expires"] else None
+    # Older versions could hang after committing Mayrams ratings but before cleanup.
+    if active_queue_type == "mayram" and queue_locked and last_teams_message_id:
+        async with result_lock:
+            with connect() as conn:
+                completed = conn.execute(
+                    "SELECT 1 FROM mayram_results WHERE message_id=%s",
+                    (last_teams_message_id,),
+                ).fetchone()
+            if completed:
+                await clear_5v5_queue_state_unlocked("Mayrams finished.")
+                await delete_queue_message()
     queue_snapshot_restored = True
     if queue_message_id:
         restart_queue_expire_task()
@@ -5651,7 +5663,7 @@ async def result(ctx, winner: str):
         if winner.lower() not in ("blue", "red") or not last_blue_team or not last_red_team:
             await record_result(ctx, winner)
             return
-        game = riot.pending_game()
+        game = riot.pending_game() if active_queue_type != "mayram" else None
         if game and game["status"] in ("processing", "needs_review"):
             await ctx.send("A previous result was interrupted. Review ratings before clearing this game.")
             return
@@ -5690,7 +5702,8 @@ async def record_result(ctx, winner: str):
                 await ctx.send(str(exc))
                 return
         last_result_rollback = None
-        await clear_5v5_queue_state("Mayrams finished.")
+        # Both result entry points already hold result_lock.
+        await clear_5v5_queue_state_unlocked("Mayrams finished.")
         await delete_queue_message()
         await update_queue_message()
         summary = '\n'.join(f"<@{p['id']}>: **{p['rating']}** ({p['change']:+}) {streak_display(p['streak'])}" for p in changes)
