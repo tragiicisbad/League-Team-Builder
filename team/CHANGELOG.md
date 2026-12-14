@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-testsignup-01 — Add administrator test signup sessions
-- By — @70xrightt
+- By — @70xrightt • [PR #11](https://github.com/tragiicisbad/League-Team-Builder/pull/11)
 - Changed — Guild administrators can open a private test ticket, register or edit simulated preferences, submit fictional OP.GG evidence, and use the shared peak-rank calculator. Sessions and cleanup persist separately from player and production ticket records.
 - Verified — All 118 Python tests, frontend regression, compilation, and Git diff checks passed. Isolated PostgreSQL verified initialization, locking, persistence, cleanup, and isolation. Live Discord testing is pending.
 - Follow-up — Run the administrator sandbox walkthrough in the native tickets runbook.
