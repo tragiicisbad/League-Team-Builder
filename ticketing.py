@@ -26,6 +26,24 @@ NO_MENTIONS = discord.AllowedMentions.none()
 PANEL_MARKER = "PCL signup ticket panel"
 
 
+async def channels_with_marker(guild, marker):
+    """Find all matching text channels, including announcements, before creating one."""
+    try:
+        channels = await guild.fetch_channels()
+    except discord.InvalidData:
+        # discord.py 2.7.1 rejects the entire list for an unknown type.
+        # Use its HTTP client for a fresh inventory, then resolve only matches.
+        rows = await guild._state.http.get_all_guild_channels(guild.id)
+        channels = [
+            await guild.fetch_channel(int(row["id"]))
+            for row in rows
+            if row["type"] in (discord.ChannelType.text.value, discord.ChannelType.news.value)
+            and row.get("topic") == marker
+        ]
+    return [channel for channel in channels
+            if isinstance(channel, discord.TextChannel) and channel.topic == marker]
+
+
 class TicketError(Exception):
     """A ticket operation that can be explained to a Discord user."""
 
@@ -710,8 +728,7 @@ class TicketService:
     async def find_managed_channel(self, guild, ticket):
         token = self.store.channel_token(ticket)
         marker = f"{ticket.marker} • {token}" if token else ticket.marker
-        matches = [channel for channel in await guild.fetch_channels()
-                   if isinstance(channel, discord.TextChannel) and channel.topic == marker]
+        matches = await channels_with_marker(guild, marker)
         if len(matches) > 1 or (matches and token is None):
             raise TicketError("An unconfirmed ticket channel needs staff review before it can be recovered.")
         return matches[0] if matches else None

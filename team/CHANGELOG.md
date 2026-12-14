@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — john-tickets-20 — Handle unknown Discord channels
+- By — @tragiicisbad • codex/john-tickets-20
+- Changed — Native tickets and administrator signup tests recover matching text channels when discord.py rejects a guild listing containing channel type 20.
+- Verified — All 121 Python unit tests passed, including recovery, duplicate checks and inventory failure. Live Discord commands untested.
+- Follow-up — Recheck the internal HTTP client fallback when upgrading discord.py.
+
 ## 2026-12-14 — 70xrightt-railway-handoff-01 — Document Railway ticket configuration
 - By — @70xrightt • [PR #13](https://github.com/tragiicisbad/League-Team-Builder/pull/13)
 - Changed — Added the Railway and Discord troubleshooting handoff and linked it from AGENTS.md, the native tickets runbook, and the team guide.

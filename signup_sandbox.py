@@ -13,7 +13,9 @@ import psycopg
 from database import connect
 from opgg_profiles import profiles_from_message
 from pcl_ratings import ROLES
-from ticketing import NO_MENTIONS, TicketError, open_peak_rating, profile_links, ticket_overwrites
+from ticketing import (
+    NO_MENTIONS, TicketError, channels_with_marker, open_peak_rating, profile_links, ticket_overwrites,
+)
 
 DEFAULT_ROLES = ("Mid", "ADC", "Jungle")
 ROLE_KEYS = ("primary_role", "secondary_role", "avoided_role")
@@ -233,8 +235,7 @@ class SignupSandbox:
 
     async def managed_channel(self, guild, session):
         if session.channel_id is None:
-            matches = [channel for channel in await guild.fetch_channels()
-                       if isinstance(channel, discord.TextChannel) and channel.topic == session.marker]
+            matches = await channels_with_marker(guild, session.marker)
             if len(matches) > 1:
                 raise TicketError("Multiple channels match this test session. Staff must review them before cleanup.")
             return matches[0] if matches else None

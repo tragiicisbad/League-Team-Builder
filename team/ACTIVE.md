@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## john-tickets-20 — Handle unknown Discord channel types
-- Owner and branch — @tragiicisbad • codex/john-tickets-20
-- Status and last update — In progress • 2026-12-14
-- Scope — Marker lookup in ticketing.py and signup_sandbox.py, tests/test_channel_lookup.py
-- Handoff — Verify both paths and Railway startup. Leave PR #9 files untouched apart from shared board updates.
-
 ## 70xrightt-profile-opgg-01 — Show staff-approved OP.GG links in profiles
 - Owner and branch — @70xrightt • 70xrightt-profile-opgg-01
 - Status and last update — In review • 2026-12-13
