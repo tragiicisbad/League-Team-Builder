@@ -14,6 +14,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-signup-01 — Shared Discord signup and safe registration
 - Owner and branch — @70xrightt • 70xrightt-signup-01
-- Status and last update — In progress • 2026-12-13
+- Status and last update — In review • 2026-12-13
 - Scope — Share the Discord signup launcher, bind its controls to the player, and protect signup writes in `bot.py` and `database.py` with focused tests.
-- Handoff — Open a PR for teammate review after regression testing.
+- Handoff — [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3) is ready for teammate review. All 66 Python tests and the frontend regression check passed. Live PostgreSQL and Discord checks remain pending.
