@@ -32,18 +32,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player onboarding and ratings
 
-#### 70xrightt-onboarding-preview-01 — Show a staff rating preview
-- Status — Confirmed requirement. High priority.
-- Goal — Show the Discord player, submitted OP.GG profile, selected peak, primary, secondary and avoided preferences, and all five proposed ratings before writing anything.
-- Done when — Staff can set or change the peak and stage individual adjustments. The preview is bound to current account evidence and preferences. Keep `!edit` available and expose **Apply & Verify** once its workflow is ready.
-- Notes — Depends on `70xrightt-onboarding-peak-01`; coordinate the **Set Peak Rank**, **Edit Ratings**, and **Change Peak** flow with `ticketing.py`, `ticket_intake.py` and `EditRatingsView` in `bot.py`.
-
-#### 70xrightt-onboarding-apply-01 — Apply and verify in one staff action
-- Status — Confirmed requirement. High priority.
-- Goal — Let authorized moderators apply five approved ratings and assign Verified from the preview using shared verification behavior.
-- Done when — A stale preview cannot apply. Concurrent and repeated clicks cannot duplicate writes or verification. Partial Discord or database failure can be retried safely, established ratings and season gains are protected, historical records are preserved, and the checklist and staff log reflect the true result.
-- Notes — Depends on the calculator and preview. Coordinate `bot.py`, `database.py`, ticket intake and activity logs. Confirm the staff approval rules for overwriting established ratings.
-
 #### 70xrightt-onboarding-history-01 — Validate rolling 12-month ranked peak sources
 - Status — Technical investigation. High priority.
 - Goal — Find a reliable, permitted source for the highest Solo/Duo rank and historical Master+ LP reached within the previous 12 months.
