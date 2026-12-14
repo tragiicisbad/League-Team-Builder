@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-railway-handoff-01 — Document Railway ticket configuration
+- By — @70xrightt • [PR #13](https://github.com/tragiicisbad/League-Team-Builder/pull/13)
+- Changed — Added the Railway and Discord troubleshooting handoff and linked it from AGENTS.md, the native tickets runbook, and the team guide.
+- Verified — Checked source references, command replies, sample configuration, official documentation, internal links, and the documentation diff.
+- Follow-up — An authorized operator must verify the actual production configuration, logs, and Discord acceptance before closing the reported incident.
+
 ## 2026-12-13 — 70xrightt-testsignup-01 — Add administrator test signup sessions
 - By — @70xrightt • [PR #11](https://github.com/tragiicisbad/League-Team-Builder/pull/11)
 - Changed — Guild administrators can open a private test ticket, register or edit simulated preferences, submit fictional OP.GG evidence, and use the shared peak-rank calculator. Sessions and cleanup persist separately from player and production ticket records.

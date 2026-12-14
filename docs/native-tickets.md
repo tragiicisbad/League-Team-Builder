@@ -2,6 +2,8 @@
 
 This pilot is opt-in and can run alongside Tickety. Use an isolated Discord bot application, test guild, and separate PostgreSQL database. Use fictitious player profiles. Keep credentials in private environment configuration.
 
+For Railway setup, startup errors, and a source-based decision tree, see the [Railway ticket handoff](railway-ticket-handoff.md).
+
 ## Configure the pilot
 
 1. In the test guild, create a visible panel text channel, a **Tickets** category, and a separate staff-only archive text channel. Turn off View Channel for `@everyone` in the archive. Grant it to the two support roles and the bot. Remove unrelated role and member grants. Discord administrators retain their platform-level access.
