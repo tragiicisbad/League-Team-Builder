@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-signup-01 — Shared Discord signup and safe registration
+- By — @70xrightt
+- Changed — `/signup` and the reusable Sign Up button open the same player-bound menu. Concurrent Discord and website signup preserves existing lane and season ratings while saving role preferences and recalculating overall rating.
+- Verified — All 3 signup tests, all 66 Python tests, and the frontend regression check passed. The storage test used SQLite. Live PostgreSQL and Discord were not tested.
+- Follow-up — Native ticket panel and lifecycle.
+
 ## 2026-12-13 — 70xrightt-captains-02 — Random priority and side selection
 - By — @70xrightt • [PR #2](https://github.com/tragiicisbad/League-Team-Builder/pull/2)
 - Changed — After captain replacements close, a 50/50 draw gives one captain the choice of first pick, Blue Side, or Red Side. The opposing captain receives the remaining decision, and whichever side has first pick starts the alternating draft.

@@ -215,45 +215,52 @@ def make_role_ratings(base_rating, primary_role, secondary_role):
     return ratings
 
 
+def calculate_overall_from_selected_roles(player):
+    ratings = player["role_ratings"]
+    fill_rating = round(sum(ratings.values()) / len(ratings))
+    selected = [fill_rating if role == "Fill" else ratings[role]
+                for role in (player["primary_role"], player["secondary_role"])]
+    return round(sum(selected) / len(selected))
+
+
 def save_player(discord_id, name, rank, rating, primary_role, secondary_role, avoided_role="None"):
+    """Save signup preferences and overall rating atomically, returning (created, overall)."""
     role_ratings = make_role_ratings(rating, primary_role, secondary_role)
+    roles = ("Top", "Jungle", "Mid", "ADC", "Support")
 
-    conn = connect()
-    cursor = conn.cursor()
+    with connect() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO players (
+                discord_id, name, rank, rating,
+                top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
+                primary_role, secondary_role, avoided_role, streak
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
+            ON CONFLICT (discord_id) DO NOTHING
+        """, (discord_id, name, rank, rating, *(role_ratings[role] for role in roles),
+              primary_role, secondary_role, avoided_role))
+        created = cursor.rowcount == 1
+        if created:
+            cursor.execute('INSERT INTO mayram_players (discord_id,name) VALUES (%s,%s) ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name', (discord_id,name))
+        else:
+            # This update locks the existing row through the overall rating write.
+            cursor.execute("""
+                UPDATE players
+                SET primary_role = %s, secondary_role = %s, avoided_role = %s
+                WHERE discord_id = %s
+                RETURNING top_rating, jungle_rating, mid_rating, adc_rating, support_rating
+            """, (primary_role, secondary_role, avoided_role, discord_id))
+            saved_ratings = cursor.fetchone()
+            if saved_ratings is None:
+                raise LookupError("Player was removed during signup.")
+            role_ratings = dict(zip(roles, saved_ratings))
 
-    cursor.execute("""
-    INSERT INTO players (
-        discord_id, name, rank, rating,
-        top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
-        primary_role, secondary_role, avoided_role, streak
-    )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
-    ON CONFLICT(discord_id) DO UPDATE SET
-        name = EXCLUDED.name,
-        rank = EXCLUDED.rank,
-        rating = EXCLUDED.rating,
-        top_rating = EXCLUDED.top_rating,
-        jungle_rating = EXCLUDED.jungle_rating,
-        mid_rating = EXCLUDED.mid_rating,
-        adc_rating = EXCLUDED.adc_rating,
-        support_rating = EXCLUDED.support_rating,
-        primary_role = EXCLUDED.primary_role,
-        secondary_role = EXCLUDED.secondary_role,
-        avoided_role = EXCLUDED.avoided_role
-    """, (
-        discord_id, name, rank, rating,
-        role_ratings["Top"],
-        role_ratings["Jungle"],
-        role_ratings["Mid"],
-        role_ratings["ADC"],
-        role_ratings["Support"],
-        primary_role, secondary_role, avoided_role
-    ))
-
-    cursor.execute('INSERT INTO mayram_players (discord_id,name) VALUES (%s,%s) ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name', (discord_id,name))
-
-    conn.commit()
-    conn.close()
+        overall = calculate_overall_from_selected_roles({
+            "role_ratings": role_ratings, "primary_role": primary_role, "secondary_role": secondary_role
+        })
+        cursor.execute("UPDATE players SET rating = %s WHERE discord_id = %s", (overall, discord_id))
+    return created, overall
 
 
 def row_to_player(row):

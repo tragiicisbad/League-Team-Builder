@@ -8,8 +8,10 @@ import logging
 import mayram_ratings
 from types import SimpleNamespace
 from datetime import datetime, timedelta
+from weakref import WeakValueDictionary
 
 import discord
+import psycopg
 import riot_integration as riot
 from season_standings import SeasonStandings
 from discord.ext import commands
@@ -19,6 +21,7 @@ from database import (
     connect,
     setup_database,
     save_player,
+    calculate_overall_from_selected_roles,
     get_player,
     update_player_after_match,
     get_leaderboard,
@@ -360,28 +363,6 @@ def rank_for_rating(rating):
             qualified_rank = rank
 
     return qualified_rank
-
-
-def selected_role_rating(player, selected_role):
-    """
-    Returns the rating to use for a selected preference role.
-    If the player selected Fill, use the average of all role ratings.
-    """
-    if selected_role == "Fill":
-        role_values = [player["role_ratings"][role] for role in ROLES]
-        return round(sum(role_values) / len(role_values))
-
-    return player["role_ratings"][selected_role]
-
-
-def calculate_overall_from_selected_roles(player):
-    """
-    Overall rating is now the average of the player's selected primary and secondary roles.
-    """
-    primary_rating = selected_role_rating(player, player["primary_role"])
-    secondary_rating = selected_role_rating(player, player["secondary_role"])
-
-    return round((primary_rating + secondary_rating) / 2)
 
 
 def update_overall_rating_from_selected_roles(discord_id):
@@ -2904,15 +2885,40 @@ class BettingView(discord.ui.View):
 
 
 # Signup and role preference UI.
+signup_locks = WeakValueDictionary()
+
+
+async def save_signup_preferences(member, primary, secondary, avoided):
+    # Serialize signup writes and their Discord side effects for this player.
+    lock = signup_locks.setdefault(member.id, asyncio.Lock())
+    async with lock:
+        created, overall = save_player(
+            member.id, member.display_name, "Iron IV", RANK_RATINGS["Iron IV"],
+            primary, secondary, avoided,
+        )
+        await sync_member_rank_role(member, overall)
+        queue_role_synced = await sync_member_primary_queue_role(member, primary)
+        if not created:
+            refresh_player_in_queues(member.id)
+            await update_queue_message()
+        return created, overall, queue_role_synced
+
+
 class SignupView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, player_id):
         super().__init__(timeout=300)
+        self.player_id = player_id
         self.signup_data = {}
+        self.save_lock = asyncio.Lock()
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id == self.player_id:
+            return True
+        await interaction.response.send_message("This signup menu belongs to another player.", ephemeral=True)
+        return False
 
     async def try_save_signup(self, interaction: discord.Interaction, incomplete_message: str):
-        user_id = interaction.user.id
-        data = self.signup_data.setdefault(user_id, {})
-
+        data = self.signup_data
         if "primary_role" not in data or "secondary_role" not in data:
             await interaction.response.send_message(incomplete_message, ephemeral=True)
             return
@@ -2920,88 +2926,40 @@ class SignupView(discord.ui.View):
         primary_role = data["primary_role"]
         secondary_role = data["secondary_role"]
         avoided_role = data.get("avoided_role", "None")
-
         if primary_role == secondary_role:
             await interaction.response.send_message(
                 "Your primary and secondary role cannot be the same. Please choose a different secondary role.",
-                ephemeral=True
+                ephemeral=True,
             )
             return
 
-        existing_player = get_player(user_id)
-
-        if existing_player:
-            updated = update_player_role_preferences_manual(
-                discord_id=user_id,
-                primary_role=primary_role,
-                secondary_role=secondary_role,
-                avoided_role=avoided_role
-            )
-
-            if not updated:
-                await interaction.response.send_message(
-                    "Could not update your queue roles. Please try again or ask staff.",
-                    ephemeral=True
+        async with self.save_lock:
+            await interaction.response.defer(thinking=True, ephemeral=True)
+            try:
+                created, overall, synced = await save_signup_preferences(
+                    interaction.user, primary_role, secondary_role, avoided_role
                 )
+            except (psycopg.Error, LookupError):
+                logging.exception("Could not finish signup")
+                await interaction.followup.send("Could not finish signup. Please try again or ask staff.", ephemeral=True)
                 return
 
-            new_overall = update_overall_rating_from_selected_roles(user_id)
-            await sync_member_rank_role(interaction.user, new_overall)
-            queue_role_synced = await sync_member_primary_queue_role(interaction.user, primary_role)
-
-            refresh_player_in_queues(user_id)
-            await update_queue_message()
-
-            queue_role_text = (
-                f"\nPrimary Discord Role: **{QUEUE_ROLE_BY_SELECTION[primary_role]}**"
-                if queue_role_synced
-                else "\nPrimary Discord Role: could not be updated. Ask staff to check my role permissions."
-            )
-
-            await interaction.response.send_message(
-                (
-                    "Queue roles updated.\n\n"
-                    f"Primary: {role_emoji(primary_role)} **{role_display_name(primary_role)}**\n"
-                    f"Secondary: {role_emoji(secondary_role)} **{role_display_name(secondary_role)}**\n"
-                    f"Avoid: **{avoid_role_display(avoided_role)}**\n"
-                    f"Overall Rating: **{new_overall}** "
-                    f"({rank_emoji(rank_for_rating(new_overall))} **{rank_for_rating(new_overall)}**)"
-                    f"{queue_role_text}"
-                ),
-                ephemeral=True
-            )
-            return
-
-        save_player(
-            discord_id=user_id,
-            name=interaction.user.display_name,
-            rank="Iron IV",
-            rating=RANK_RATINGS["Iron IV"],
-            primary_role=primary_role,
-            secondary_role=secondary_role,
-            avoided_role=avoided_role
+        summary = "Signup complete. Your queue roles were saved." if created else "Queue roles updated."
+        details = (
+            "Staff will set your ratings. Players with 2600+ overall rating have their secondary queue role treated as Fill."
+            if created else f"Overall Rating: **{overall}** ({rank_emoji(rank_for_rating(overall))} **{rank_for_rating(overall)}**)"
         )
-
-        new_overall = update_overall_rating_from_selected_roles(user_id)
-        await sync_member_rank_role(interaction.user, new_overall)
-        queue_role_synced = await sync_member_primary_queue_role(interaction.user, primary_role)
-
         queue_role_text = (
-            f"\nPrimary Discord Role: **{QUEUE_ROLE_BY_SELECTION[primary_role]}**"
-            if queue_role_synced
-            else "\nPrimary Discord Role: could not be updated. Ask staff to check my role permissions."
+            f"Primary Discord Role: **{QUEUE_ROLE_BY_SELECTION[primary_role]}**"
+            if synced else "Primary Discord Role: could not be updated. Ask staff to check my role permissions."
         )
-
-        await interaction.response.send_message(
-            (
-                "Signup complete. Your queue roles were saved.\n\n"
-                f"Primary: {role_emoji(primary_role)} **{role_display_name(primary_role)}**\n"
-                f"Secondary: {role_emoji(secondary_role)} **{role_display_name(secondary_role)}**\n"
-                f"Avoid: **{avoid_role_display(avoided_role)}**\n\n"
-                "Ratings are now set by staff using `!edit @player`. Players with 2600+ overall rating will have their secondary queue role treated as Fill."
-                f"{queue_role_text}"
-            ),
-            ephemeral=True
+        await interaction.followup.send(
+            f"{summary}\n\n"
+            f"Primary: {role_emoji(primary_role)} **{role_display_name(primary_role)}**\n"
+            f"Secondary: {role_emoji(secondary_role)} **{role_display_name(secondary_role)}**\n"
+            f"Avoid: **{avoid_role_display(avoided_role)}**\n\n"
+            f"{details}\n{queue_role_text}",
+            ephemeral=True,
         )
 
     @discord.ui.select(
@@ -3016,11 +2974,9 @@ class SignupView(discord.ui.View):
         ]
     )
     async def primary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        user_id = interaction.user.id
-        self.signup_data.setdefault(user_id, {})
-        self.signup_data[user_id]["primary_role"] = select.values[0]
+        self.signup_data["primary_role"] = select.values[0]
 
-        if self.signup_data[user_id].get("secondary_role") == select.values[0]:
+        if self.signup_data.get("secondary_role") == select.values[0]:
             await interaction.response.send_message(
                 "Primary role saved, but it matches your secondary role. Please choose a different secondary role.",
                 ephemeral=True
@@ -3044,11 +3000,9 @@ class SignupView(discord.ui.View):
         ]
     )
     async def secondary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        user_id = interaction.user.id
-        self.signup_data.setdefault(user_id, {})
-        self.signup_data[user_id]["secondary_role"] = select.values[0]
+        self.signup_data["secondary_role"] = select.values[0]
 
-        if self.signup_data[user_id].get("primary_role") == select.values[0]:
+        if self.signup_data.get("primary_role") == select.values[0]:
             await interaction.response.send_message(
                 "Your secondary role cannot be the same as your primary role. Please choose a different secondary role.",
                 ephemeral=True
@@ -3072,9 +3026,7 @@ class SignupView(discord.ui.View):
         ]
     )
     async def avoided_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        user_id = interaction.user.id
-        self.signup_data.setdefault(user_id, {})
-        self.signup_data[user_id]["avoided_role"] = select.values[0]
+        self.signup_data["avoided_role"] = select.values[0]
 
         await self.try_save_signup(
             interaction,
@@ -3635,21 +3587,16 @@ async def website_sync_roles(discord_id, primary, secondary, avoided="None"):
             raise web.HTTPForbidden(text="Join the PCL Discord before changing roles.")
         except discord.HTTPException:
             raise web.HTTPServiceUnavailable(text="Discord is unavailable.")
-    player = get_player(discord_id)
     primary = "ADC" if primary == "Bot" else primary
     secondary = "ADC" if secondary == "Bot" else secondary
     avoided = "ADC" if avoided == "Bot" else avoided
-    if player is None:
-        save_player(discord_id=discord_id, name=member.display_name, rank="Iron IV",
-                    rating=RANK_RATINGS["Iron IV"], primary_role=primary,
-                    secondary_role=secondary, avoided_role=avoided)
-    elif not update_player_role_preferences_manual(discord_id, primary, secondary, avoided):
+    try:
+        created, _, synced = await save_signup_preferences(member, primary, secondary, avoided)
+    except LookupError:
         raise web.HTTPConflict(text="Player signup was not found.")
-    rating = update_overall_rating_from_selected_roles(discord_id)
-    await sync_member_rank_role(member, rating)
-    synced = await sync_member_primary_queue_role(member, primary)
-    refresh_player_in_queues(discord_id)
-    await update_queue_message()
+    if created:
+        refresh_player_in_queues(discord_id)
+        await update_queue_message()
     return bool(synced)
 
 
@@ -3730,13 +3677,16 @@ async def on_message(message):
     await bot.process_commands(message)
 
 
-@bot.hybrid_command(name="signup")
-async def signup(ctx):
+async def open_signup(interaction, player_id):
+    if interaction.user.id != player_id:
+        await interaction.response.send_message("Only the intended player can sign up here.", ephemeral=True)
+        return
+
     embed = discord.Embed(
         title="League 5v5 Queue Role Signup",
         description=(
             "Select your primary role, secondary role, and optional avoided role below.\n\n"
-            "Players no longer choose their own rank or rating. Staff will set ratings with `!edit @player`."
+            "Staff will set your rank and ratings."
         ),
         color=COLOR_SUCCESS
     )
@@ -3764,12 +3714,24 @@ async def signup(ctx):
         inline=False
     )
 
+    await interaction.response.send_message(embed=embed, view=SignupView(player_id), ephemeral=True)
+
+
+class SignupButton(discord.ui.Button):
+    """Launch signup for a known player from a containing Discord view."""
+
+    def __init__(self, player_id):
+        super().__init__(label="Sign Up", style=discord.ButtonStyle.primary)
+        self.player_id = player_id
+
+    async def callback(self, interaction):
+        await open_signup(interaction, self.player_id)
+
+
+@bot.hybrid_command(name="signup")
+async def signup(ctx):
     if ctx.interaction:
-        await ctx.interaction.response.send_message(
-            embed=embed,
-            view=SignupView(),
-            ephemeral=True
-        )
+        await open_signup(ctx.interaction, ctx.interaction.user.id)
     else:
         await ctx.send(
             "Use the Discord slash command `/signup` from the command popup to open the private role signup menu."
