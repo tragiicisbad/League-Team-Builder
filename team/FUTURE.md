@@ -18,12 +18,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Captains Draft
 
-#### 70xrightt-captains-03 — Select the two lowest-rated captains
-- Status — Confirmed, authorized for development and unclaimed. High priority.
-- Goal — In Captains Draft only, select the two eligible players with the lowest **overall PCL ratings**, replacing closely matched pair selection. Randomize equal-rating order once per draft and keep that order fixed.
-- Done when — Missing or invalid queued ratings pause selection and flag staff, who can correct the rating and retry. Before the priority draw, staff can excuse a captain; the next lowest eligible player is promoted using the fixed order. Excused players remain draftable and cannot be promoted again in that draft. The 50/50 draw, first-pick versus side selection, alternating picks, role assignment, and match confirmation still work.
-- Notes — [PR #1](https://github.com/tragiicisbad/League-Team-Builder/pull/1) and [PR #2](https://github.com/tragiicisbad/League-Team-Builder/pull/2) are merged. Expected files are `bot.py` and `tests/test_captains.py`. A local `70xrightt-captains-03.patch` against `167d7e338a2dbc789880c527b98b2096840e326d` was reported checked against the original source with eight focused tests passing. An earlier claim publication reportedly received HTTP 403. Reconcile the patch with current `main` and publish the claim before editing or applying it. Patch verification and test results are local reports.
-
 #### 70xrightt-draft-eligibility-01 — Evaluate captain availability and eligibility
 - Status — Proposed investigation.
 - Goal — Assess whether availability or participation rules would help staff avoid unavailable captains while preserving selection of the lowest-rated eligible players.
