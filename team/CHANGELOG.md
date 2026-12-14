@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-tickets-02 — OP.GG intake, activity logs and departure cleanup
-- By — @70xrightt
+- By — @70xrightt • [PR #5](https://github.com/tragiicisbad/League-Team-Builder/pull/5)
 - Changed — Collect the ticket owner's highest-account OP.GG submission, preserve review evidence, and deliver staff activity logs. Confirm guild departures before archiving and deleting managed ticket channels or filtering active leaderboards. Preserve ratings and history.
 - Verified — All 87 Python tests, frontend regression, Python compilation and diff checks passed. Tests used simulated Discord and SQLite. Native PostgreSQL and live Discord remain pending.
 - Follow-up — Pilot in an isolated guild, then add the staff peak-rank calculator and rating preview.
