@@ -423,11 +423,24 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_startup_reuses_channel_left_after_partial_creation(self):
         ticket = self.store.reserve(10, self.guild.owner.id)
+        marker = f"{ticket.marker} • {self.store.channel_token(ticket)}"
         channel = await self.guild.create_text_channel("existing", category=self.guild.channels[12],
-                                                       topic=ticket.marker, overwrites={}, reason="test")
+                                                       topic=marker, overwrites={}, reason="test")
         restored = await self.service.restore(self.guild, ticket)
         self.assertEqual((restored.channel_id, restored.status), (channel.id, "open"))
         self.assertEqual(len(self.guild.created), 1)
+
+    async def test_departure_does_not_adopt_legacy_channel_with_unproven_ownership(self):
+        ticket = self.store.reserve(10, self.guild.owner.id)
+        with self.connect() as conn:
+            conn.execute("DELETE FROM native_ticket_channel_tokens WHERE ticket_id = %s", (ticket.id,))
+        channel = await self.guild.create_text_channel("manual", category=self.guild.channels[12],
+                                                      topic=ticket.marker, overwrites={}, reason="test")
+        del self.guild.members[ticket.owner_id]
+        await self.service.handle_membership(self.guild, [ticket], False)
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertIsNone(self.store.active(10)[0].channel_id)
+        self.assertEqual(self.store.departure_state(ticket), "pending")
 
     async def test_persistent_signup_and_checklist(self):
         self.player.return_value = {"rating": 1800}

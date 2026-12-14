@@ -8,6 +8,7 @@ import io
 import logging
 import os
 import re
+from secrets import token_hex
 
 import discord
 import psycopg
@@ -117,6 +118,9 @@ class TicketStore:
                 ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), status TEXT NOT NULL,
                 requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TIMESTAMPTZ
             )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_channel_tokens (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), token TEXT NOT NULL UNIQUE
+            )""")
 
     @contextmanager
     def guard(self, guild_id):
@@ -176,7 +180,17 @@ class TicketStore:
         with connect() as conn:
             row = conn.execute(f"INSERT INTO native_tickets (guild_id, owner_id) VALUES (%s, %s) RETURNING {self.columns}",
                                (guild_id, owner_id)).fetchone()
-            return Ticket(*row)
+            ticket = Ticket(*row)
+            conn.execute("INSERT INTO native_ticket_channel_tokens VALUES (%s, %s)", (ticket.id, token_hex(16)))
+            return ticket
+
+    def channel_token(self, ticket, *, create=False):
+        with connect() as conn:
+            if create:
+                conn.execute("INSERT INTO native_ticket_channel_tokens VALUES (%s, %s) ON CONFLICT (ticket_id) DO NOTHING",
+                             (ticket.id, token_hex(16)))
+            row = conn.execute("SELECT token FROM native_ticket_channel_tokens WHERE ticket_id = %s", (ticket.id,)).fetchone()
+            return row[0] if row else None
 
     def update(self, ticket, assignments, *params, event=None):
         with connect() as conn:
@@ -489,9 +503,7 @@ class TicketService:
                 return self.store.update(ticket, "status = 'missing'")
         else:
             # Recover a channel created immediately before a crash or database failure.
-            channels = await guild.fetch_channels()
-            channel = next((item for item in channels if isinstance(item, discord.TextChannel)
-                            and item.topic == ticket.marker), None)
+            channel = await self.find_managed_channel(guild, ticket)
             if channel is None:
                 try:
                     owner = await guild.fetch_member(ticket.owner_id)
@@ -500,14 +512,24 @@ class TicketService:
                 category = await self.channel(guild, self.config.category_id, discord.CategoryChannel)
                 roles = self.support_roles(guild)
                 name = re.sub(r"[^a-z0-9_-]+", "-", owner.name.lower()).strip("-") or str(owner.id)
+                token = self.store.channel_token(ticket, create=True)
                 channel = await guild.create_text_channel(
-                    f"signup-ticket-{name}"[:100], category=category, topic=ticket.marker,
+                    f"signup-ticket-{name}"[:100], category=category, topic=f"{ticket.marker} • {token}",
                     overwrites=ticket_overwrites(guild, owner, roles), reason=ticket.marker,
                 )
             ticket = self.store.update(ticket, "channel_id = %s", channel.id)
         if ticket.status == "closing":
             return await self.archive(guild, channel, ticket)
         return await self.refresh(guild, channel, ticket)
+
+    async def find_managed_channel(self, guild, ticket):
+        token = self.store.channel_token(ticket)
+        marker = f"{ticket.marker} • {token}" if token else ticket.marker
+        matches = [channel for channel in await guild.fetch_channels()
+                   if isinstance(channel, discord.TextChannel) and channel.topic == marker]
+        if len(matches) > 1 or (matches and token is None):
+            raise TicketError("An unconfirmed ticket channel needs staff review before it can be recovered.")
+        return matches[0] if matches else None
 
     async def refresh(self, guild, channel, ticket, *, render_closed=False):
         message = await self.find_message(channel, ticket.welcome_id, ticket.marker, after=ticket.created_at)
@@ -798,8 +820,7 @@ class TicketService:
                 except discord.NotFound:
                     channel = None
             else:
-                channel = next((item for item in await guild.fetch_channels()
-                                if isinstance(item, discord.TextChannel) and item.topic == ticket.marker), None)
+                channel = await self.find_managed_channel(guild, ticket)
                 if channel:
                     ticket = self.store.update(ticket, "channel_id = %s", channel.id)
             if channel is None:
@@ -810,7 +831,9 @@ class TicketService:
                 self.store.log(ticket, "departure-missing", "Departure cleanup completed",
                                {"Channel": "Already missing", "Transcript": "Previously archived" if ticket.archive_message_id else "Unavailable"})
                 return
-            if channel.topic != ticket.marker:
+            token = self.store.channel_token(ticket)
+            marker = f"{ticket.marker} • {token}" if token else ticket.marker
+            if channel.topic != marker:
                 raise TicketError("Ticket channel marker changed. Staff must review before deletion.")
             if ticket.status in ("creating", "open"):
                 ticket = self.store.update(ticket, "status = 'closing', closed_by = NULL, close_requested_at = CURRENT_TIMESTAMP")
