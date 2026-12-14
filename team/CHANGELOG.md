@@ -22,6 +22,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 136 Python tests, frontend regression, compilation and diff checks passed. Isolated PostgreSQL 17 covered rollback, concurrent lock rejection, stale evidence, preserved season data, pilot schema upgrade, account conflicts, retry after unrelated coin changes and completion. Discord was simulated.
 - Follow-up — `70xrightt-onboarding-acceptance-01` and the native ticket pilot remain open.
 
+## 2026-12-14 — 70xrightt-tickets-close-01 — Delete manually closed ticket channels after archival
+- By — @70xrightt • [PR #20](https://github.com/tragiicisbad/League-Team-Builder/pull/20), recovering [PR #17](https://github.com/tragiicisbad/League-Team-Builder/pull/17)
+- Changed — Require staff other than the owner to confirm closure. Check every transcript attachment in the private archive before deleting the original managed channel. Retry pending work across restarts, keeping history and replacement tickets intact. Verification and test sessions remain separate.
+- Verified — Combined with the snake draft change, 145 Python tests, frontend regression, compilation and Git diff checks passed. Isolated PostgreSQL 17 checked failed deletion, restart, preserved records, new ticket creation and onboarding. Discord interactions were simulated.
+- Follow-up — Run the [isolated closure checks](../docs/native-tickets.md#staff-confirmed-closure-and-recovery) under `70xrightt-tickets-pilot-01`.
+
 ## 2026-12-14 — 70xrightt-profile-opgg-01 — Show staff-approved OP.GG links in profiles
 - By — @70xrightt • [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9)
 - Changed — Profiles show one explicitly approved OP.GG link, independent of ticket evidence. Authorized staff link and correct it through `!edit`. Staff changes are audited, and account collisions are rejected.

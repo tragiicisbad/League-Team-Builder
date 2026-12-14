@@ -12,6 +12,12 @@ All three teammates and their AI assistants can edit these Markdown files. For a
 4. **Work on your own branch** from updated main. Update Active when scope changes, work is blocked or a PR is ready. If you stop, move unfinished work back to Future with a handoff note and branch link. Remove canceled tasks. Coordinate before taking over anyone else's claim.
 5. **Finish in the code PR.** Remove your Active entry and add a dated [Changelog](CHANGELOG.md) entry in the same change as the code. Put remaining work in Future. This keeps the claim visible on main until the code merges. If a PR closes unmerged, release the claim separately.
 
+## Stacked pull requests
+
+1. Land the board-only claim in `main` once authorized. Keep the implementation PR open.
+2. Retarget the implementation PR to `main`. Fetch and check its full diff, including the claim removal. Recheck tests and reviews after synchronization.
+3. Immediately before merging, confirm GitHub shows `main` as the base. After merging, fetch and check that the merge commit is an ancestor of `origin/main`, or verify the resulting files if changes were squash-merged or rebased. Treat the work as integrated and release its claim only when the implementation is present on shared `main`.
+
 ## Where to look
 
 - Discord commands and queues live in `bot.py`. Storage lives in `database.py`.

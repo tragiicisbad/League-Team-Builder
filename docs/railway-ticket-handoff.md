@@ -120,7 +120,7 @@ Example: a synced archive shows a private lock because `@everyone` is denied, bu
 | Source | Objects |
 | --- | --- |
 | `database.setup_database()` | Core player, queue, match and other tables; `pcl_membership` keyed by guild and Discord user for active leaderboard eligibility. This phase includes additive migrations for older deployments. |
-| `TicketStore.setup()` in `ticketing.py` | `native_ticket_panels`, `native_tickets`, `native_ticket_transcript_parts`, `native_ticket_departures` and `native_ticket_channel_tokens`. `native_tickets_one_active` is the unique partial index on guild, owner and kind for creating/open/closing tickets. Primary and unique keys also protect channel, welcome message and token identity. |
+| `TicketStore.setup()` in `ticketing.py` | `native_ticket_panels`, `native_tickets`, `native_ticket_transcript_parts`, `native_ticket_departures`, `native_ticket_channel_tokens` and `native_ticket_close_cleanup`. `native_tickets_one_active` is the unique partial index on guild, owner and kind for creating/open/closing tickets. Primary and unique keys also protect channel, welcome message and token identity. |
 | `ticket_intake.setup_intake()` | `ticket_intake` (including evidence revision and scan cursor), `ticket_profiles`, `ticket_profile_sources` and `ticket_review_reasons`. |
 | `ticket_activity.setup_activity()` | `ticket_activity`, keyed by event, with a delivery checkpoint; called by both ticket setup and membership startup. |
 | `SandboxStore.setup()` in `signup_sandbox.py` | Independent `signup_test_sessions` table keyed by guild and administrator, with unique token, channel and welcome identifiers. No fictional rows in `players`. |
@@ -138,7 +138,7 @@ SELECT object_name, to_regclass(object_name) IS NOT NULL AS visible_on_search_pa
 FROM unnest(ARRAY[
     'players', 'pcl_membership', 'native_ticket_panels', 'native_tickets',
     'native_tickets_one_active', 'native_ticket_transcript_parts',
-    'native_ticket_departures', 'native_ticket_channel_tokens', 'ticket_intake',
+    'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'ticket_intake',
     'ticket_profiles', 'ticket_profile_sources', 'ticket_review_reasons',
     'ticket_activity', 'signup_test_sessions'
 ]) AS expected(object_name);
@@ -205,7 +205,7 @@ START → verify bot worker, environment, active commit and correct Discord guil
 
 - Search worker runtime output for `Native ticket startup failed`, `Test signup startup failed` and `Ignoring exception in on_ready`, or a Ready-event traceback if the library formats it differently. Use `Logged in as` only as a general startup checkpoint. `Slash command sync skipped.` is expected when sync is off.
 - Later operations can log `Native ticket operation failed`, `Test signup operation failed`, `Staff ticket activity delivery pending`, `Membership observation pending`, `Membership leaderboard refresh pending` and `Membership reconciliation pending`. The observation and reconciliation messages may reflect Discord lookup failures or database failures rather than confirmed departures.
-- `Transcript archival failure` and `Ticket cleanup failure` are durable **staff activity event titles**, not guaranteed Railway log lines. Failed archival retains the channel and queues a retry. Check the staff log or an aggregate pending-event count and the bot permissions on both source and archive. Cleanup checks the durable marker and archive message before deletion. Never delete a managed ticket manually to silence a warning.
+- `Transcript archival failure` and `Ticket cleanup failure` are durable **staff activity event titles**, not guaranteed Railway log lines. Failed archival retains the channel and queues a retry. Check the staff log or an aggregate pending-event count and the bot permissions on both source and archive. Staff-confirmed cleanup verifies the managed channel and each recorded transcript attachment before deletion. Check Manage Channels on the ticket. See [closure recovery](native-tickets.md#staff-confirmed-closure-and-recovery). Never delete a managed ticket manually to silence a warning.
 - Class-only warnings do not show the offending variable, stage within a Discord action, SQLSTATE, or Discord error code. Some expected `TicketError` reasons handled by background recovery are returned as strings and not printed. Correlate timestamps and failing actions; do not guess root cause or paste full logs.
 
 Example sanitized handoff:
@@ -250,7 +250,7 @@ Never send a token, resolved DSN, environment dump, private ticket URL, ticket t
 | `!testsignup mid bot jungle` | Custom role arguments produce Mid, ADC and Jungle. |
 | `!testsignup clear` | Deletes only your test channel and sandbox record; **Close Test** can also close it via confirmation. |
 
-5. In a separate guild/database, use a real test member to click **Create Signup Ticket** twice and confirm one private channel and no unrelated access. Complete the shared **Sign Up** button; submit valid and duplicate OP.GG evidence, then a distinct account to exercise manual review. Confirm a support member can claim and close. Check the staff activity channel and private archive independently. Restart the isolated worker and verify persistent controls, pending archive recovery, and no duplicates. With an isolated test account, verify member departure cleanup and leaderboard eligibility changes while player history is retained. Keep Tickety in place. See [full native ticket acceptance](native-tickets.md).
+5. In a separate guild/database, use a real test member to click **Create Signup Ticket** twice and confirm one private channel and no unrelated access. Complete the shared **Sign Up** button; submit valid and duplicate OP.GG evidence, then a distinct account to exercise manual review. Confirm a separate support member can claim and close. Verify the ticket channel is deleted after private archival and the owner cannot close it. Check the staff activity channel and private archive independently. Restart the isolated worker and verify persistent controls, pending archive recovery, and no duplicates. With an isolated test account, verify member departure cleanup and leaderboard eligibility changes while player history is retained. Keep Tickety in place. See [full native ticket acceptance](native-tickets.md).
 
 The sandbox validates the shared UI and calculator with independent records. It does not create a player registration, grant verification, or deliver real ticket activity or transcripts. Sandbox success alone does not meet native-ticket acceptance.
 

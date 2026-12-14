@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -99,6 +100,7 @@ class Message:
     def __init__(self, uid, author, content, embed=None, view=None):
         self.id = uid
         self.author = author
+        self.attachments = []
         self.content = content or ""
         self.embeds = [embed] if embed else []
         self.view = view
@@ -153,7 +155,9 @@ class Channel:
         message = Message(uid, self.bot, content, embed, view)
         self.messages[uid] = message
         if file:
-            self.uploads.append(file.fp.read().decode())
+            data = file.fp.read()
+            self.uploads.append(data.decode())
+            message.attachments = [SimpleNamespace(filename=file.filename, size=len(data))]
             if self.fail_after_upload:
                 self.fail_after_upload = False
                 raise discord.HTTPException(SimpleNamespace(status=500, reason="Unavailable"), "interrupted acknowledgement")
@@ -188,6 +192,7 @@ class Guild:
         self.me = Member(35, "Bot")
         self.members = {member.id: member for member in (self.owner, self.staff, self.other_staff, self.outsider, self.admin)}
         self.channels = {11: Channel(11, self.me), 12: Category(), 13: Channel(13, self.me)}
+        self.channels[11].guild = self.channels[13].guild = self
         self.created = []
 
     def get_role(self, uid):
@@ -200,7 +205,7 @@ class Guild:
 
     async def fetch_channel(self, uid):
         if uid not in self.channels:
-            raise missing()
+            raise missing(10003)
         return self.channels[uid]
 
     async def fetch_channels(self):
@@ -464,7 +469,11 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retained_archived_ticket_is_deleted_without_new_transcript(self):
         ticket = await self.create_ticket()
-        await self.service.close(self.ticket_click(ticket, self.guild.staff), ticket)
+        # An existing closed channel predating automatic staff cleanup is retained.
+        pending = self.store.update(ticket, "status='closing', closed_by=31, close_requested_at=CURRENT_TIMESTAMP")
+        await self.service.restore(self.guild, pending)
+        self.assertIn(ticket.channel_id, self.guild.channels)
+        self.assertFalse(self.store.pending_deletions(self.guild.id))
         archive = self.guild.channels[13]
         self.assertEqual(len(archive.uploads), 1)
         del self.guild.members[ticket.owner_id]
@@ -576,6 +585,214 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.store.update(ticket, "status = 'closing'")
         self.assertFalse(self.signup.call_args.kwargs["can_continue"]())
 
+    async def recover_once(self):
+        # Exercise the actual restart loop, including its separate closed-ticket pass.
+        self.bot.wait_until_ready = AsyncMock()
+        self.bot.is_ready = Mock(return_value=True)
+        self.bot.is_closed = Mock(side_effect=[False, True])
+        restarted = TicketService(self.bot, self.config, self.signup, TestStore())
+        with patch("ticketing.asyncio.sleep", new=AsyncMock()):
+            await restarted.recover()
+
+    async def test_close_cancellation_owner_revocation_and_stale_confirmations(self):
+        ticket = await self.create_ticket()
+        self.guild.owner.guild_permissions.administrator = True
+        for actor in (self.guild.owner, self.guild.outsider):
+            click = self.ticket_click(ticket, actor)
+            with self.assertRaises(TicketError):
+                await self.service.confirm_close(click)
+            with self.assertRaises(TicketError):
+                await self.service.close(click, ticket)
+        staff = self.ticket_click(ticket, self.guild.staff)
+        staff.response.edit_message = AsyncMock()
+        _, view = await self.service.confirm_close(staff)
+        await view.cancel.callback(staff)
+        await view.confirm.callback(staff)
+        self.assertTrue(view.is_finished())
+        _, view = await self.service.confirm_close(staff)
+        other = self.ticket_click(ticket, self.guild.other_staff)
+        await view.confirm.callback(other)
+        other.response.send_message.assert_awaited_once()
+        self.guild.staff.roles = ()
+        await view.confirm.callback(staff)
+        self.assertEqual(self.store.active(10), [ticket])
+        self.assertIsNone(self.store.close_job(ticket))
+        self.assertIn(ticket.channel_id, self.guild.channels)
+        self.assertFalse(self.guild.channels[13].uploads)
+
+    async def test_confirmed_close_deletes_once_after_archive_and_preserves_evidence(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        await self.service.submit_message(self.player_message(ticket, 85, "https://op.gg/lol/summoners/na/Fixture-TEST"))
+        await self.service.verification_completed(10, ticket.owner_id, self.guild.staff.id)
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertIsNone(self.store.close_job(ticket))
+        staff = self.ticket_click(ticket, self.guild.staff)
+        _, view = await self.service.confirm_close(staff)
+        _, duplicate = await self.service.confirm_close(self.ticket_click(ticket, self.guild.admin))
+        original_delete = channel.delete
+
+        async def checked_delete(**kwargs):
+            closed = self.store.find("id=%s", ticket.id)[0]
+            archive = self.guild.channels[13]
+            self.assertEqual(closed.status, "closed")
+            self.assertEqual(self.store.close_job(ticket).status, "deleting")
+            self.assertEqual(closed.closed_by, self.guild.staff.id)
+            self.assertIsNotNone(closed.closed_at)
+            self.assertIsNotNone(closed.close_requested_at)
+            self.assertTrue(archive.messages[closed.archive_message_id].attachments)
+            await original_delete(**kwargs)
+
+        channel.delete = AsyncMock(side_effect=checked_delete)
+        await view.confirm.callback(staff)
+        await view.confirm.callback(staff)
+        await duplicate.confirm.callback(self.ticket_click(ticket, self.guild.admin))
+        channel.delete.assert_awaited_once()
+        self.assertNotIn(channel.id, self.guild.channels)
+        self.assertEqual(self.store.close_job(ticket).status, "deleted")
+        self.assertFalse(self.store.active(10))
+        self.assertFalse(self.service.departure_tickets(10, ticket.owner_id))
+        self.assertNotIn(ticket.owner_id, self.service.departure_owners(10))
+        self.assertEqual(len(self.guild.channels[13].uploads), 1)
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT verified_by FROM ticket_intake").fetchone(), (31,))
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles").fetchone(), (1,))
+            for title in ("Ticket closed", "Ticket deleted"):
+                rows = conn.execute("SELECT details,created_at FROM ticket_activity WHERE title=%s", (title,)).fetchall()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(json.loads(rows[0][0])["Closed by"], "<@31>")
+                self.assertTrue(rows[0][1])
+        self.assertNotEqual((await self.create_ticket()).channel_id, ticket.channel_id)
+
+    async def test_missing_archive_permissions_recover_while_player_stays(self):
+        ticket = await self.create_ticket()
+        archive = self.guild.channels[13]
+        perms = discord.Permissions.all()
+        perms.attach_files = False
+        with patch.object(archive, "permissions_for", side_effect=lambda actor:
+                          perms if actor == self.guild.me else discord.Permissions.none()):
+            with self.assertRaisesRegex(TicketError, "pending"):
+                await self.service.close(self.ticket_click(ticket, self.guild.admin), ticket)
+            await self.recover_once()
+            self.assertEqual(self.store.active(10)[0].status, "closing")
+            self.assertIn(ticket.channel_id, self.guild.channels)
+            self.assertFalse(archive.uploads)
+        await self.recover_once()
+        self.assertEqual(len(archive.uploads), 1)
+        self.assertNotIn(ticket.channel_id, self.guild.channels)
+        self.assertEqual(self.store.close_job(ticket).status, "deleted")
+
+    async def test_closed_retry_ignores_replacement_and_rechecks_archive_and_marker(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        channel.delete_failure = True
+        self.player_message(ticket, 87, "A" * 600000)
+        self.player_message(ticket, 88, "B" * 600000)
+        with self.assertRaisesRegex(TicketError, "pending"):
+            await self.service.close(self.ticket_click(ticket, self.guild.staff), ticket)
+        closed = self.store.pending_deletions(10)[0]
+        archive = self.guild.channels[13]
+        self.assertEqual(len(archive.uploads), 2)
+        self.assertFalse(self.store.transcript_parts(ticket))
+        next_ticket = await self.create_ticket()
+        channel.delete_failure = False
+        last = archive.messages[json.loads(self.store.close_job(ticket).part_ids)[1]]
+        attachments, last.attachments = last.attachments, []
+        await self.recover_once()
+        self.assertIn(channel.id, self.guild.channels)
+        last.attachments = attachments
+        archive.exposed = True
+        await self.recover_once()
+        self.assertIn(channel.id, self.guild.channels)
+        archive.exposed = False
+        marker, channel.topic = channel.topic, "Unrelated channel"
+        await self.recover_once()
+        self.assertIn(channel.id, self.guild.channels)
+        channel.topic = marker
+        await self.recover_once()
+        await self.recover_once()
+        self.assertNotIn(channel.id, self.guild.channels)
+        self.assertIn(next_ticket.channel_id, self.guild.channels)
+        self.assertEqual(self.store.find("id=%s", ticket.id), [closed])
+        self.assertEqual(len(archive.uploads), 2)
+        self.assertFalse(self.store.pending_deletions(10))
+        with self.connect() as conn:
+            titles = [row[0] for row in conn.execute("SELECT title FROM ticket_activity")]
+        for title in ("Ticket cleanup failure", "Ticket closed", "Ticket deleted"):
+            self.assertEqual(titles.count(title), 1)
+
+    async def test_unrelated_or_changed_channel_cannot_be_deleted(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        staff = self.ticket_click(ticket, self.guild.staff)
+        unrelated = await self.guild.create_text_channel("other", category=None, topic=channel.topic,
+                                                         overwrites={}, reason="fixture")
+        with patch.object(self.guild, "fetch_channel", return_value=unrelated):
+            with self.assertRaises(TicketError):
+                await self.service.close(staff, ticket)
+        channel.topic = "Different purpose"
+        with self.assertRaises(TicketError):
+            await self.service.close(staff, ticket)
+        self.assertIsNone(self.store.close_job(ticket))
+        self.assertFalse(self.guild.channels[13].uploads)
+        self.assertEqual(self.store.active(10), [ticket])
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertIn(unrelated.id, self.guild.channels)
+
+    async def test_marker_change_during_archival_stops_deletion(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        original_topic = channel.topic
+        archive = self.guild.channels[13]
+        send = archive.send
+
+        async def changed_topic(*args, **kwargs):
+            message = await send(*args, **kwargs)
+            channel.topic = "Changed while archiving"
+            return message
+
+        with patch.object(archive, "send", side_effect=changed_topic):
+            with self.assertRaisesRegex(TicketError, "pending"):
+                await self.service.close(self.ticket_click(ticket, self.guild.staff), ticket)
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertEqual(len(archive.uploads), 1)
+        self.assertEqual(self.store.close_job(ticket).status, "pending")
+        channel.topic = original_topic
+        await self.recover_once()
+        self.assertNotIn(channel.id, self.guild.channels)
+        self.assertEqual(len(archive.uploads), 1)
+
+    async def test_unreadable_history_prevents_deletion(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        permissions = discord.Permissions.all()
+        permissions.read_message_history = False
+        with patch.object(channel, "permissions_for", return_value=permissions):
+            with self.assertRaises(TicketError):
+                await self.service.close(self.ticket_click(ticket, self.guild.staff), ticket)
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertFalse(self.guild.channels[13].uploads)
+        await self.recover_once()
+        self.assertNotIn(channel.id, self.guild.channels)
+
+    async def test_restart_after_lost_delete_acknowledgement(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        delete = channel.delete
+
+        async def lost_ack(**kwargs):
+            await delete(**kwargs)
+            raise discord.HTTPException(SimpleNamespace(status=500, reason="Disconnected"), "lost ack")
+
+        channel.delete = AsyncMock(side_effect=lost_ack)
+        with self.assertRaises(TicketError):
+            await self.service.close(self.ticket_click(ticket, self.guild.staff), ticket)
+        self.assertEqual(self.store.close_job(ticket).status, "deleting")
+        await self.recover_once()
+        self.assertEqual(self.store.close_job(ticket).status, "deleted")
+        self.assertEqual(len(self.guild.channels[13].uploads), 1)
+        channel.delete.assert_awaited_once()
+
     async def test_claim_close_and_transcript_retry_after_upload(self):
         ticket = await self.create_ticket()
         with self.assertRaises(TicketError):
@@ -590,9 +807,12 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.guild.staff.roles = ()
         revoked = self.ticket_click(ticket, self.guild.staff)
         await staff_confirmation.children[0].callback(revoked)
-        self.assertIn("Only the ticket owner or support staff", revoked.followup.send.call_args.args[0])
+        self.assertIn("Only support staff", revoked.followup.send.call_args.args[0])
         self.guild.staff.roles = (self.guild.staff_role,)
-        _, confirmation = await self.service.confirm_close(owner)
+        with self.assertRaises(TicketError):
+            await self.service.confirm_close(owner)
+        staff = self.ticket_click(ticket, self.guild.other_staff)
+        _, confirmation = await self.service.confirm_close(staff)
         self.assertEqual(self.store.active(10)[0].status, "open")
         await confirmation.children[0].callback(self.ticket_click(ticket, self.guild.staff))
         self.assertEqual(self.store.active(10)[0].status, "open")
@@ -601,32 +821,32 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         channel.messages[80] = Message(80, self.guild.owner, "Original transcript text")
         archive = self.guild.channels[13]
         archive.exposed = True
-        await confirmation.children[0].callback(owner)
+        await confirmation.children[0].callback(staff)
         self.assertEqual(self.store.active(10)[0].status, "closing")
         self.assertFalse(archive.uploads)
         archive.exposed = False
         archive.fail_after_upload = True
         pending = self.store.active(10)[0]
-        with self.assertRaises(discord.HTTPException):
+        with self.assertRaisesRegex(TicketError, "pending"):
             await self.service.restore(self.guild, pending)
         self.assertEqual(len(archive.uploads), 1)
         self.assertIn("Original transcript text", archive.uploads[0])
         self.assertIn("Test Owner (30)", archive.uploads[0])
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
         closed = await restarted.restore(self.guild, pending)
-        self.assertEqual((closed.status, closed.claimed_by, closed.closed_by), ("closed", 31, 30))
+        self.assertEqual((closed.status, closed.claimed_by, closed.closed_by), ("closed", 31, 32))
         self.assertIsNotNone(closed.archive_message_id)
         self.assertIsNotNone(closed.closed_at)
         self.assertEqual(len(archive.uploads), 1)
         self.assertFalse(channel.overwrites[self.guild.owner].send_messages)
-        self.assertIn(channel.id, self.guild.channels)
+        self.assertNotIn(channel.id, self.guild.channels)
         self.assertFalse(self.store.transcript_parts(closed))
         self.assertIsNone(channel.messages[ticket.welcome_id].view)
         with self.connect() as conn:
             event_titles = {row[0] for row in conn.execute("SELECT title FROM ticket_activity").fetchall()}
         self.assertTrue({"Ticket created", "Ticket claimed", "Transcript archival failure", "Ticket closed"} <= event_titles)
         with self.assertRaises(TicketError):
-            await restarted.close(owner, ticket)
+            await restarted.close(staff, ticket)
 
     async def test_panel_disable_leaves_existing_tickets(self):
         ticket = await self.create_ticket()
