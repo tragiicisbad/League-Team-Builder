@@ -13,6 +13,7 @@ from weakref import WeakValueDictionary
 import discord
 import psycopg
 import riot_integration as riot
+from ticketing import TicketConfig, TicketError, TicketService
 from season_standings import SeasonStandings
 from discord.ext import commands
 from dotenv import load_dotenv
@@ -2901,21 +2902,26 @@ async def save_signup_preferences(member, primary, secondary, avoided):
         if not created:
             refresh_player_in_queues(member.id)
             await update_queue_message()
+        bot.dispatch("signup_saved", member.id)
         return created, overall, queue_role_synced
 
 
 class SignupView(discord.ui.View):
-    def __init__(self, player_id):
+    def __init__(self, player_id, can_continue=None):
         super().__init__(timeout=300)
         self.player_id = player_id
+        self.can_continue = can_continue
         self.signup_data = {}
         self.save_lock = asyncio.Lock()
 
     async def interaction_check(self, interaction):
-        if interaction.user.id == self.player_id:
-            return True
-        await interaction.response.send_message("This signup menu belongs to another player.", ephemeral=True)
-        return False
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This signup menu belongs to another player.", ephemeral=True)
+            return False
+        if self.can_continue is not None and not self.can_continue():
+            await interaction.response.send_message("This ticket signup menu is no longer active.", ephemeral=True)
+            return False
+        return True
 
     async def try_save_signup(self, interaction: discord.Interaction, incomplete_message: str):
         data = self.signup_data
@@ -3164,6 +3170,7 @@ async def on_ready():
     global season_standings_board
 
     setup_database()
+    start_native_tickets()
     mayram_ratings.setup()
     riot.setup()
     await restore_queue_snapshot()
@@ -3677,7 +3684,7 @@ async def on_message(message):
     await bot.process_commands(message)
 
 
-async def open_signup(interaction, player_id):
+async def open_signup(interaction, player_id, can_continue=None):
     if interaction.user.id != player_id:
         await interaction.response.send_message("Only the intended player can sign up here.", ephemeral=True)
         return
@@ -3714,18 +3721,19 @@ async def open_signup(interaction, player_id):
         inline=False
     )
 
-    await interaction.response.send_message(embed=embed, view=SignupView(player_id), ephemeral=True)
+    await interaction.response.send_message(embed=embed, view=SignupView(player_id, can_continue), ephemeral=True)
 
 
 class SignupButton(discord.ui.Button):
     """Launch signup for a known player from a containing Discord view."""
 
-    def __init__(self, player_id):
+    def __init__(self, player_id, *, can_continue=None):
         super().__init__(label="Sign Up", style=discord.ButtonStyle.primary)
         self.player_id = player_id
+        self.can_continue = can_continue
 
     async def callback(self, interaction):
-        await open_signup(interaction, self.player_id)
+        await open_signup(interaction, self.player_id, self.can_continue)
 
 
 @bot.hybrid_command(name="signup")
@@ -6699,6 +6707,46 @@ async def standingspost(ctx):
     if season_standings_board is not None:
         await season_standings_board.update()
         await ctx.send("Season accolades refreshed in #standings.")
+
+
+native_tickets = None
+
+
+def start_native_tickets():
+    global native_tickets
+    if native_tickets is not None:
+        return
+    try:
+        config = TicketConfig.from_env()
+        if config is not None:
+            service = TicketService(bot, config, SignupButton)
+            service.start()
+            native_tickets = service
+    except (TicketError, psycopg.Error) as exc:
+        logging.warning("Native ticket startup failed (%s)", type(exc).__name__)
+
+
+@bot.listen("on_signup_saved")
+async def update_native_ticket_signup(owner_id):
+    if native_tickets is not None:
+        await native_tickets.signup_saved(owner_id)
+
+
+@bot.command()
+@commands.guild_only()
+@commands.has_guild_permissions(administrator=True)
+async def ticketpanel(ctx, action="publish"):
+    if native_tickets is None:
+        await ctx.send("Native tickets are disabled or their configuration could not be loaded.")
+        return
+    if action not in ("publish", "disable"):
+        await ctx.send("Use `!ticketpanel publish` or `!ticketpanel disable`.")
+        return
+    try:
+        result = await native_tickets.manage_panel(ctx, action)
+    except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        result = native_tickets.error_message(exc)
+    await ctx.send(result, allowed_mentions=discord.AllowedMentions.none())
 
 
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
