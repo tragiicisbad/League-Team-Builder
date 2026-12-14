@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-captains-01 — Alternating Captains Draft picks
+- Owner and branch — @70xrightt • 70xrightt-captains-01
+- Status and last update — In progress • 2026-12-13
+- Scope — Alternate single picks in the Captains Draft flow in `bot.py`, preserve existing draft recovery, and extend `tests/test_captains.py`.
+- Handoff — Implement and verify on the task branch, then open a PR for teammate review.
