@@ -17,6 +17,7 @@ import riot_integration as riot
 from membership import MembershipMonitor
 from ticket_activity import setup_activity
 from ticketing import TicketConfig, TicketError, TicketService
+from signup_sandbox import SignupSandbox, parse_test_scenario
 from season_standings import SeasonStandings
 from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
 from discord.ext import commands
@@ -2975,11 +2976,13 @@ async def save_signup_preferences(member, primary, secondary, avoided):
 
 
 class SignupView(discord.ui.View):
-    def __init__(self, player_id, can_continue=None):
+    def __init__(self, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
         super().__init__(timeout=300)
         self.player_id = player_id
         self.can_continue = can_continue
-        self.signup_data = {}
+        self.test_save = test_save
+        self.test_check = test_check
+        self.signup_data = dict(initial or {})
         self.save_lock = asyncio.Lock()
 
     async def interaction_check(self, interaction):
@@ -2989,6 +2992,8 @@ class SignupView(discord.ui.View):
         if self.can_continue is not None and not self.can_continue():
             await interaction.response.send_message("This ticket signup menu is no longer active.", ephemeral=True)
             return False
+        if self.test_check is not None:
+            return await self.test_check(interaction)
         return True
 
     async def try_save_signup(self, interaction: discord.Interaction, incomplete_message: str):
@@ -3009,6 +3014,9 @@ class SignupView(discord.ui.View):
 
         async with self.save_lock:
             await interaction.response.defer(thinking=True, ephemeral=True)
+            if self.test_save is not None:
+                await self.test_save(interaction, primary_role, secondary_role, avoided_role)
+                return
             try:
                 created, overall, synced = await save_signup_preferences(
                     interaction.user, primary_role, secondary_role, avoided_role
@@ -3746,6 +3754,8 @@ async def on_message(message):
     if native_tickets is not None:
         try:
             await native_tickets.submit_message(message)
+            if native_tickets.sandbox is not None:
+                await native_tickets.sandbox.submit(message)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             native_tickets.error_message(exc)
 
@@ -3770,7 +3780,7 @@ async def on_message(message):
     await bot.process_commands(message)
 
 
-async def open_signup(interaction, player_id, can_continue=None):
+async def open_signup(interaction, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
     if interaction.user.id != player_id:
         await interaction.response.send_message("Only the intended player can sign up here.", ephemeral=True)
         return
@@ -3807,7 +3817,11 @@ async def open_signup(interaction, player_id, can_continue=None):
         inline=False
     )
 
-    await interaction.response.send_message(embed=embed, view=SignupView(player_id, can_continue), ephemeral=True)
+    if test_save is not None:
+        embed.title = "TEST MODE — " + embed.title
+        embed.set_footer(text="Changes are saved only to this test session.")
+    view = SignupView(player_id, can_continue, test_save=test_save, initial=initial, test_check=test_check)
+    await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 
 class SignupButton(discord.ui.Button):
@@ -6878,6 +6892,12 @@ def start_native_tickets():
             service = TicketService(bot, config, SignupButton)
             service.start()
             native_tickets = service
+            try:
+                sandbox = SignupSandbox(service, open_signup)
+                sandbox.start()
+                service.sandbox = sandbox
+            except psycopg.Error as exc:
+                logging.warning("Test signup startup failed (%s)", type(exc).__name__)
     except (TicketError, psycopg.Error) as exc:
         logging.warning("Native ticket startup failed (%s)", type(exc).__name__)
 
@@ -6903,6 +6923,40 @@ async def ticketpanel(ctx, action="publish"):
     except (TicketError, discord.HTTPException, psycopg.Error) as exc:
         result = native_tickets.error_message(exc)
     await ctx.send(result, allowed_mentions=discord.AllowedMentions.none())
+
+
+@bot.command()
+@commands.guild_only()
+@commands.has_guild_permissions(administrator=True)
+async def testsignup(ctx, *arguments):
+    if native_tickets is None or ctx.guild.id != native_tickets.config.guild_id:
+        await ctx.send("Native ticket testing is unavailable here.")
+        return
+    sandbox = native_tickets.sandbox
+    if sandbox is None:
+        await ctx.send("Test signup storage is unavailable.")
+        return
+    try:
+        actor = await sandbox.administrator(ctx.guild, ctx.author.id)
+        action, scenario = parse_test_scenario(arguments, normalize_role)
+        if action == "help":
+            await ctx.send(sandbox.usage, delete_after=45)
+        elif action == "clear":
+            await sandbox.clear(ctx.guild, actor.id)
+            try:
+                await ctx.send("Your test signup session was cleared.", delete_after=15)
+            except discord.NotFound:
+                # The command can be invoked inside the channel it just removed.
+                pass
+        else:
+            channel = await sandbox.open(ctx.guild, actor, scenario)
+            try:
+                await actor.send(f"Your test signup ticket: <#{channel.id}>.")
+            except discord.Forbidden:
+                await ctx.send("Your test signup ticket is ready. Find it in the configured Tickets category.",
+                               delete_after=15)
+    except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        await ctx.send(native_tickets.error_message(exc), delete_after=30)
 
 
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):

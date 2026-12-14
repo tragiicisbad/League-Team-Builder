@@ -21,7 +21,7 @@ class GifTriggerTests(unittest.IsolatedAsyncioTestCase):
         handler = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "on_message")
         handler.decorator_list = []
         self.bot = SimpleNamespace(user=object(), process_commands=AsyncMock())
-        self.tickets = SimpleNamespace(submit_message=AsyncMock())
+        self.tickets = SimpleNamespace(submit_message=AsyncMock(), sandbox=None)
         namespace = {"__file__": str(BOT_SOURCE), "Path": Path, "discord": discord, "logging": logging,
                      "bot": self.bot, "native_tickets": self.tickets}
         exec(compile(ast.Module(body=[gifs, handler], type_ignores=[]), str(BOT_SOURCE), "exec"), namespace)

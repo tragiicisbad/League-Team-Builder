@@ -1,0 +1,257 @@
+import asyncio
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+import discord
+
+from pcl_ratings import normalized_preference
+from signup_sandbox import EXAMPLE, SECOND_EXAMPLE, SandboxStore, SignupSandbox, parse_test_scenario
+from test_ticketing import Category, Channel, Guild, Message, SQLiteConnection, TestStore
+from ticketing import TicketConfig, TicketError, TicketService
+
+
+class SandboxTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.connect = lambda: sqlite3.connect(Path(temp.name) / "test.db", factory=SQLiteConnection)
+        for target, value in (("signup_sandbox.connect", self.connect), ("ticketing.connect", self.connect),
+                              ("ticketing.discord.TextChannel", Channel), ("ticketing.discord.CategoryChannel", Category)):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.guild = Guild()
+        self.admin = self.guild.admin
+        self.bot = SimpleNamespace(user=self.guild.me, wait_until_ready=AsyncMock(),
+                                   get_guild=lambda _: self.guild, add_view=Mock())
+        self.tickets = TicketService(self.bot, TicketConfig(10, 11, 12, 13, frozenset({20})), Mock(), TestStore())
+        self.tickets.store.setup()
+        self.store = SandboxStore()
+        self.store.setup()
+        self.store.setup()
+        self.signup = AsyncMock()
+        self.sandbox = SignupSandbox(self.tickets, self.signup, self.store)
+
+    def scenario(self, *args):
+        return parse_test_scenario(args, normalized_preference)[1]
+
+    def session(self, actor=None):
+        return self.store.find(self.guild.id, (actor or self.admin).id)
+
+    async def open(self, *args):
+        return await self.sandbox.open(self.guild, self.admin, self.scenario(*args))
+
+    def interaction(self, channel, message=None, actor=None):
+        return SimpleNamespace(guild=self.guild, guild_id=self.guild.id, channel=channel, channel_id=channel.id,
+                               user=actor or self.admin, message=message,
+                               response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock(),
+                                                        edit_message=AsyncMock(), send_modal=AsyncMock()),
+                               followup=SimpleNamespace(send=AsyncMock()))
+
+    async def submit(self, channel, content, actor=None):
+        channel.next_id += 1
+        message = Message(channel.next_id, actor or self.admin, content)
+        message.guild = self.guild
+        message.channel = channel
+        message.reply = AsyncMock()
+        await self.sandbox.submit(message)
+        return message
+
+    def test_arguments_and_scenarios(self):
+        self.assertEqual(self.scenario()["roles"], ("Mid", "ADC", "Jungle"))
+        self.assertEqual(self.scenario("TOP", "Jungle", "Support")["roles"], ("Top", "Jungle", "Support"))
+        self.assertEqual(self.scenario("fill")["roles"][1], "Fill")
+        self.assertEqual(self.scenario("top", "FILL", "None")["roles"], ("Top", "Fill", "None"))
+        self.assertIsNone(self.scenario("fresh")["roles"])
+        self.assertEqual(len(self.scenario("multiple")["profiles"]), 2)
+        self.assertEqual(self.scenario("unranked")["name"], "unranked")
+        for option in ("CLEAR", "help"):
+            self.assertEqual(parse_test_scenario([option], normalized_preference), (option.lower(), None))
+        for invalid in (("top",), ("top", "top", "mid"), ("foo", "mid", "none"), ("mid", "bot", "fill")):
+            with self.subTest(invalid=invalid), self.assertRaises(TicketError):
+                self.scenario(*invalid)
+
+    async def test_private_independent_sessions_and_no_production_records(self):
+        normal = self.tickets.store.reserve(self.guild.id, self.admin.id)
+        channel = await self.open()
+        self.assertIs(await self.open("fresh"), channel)
+        self.assertFalse(channel.overwrites[self.guild.default_role].view_channel)
+        self.assertTrue(channel.overwrites[self.admin].view_channel)
+        self.assertTrue(channel.overwrites[self.guild.me].view_channel)
+        self.assertNotIn(self.guild.staff_role, channel.overwrites)
+        self.assertTrue(channel.messages[self.session().welcome_id].pinned)
+        with self.assertRaises(TicketError):
+            await self.sandbox.open(self.guild, self.guild.owner, self.scenario())
+        other = self.guild.outsider
+        other.guild_permissions.administrator = True
+        second_channel = await self.sandbox.open(self.guild, other, self.scenario("fresh"))
+        self.assertIsNot(channel, second_channel)
+        with self.assertRaises(TicketError):
+            await self.sandbox.current(self.interaction(channel, channel.messages[self.session().welcome_id], other))
+        await self.sandbox.clear(self.guild, other.id)
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertNotIn(second_channel.id, self.guild.channels)
+        self.assertEqual(self.tickets.store.active(self.guild.id, self.admin.id), [normal])
+        with self.connect() as conn:
+            for table in ("ticket_profiles", "ticket_intake", "native_ticket_transcript_parts", "native_ticket_departures"):
+                self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))
+
+    async def test_concurrent_open_reserves_one_session(self):
+        original = self.guild.create_text_channel
+        creating = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def create(*args, **kwargs):
+            creating.set()
+            await finish.wait()
+            return await original(*args, **kwargs)
+
+        with patch.object(self.guild, "create_text_channel", create):
+            first = asyncio.create_task(self.open())
+            await creating.wait()
+            try:
+                with self.assertRaises(TicketError):
+                    await self.open("fresh")
+            finally:
+                finish.set()
+                channel = await first
+        self.assertIs(await self.open(), channel)
+        self.assertEqual(len(self.guild.created), 1)
+
+    async def test_fresh_signup_and_account_evidence_in_both_orders(self):
+        for order in ("opgg_first", "signup_first"):
+            with self.subTest(order=order):
+                channel = await self.open("fresh")
+                original = self.session()
+                welcome = channel.messages[original.welcome_id]
+                self.assertIn("⬜ Signup completed", welcome.embeds[0].fields[0].value)
+                if order == "opgg_first":
+                    await self.submit(channel, EXAMPLE)
+                    self.assertIn("✅ OP.GG received", welcome.embeds[0].fields[0].value)
+                await welcome.view.signup.callback(self.interaction(channel, welcome))
+                save = self.signup.call_args.kwargs["test_save"]
+                await save(self.interaction(channel), "Mid", "ADC", "Jungle")
+                if order == "signup_first":
+                    await self.submit(channel, EXAMPLE)
+                self.assertIn("✅ Signup completed", welcome.embeds[0].fields[1].value)
+                self.assertIn("✅ OP.GG received", welcome.embeds[0].fields[1].value)
+                await self.submit(channel, EXAMPLE + "/?discard=1")
+                self.assertEqual(len(self.session().state["profiles"]), 1)
+                await self.submit(channel, SECOND_EXAMPLE, self.guild.owner)
+                self.assertEqual(len(self.session().state["profiles"]), 1)
+                await self.submit(channel, SECOND_EXAMPLE)
+                self.assertIn("Multiple distinct accounts", self.sandbox.context(self.session())[2])
+                await self.sandbox.clear(self.guild, self.admin.id)
+
+    async def test_shared_peak_ui_platinum_master_change_and_cancel(self):
+        channel = await self.open()
+        welcome = channel.messages[self.session().welcome_id]
+        click = self.interaction(channel, welcome)
+        await welcome.view.peak.callback(click)
+        view = click.followup.send.call_args.kwargs["view"]
+        self.addCleanup(view.stop)
+        tier = view.children[0]
+        tier._values = ["Platinum"]
+        await tier.callback(self.interaction(channel))
+        division = view.children[1]
+        division._values = ["I"]
+        await division.callback(self.interaction(channel))
+        self.assertEqual(view.proposal.player_id, 0)
+        self.assertEqual([lane.rating for lane in view.proposal.lanes], [1500, 1500, 1900, 1700, 1500])
+        self.assertIn("TEST MODE", view.embed().title)
+        await view.children[0].callback(self.interaction(channel))
+        tier = view.children[0]
+        tier._values = ["Master"]
+        await tier.callback(self.interaction(channel))
+        lp_click = self.interaction(channel)
+        await view.children[1].callback(lp_click)
+        modal = lp_click.response.send_modal.call_args.args[0]
+        modal.lp._value = "201"
+        await modal.on_submit(self.interaction(channel))
+        self.assertEqual(view.proposal.peak_rating, 3000)
+        self.assertFalse(view.proposal.lanes)
+        await view.children[-1].callback(self.interaction(channel))
+        self.assertTrue(view.is_finished())
+
+    async def test_review_scenarios_and_stale_views_after_edit_and_reset(self):
+        for name, reason in (("multiple", "Multiple distinct"), ("unranked", "No qualifying"), ("fill", "Fill")):
+            channel = await self.open(name)
+            session = self.session()
+            welcome = channel.messages[session.welcome_id]
+            if name == "fill":
+                click = self.interaction(channel, welcome)
+                await welcome.view.peak.callback(click)
+                view = click.followup.send.call_args.kwargs["view"]
+                self.addCleanup(view.stop)
+                tier = view.children[0]
+                tier._values = ["Iron"]
+                await tier.callback(self.interaction(channel))
+                division = view.children[1]
+                division._values = ["IV"]
+                await division.callback(self.interaction(channel))
+                self.assertIn(reason, view.proposal.review_reasons[0])
+            else:
+                self.assertIn(reason, self.sandbox.context(session)[2][0])
+
+            original_context = self.sandbox.context(session)
+            save = self.sandbox.signup_callback(session)
+            stale_save = self.sandbox.signup_callback(session)
+            await save(self.interaction(channel), "Top", "Support", "Mid")
+            self.assertNotEqual(await self.sandbox.peak_context(self.interaction(channel), session), original_context)
+            await stale_save(self.interaction(channel), "Jungle", "Top", "Mid")
+            self.assertEqual(self.session().state["roles"][0], "Top")
+            welcome.delete = AsyncMock()
+            await welcome.view.reset.callback(self.interaction(channel, welcome))
+            self.assertEqual(self.session().state, self.session().original)
+            self.assertNotEqual(self.session().welcome_id, welcome.id)
+            with self.assertRaises(TicketError):
+                await self.sandbox.peak_context(self.interaction(channel), session)
+            await self.sandbox.clear(self.guild, self.admin.id)
+
+    async def test_close_confirmation_cannot_close_after_reset(self):
+        channel = await self.open()
+        welcome = channel.messages[self.session().welcome_id]
+        confirm_click = self.interaction(channel, welcome)
+        await welcome.view.close.callback(confirm_click)
+        confirmation = confirm_click.response.send_message.call_args.kwargs["view"]
+        self.addCleanup(confirmation.stop)
+        welcome.delete = AsyncMock()
+        await welcome.view.reset.callback(self.interaction(channel, welcome))
+        stale = self.interaction(channel)
+        await confirmation.confirm.callback(stale)
+        self.assertIn("stale", stale.followup.send.call_args.args[0])
+        self.assertIn(channel.id, self.guild.channels)
+        current = channel.messages[self.session().welcome_id]
+        confirm_click = self.interaction(channel, current)
+        await current.view.close.callback(confirm_click)
+        confirmation = confirm_click.response.send_message.call_args.kwargs["view"]
+        await confirmation.confirm.callback(self.interaction(channel))
+        self.assertNotIn(channel.id, self.guild.channels)
+        self.assertIsNone(self.session())
+
+    async def test_recovery_and_safe_cleanup(self):
+        channel = await self.open()
+        original_topic = channel.topic
+        original_id = self.session().welcome_id
+        channel.messages.pop(original_id)
+        recovered = SignupSandbox(self.tickets, self.signup, SandboxStore())
+        await recovered.recover()
+        self.assertNotEqual(original_id, self.session().welcome_id)
+        self.assertTrue(channel.messages[self.session().welcome_id].pinned)
+        channel.topic = "regular-channel"
+        with self.assertRaises(TicketError):
+            await recovered.clear(self.guild, self.admin.id)
+        self.assertIn(channel.id, self.guild.channels)
+        channel.topic = original_topic
+        channel.delete_failure = True
+        with self.assertRaises(discord.Forbidden):
+            await recovered.clear(self.guild, self.admin.id)
+        self.assertTrue(self.session().closing)
+        channel.delete_failure = False
+        await recovered.recover()
+        self.assertIsNone(self.session())
+        self.assertNotIn(channel.id, self.guild.channels)
