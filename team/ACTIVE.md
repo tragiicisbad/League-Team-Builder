@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-tickets-01 — Native Discord signup tickets
+- Owner and branch — @70xrightt • 70xrightt-tickets-01
+- Status and last update — In review • 2026-12-13
+- Scope — Add private signup tickets, persistence, transcripts, and the shared signup control. Touch `ticketing.py`, `bot.py`, database setup, focused tests, and ticket configuration documentation.
+- Handoff — [PR #4](https://github.com/tragiicisbad/League-Team-Builder/pull/4) is stacked on [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3). Review signup first. All 74 Python tests and frontend checks passed. Keep Tickety enabled during isolated Discord and PostgreSQL testing.
