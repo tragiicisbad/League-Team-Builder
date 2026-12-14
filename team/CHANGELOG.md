@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
-- By — @70xrightt
+- By — @70xrightt • [PR #8](https://github.com/tragiicisbad/League-Team-Builder/pull/8)
 - Changed — Authorized ticket staff can enter a qualifying peak and calculate all five proposed standard-role ratings using the shared PCL scale. Master+ deductions, Fill and ambiguous preferences route to manual review. Calculations do not apply ratings or verification.
 - Verified — All 104 Python tests, frontend regression, compilation and Git diff checks passed. Live Discord testing is pending.
 - Follow-up — `70xrightt-onboarding-preview-01`, then `70xrightt-onboarding-apply-01`.
