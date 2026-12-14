@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-verification-override-01 — Allow staff verification overrides
+- By — @70xrightt • [PR #22](https://github.com/tragiicisbad/League-Team-Builder/pull/22)
+- Changed — Staff can save ratings without OP.GG, confirm a logged manual verification override, and submit private OP.GG evidence without publishing it. Added the noopgg sandbox scenario.
+- Verified — 146 Python tests, frontend regression, compilation and Git diff validation passed. Isolated PostgreSQL 17 verified onboarding, override retry, staff evidence and closure. Live Discord acceptance is pending.
+- Follow-up — Run the isolated native tickets walkthrough.
+
 ## 2026-12-14 — 70xrightt-captains-04 — Restore snake draft picks
 - By — @70xrightt • [PR #19](https://github.com/tragiicisbad/League-Team-Builder/pull/19)
 - Changed — New Captains Drafts use A-B-B-A-A-B-B-A regardless of map side. The draft displays the full order and highlights consecutive picks. Captain selection, priority, side choice and confirmation keep their existing rules.

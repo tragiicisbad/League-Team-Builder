@@ -5387,7 +5387,7 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
                 await interaction.followup.send("Only staff can approve public OP.GG profiles.", ephemeral=True)
                 return
             await interaction.guild.fetch_member(self.member.id)
-            url = approve_profile(self.member.id, actor.id, self.url.value, self.current_url)
+            url = approve_profile(self.member.id, actor.id, self.url.value, self.current_url, guild_id=interaction.guild.id)
         except ProfileLinkError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
             return
@@ -5430,7 +5430,7 @@ def rating_service(guild_id, target, *, editor_message=None):
 
     return RatingApplication(guild_id, target, native_tickets,
                              is_admin_member if editor else native_tickets.is_staff,
-                             sync_member_rank_role, assign_verified, refresh, editor=editor)
+                             sync_member_rank_role, assign_verified, refresh, editor=editor, approve_check=is_admin_member)
 
 
 class EditRatingsView(discord.ui.View):

@@ -61,6 +61,84 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         await self.sandbox.submit(message)
         return message
 
+    async def test_noopgg_apply_cancel_confirm_and_staff_submission(self):
+        channel = await self.open("noopgg")
+
+        def click():
+            interaction = self.interaction(channel)
+            interaction.edit_original_response = AsyncMock()
+            return interaction
+
+        async def preview():
+            welcome = channel.messages[self.session().welcome_id]
+            interaction = self.interaction(channel, welcome)
+            await welcome.view.peak.callback(interaction)
+            view = interaction.followup.send.call_args.kwargs["view"]
+            self.addCleanup(view.stop)
+            for index, value in ((0, "Platinum"), (1, "IV")):
+                select = view.children[index]
+                select._values = [value]
+                await select.callback(click())
+            return view
+
+        def button(view, label):
+            return next(item for item in view.children if getattr(item, "label", None) == label)
+
+        view = await preview()
+        self.assertEqual(tuple(view.ratings.values()), (1200, 1200, 1200, 1400, 1600))
+        self.assertIn("OP.GG Profile Missing", {field.name for field in view.embed().fields})
+        self.assertFalse(button(view, "Apply Ratings").disabled)
+        await button(view, "Apply Ratings").callback(click())
+        self.assertFalse(self.session().state["verified"])
+        self.assertEqual(self.session().state["overall"], 1500)
+
+        view = await preview()
+        require = button(view, "Apply & Verify")
+        self.assertFalse(require.disabled)
+        start = click()
+        await require.callback(start)
+        confirm = start.response.send_message.call_args.kwargs["view"]
+        await confirm.cancel.callback(click())
+        await confirm.confirm.callback(click())
+        self.assertFalse(self.session().state["verified"])
+        start = click()
+        await require.callback(start)
+        confirm = start.response.send_message.call_args.kwargs["view"]
+        await confirm.confirm.callback(self.interaction(channel, actor=self.guild.owner))
+        self.assertFalse(self.session().state["verified"])
+        await confirm.confirm.callback(click())
+        self.assertTrue(self.session().state["verified"])
+        self.assertTrue(self.session().state["override"])
+        self.assertIn("overridden by staff", str(self.sandbox.embed(self.session()).to_dict()))
+
+        await self.sandbox.clear(self.guild, self.admin.id)
+        channel = await self.open("noopgg")
+        view = await preview()
+        start = click()
+        await button(view, "Apply & Verify").callback(start)
+        obsolete = start.response.send_message.call_args.kwargs["view"]
+        start = click()
+        await button(view, "Submit OP.GG").callback(start)
+        modal = start.response.send_modal.call_args.args[0]
+        modal.url._value = "https://example.test/"
+        await modal.on_submit(click())
+        self.assertFalse(self.session().state["profiles"])
+        modal.url._value = EXAMPLE
+        await modal.on_submit(click())
+        self.assertEqual(self.session().state["staff_profiles"], [EXAMPLE])
+        self.assertEqual(view.proposal.peak_rank, "Platinum IV")
+        self.assertNotIn("OP.GG Profile Missing", {field.name for field in view.embed().fields})
+        stale = click()
+        await obsolete.confirm.callback(stale)
+        stale.response.send_message.assert_awaited_once()
+        self.assertFalse(self.session().state.get("verified"))
+        await button(view, "Apply & Verify").callback(click())
+        self.assertTrue(self.session().state["verified"])
+        self.assertFalse(self.session().state["override"])
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles").fetchone(), (0,))
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity").fetchone(), (0,))
+
     def test_arguments_and_scenarios(self):
         self.assertEqual(self.scenario()["roles"], ("Mid", "ADC", "Jungle"))
         self.assertEqual(self.scenario("TOP", "Jungle", "Support")["roles"], ("Top", "Jungle", "Support"))

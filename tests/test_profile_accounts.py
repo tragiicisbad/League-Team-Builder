@@ -155,5 +155,5 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approve_profile'].assert_not_called()
         self.guild.fetch_member.return_value = SimpleNamespace(id=99)
         await modal.on_submit(interaction)
-        self.namespace['approve_profile'].assert_called_once_with(2, 99, url, None)
+        self.namespace['approve_profile'].assert_called_once_with(2, 99, url, None, guild_id=self.guild.id)
         self.assertIn('Approved public OP.GG profile', interaction.followup.send.call_args.args[0])
