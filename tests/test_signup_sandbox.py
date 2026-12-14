@@ -178,6 +178,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session().state["ratings"]["Top"], 1600)
         self.assertIn("✅ Verified", str(self.sandbox.embed(self.session()).to_dict()))
         self.assertTrue(welcome.view.peak.disabled)
+        await welcome.view.signup.callback(self.interaction(channel, welcome))
+        self.signup.assert_not_awaited()
         with self.connect() as conn:
             for table in ("ticket_activity", "ticket_intake", "ticket_ratings", "native_tickets"):
                 self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))

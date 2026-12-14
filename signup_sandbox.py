@@ -150,7 +150,7 @@ class SandboxView(discord.ui.View):
                        custom_id="pcl:signup-test:signup")
     async def signup(self, interaction, button):
         try:
-            session = await self.sandbox.current(interaction)
+            session = await self.sandbox.editable_session(interaction)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.response.send_message(self.sandbox.error_message(exc), ephemeral=True)
             return
@@ -358,11 +358,14 @@ class SignupSandbox:
         return preferences, tuple(state["profiles"].values()), review_reasons(state), (
             session.token, session.generation, state["signup_revision"])
 
-    async def peak_context(self, interaction, session):
-        current = await self.current(interaction, session)
+    async def editable_session(self, interaction, original=None):
+        current = await self.current(interaction, original)
         if current.state.get("verified"):
             raise TicketError("Reset this completed test before starting again.")
-        return self.context(current)
+        return current
+
+    async def peak_context(self, interaction, session):
+        return self.context(await self.editable_session(interaction, session))
 
     async def apply(self, interaction, original, expected, proposal, ratings, review, verify):
         with self.tickets.store.guard(interaction.user.id):
@@ -379,7 +382,7 @@ class SignupSandbox:
 
     async def check_signup(self, interaction, original):
         try:
-            await self.current(interaction, original)
+            await self.editable_session(interaction, original)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.response.send_message(self.error_message(exc), ephemeral=True)
             return False
@@ -392,7 +395,7 @@ class SignupSandbox:
             nonlocal revision
             try:
                 with self.tickets.store.guard(interaction.user.id):
-                    session = await self.current(interaction, original)
+                    session = await self.editable_session(interaction, original)
                     if session.state["signup_revision"] != revision:
                         raise TicketError("Another menu edited these test roles. Open Edit Test Signup again.")
                     if (primary not in (*ROLES, "Fill") or secondary not in (*ROLES, "Fill")
@@ -470,7 +473,7 @@ class SignupSandbox:
         await self.administrator(guild, uid)
         with self.tickets.store.guard(uid):
             session = self.store.find(guild.id, uid)
-            if (not session or session.token != existing.token or session.generation != existing.generation
+            if (not session or session.state.get("verified") or session.token != existing.token or session.generation != existing.generation
                     or session.closing or not session.welcome_id or message.id <= session.welcome_id
                     or await self.managed_channel(guild, session) is None):
                 return

@@ -19,7 +19,11 @@ from ticketing import TicketError, TicketService, TicketStore
 
 
 def fingerprint(context):
-    return sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
+    # Full player versions still invalidate open previews. After the commit, only
+    # registration, ratings, verification and evidence matter for role recovery.
+    player, *evidence = context
+    relevant = {k: v for k, v in player.items() if k != "version"}
+    return sha256(json.dumps([relevant, *evidence], sort_keys=True).encode()).hexdigest()
 
 
 def snapshot(conn, target, ticket, *, editor):
@@ -27,6 +31,7 @@ def snapshot(conn, target, ticket, *, editor):
     lock_account_links(conn)
     profiles, reasons, revision = (), (), None
     verified = None
+    conflicts = []
     if ticket:
         row = conn.execute("""SELECT owner_id, channel_id, welcome_id, status FROM native_tickets
             WHERE id = %s AND guild_id = %s AND NOT EXISTS (
@@ -43,8 +48,9 @@ def snapshot(conn, target, ticket, *, editor):
                     """SELECT 1 FROM riot_accounts WHERE discord_id <> %s
                        AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
                     (target, name.lower(), tag.lower())).fetchone()):
-                reasons += ("Resolve the conflicting account association before approval.",)
-                break
+                conflicts.append((name, tag))
+        if conflicts:
+            reasons += ("Resolve the conflicting account association before approval.",)
     row = conn.execute("""SELECT primary_role, secondary_role, avoided_role, rating,
         top_rating, jungle_rating, mid_rating, adc_rating, support_rating, xmin::text
         FROM players WHERE discord_id = %s FOR UPDATE""", (target,)).fetchone()
@@ -56,7 +62,7 @@ def snapshot(conn, target, ticket, *, editor):
     player = dict(primary_role=row[0], secondary_role=row[1], avoided_role=row[2], rating=row[3],
                   role_ratings=dict(zip(ROLES, row[4:9])), version=row[9], discord_id=target,
                   approved=approved.url if approved and approved.name else None, needs_evidence=bool(ticket and not verified),
-                  completed=bool(verified and not editor), verified_by=verified)
+                  completed=bool(verified and not editor), verified_by=verified, conflicts=conflicts)
     return player, profiles, reasons, (ticket.id if ticket else None, revision)
 
 
@@ -65,9 +71,9 @@ def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings,
     target = before["discord_id"]
     total = validate_review(context, target, proposal, ratings, review)
     key = uuid4().hex
-    version = conn.execute("""UPDATE players SET top_rating=%s, jungle_rating=%s, mid_rating=%s,
-        adc_rating=%s, support_rating=%s, rating=%s WHERE discord_id=%s RETURNING xmin::text""",
-        (*(ratings[r] for r in ROLES), total, target)).fetchone()[0]
+    conn.execute("""UPDATE players SET top_rating=%s, jungle_rating=%s, mid_rating=%s,
+        adc_rating=%s, support_rating=%s, rating=%s WHERE discord_id=%s""",
+        (*(ratings[r] for r in ROLES), total, target))
     automatic = {lane.role: lane.rating for lane in proposal.lanes}
     details = {"Player": f"<@{target}> ({target})", "Staff": f"<@{actor}>", "Source": source,
                "Ticket": str(ticket.id) if ticket else "None", "Peak": proposal.peak_rank or "Manual",
@@ -75,7 +81,7 @@ def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings,
                "Overall": f"{before['rating']} → {total}",
                "Adjusted": ", ".join(r for r in ROLES if ratings[r] != automatic.get(r)) or "None",
                "Review": review or "Standard", "Verification": "Pending" if verify else "Unchanged"}
-    after = (dict(before, version=version, role_ratings=ratings, rating=total), *context[1:])
+    after = (dict(before, role_ratings=ratings, rating=total), *context[1:])
     payload = dict(expected=fingerprint(after), details=details, verify=verify, total=total,
                    ratings=ratings, peak=proposal.peak_rank, source=source)
     conn.execute("""INSERT INTO pending_rating_sync (discord_id, guild_id, operation, payload)
@@ -157,12 +163,17 @@ class RatingApplication:
                 if player.get("pending"):
                     raise TicketError("Finish the pending sync in Set Peak Rank first.")
                 if ticket and not player["verified_by"]:
-                    reviewed = conn.execute("""SELECT ratings FROM ticket_ratings WHERE ticket_id=%s
-                        AND revision=%s""", (ticket.id, context[3][1])).fetchone()
-                    if not any(row[2] for row in profiles) or ((reasons or len(profiles) > 1)
-                            and (not reviewed or json.loads(reviewed[0]) != player["role_ratings"])):
+                    reviewed = conn.execute("""SELECT review_key FROM ticket_ratings
+                        WHERE ticket_id=%s""", (ticket.id,)).fetchone()
+                    # Associations can change independently of the intake revision.
+                    needs_review = reviewed is not None or reasons or len(profiles) > 1
+                    if not any(row[2] for row in profiles) or (needs_review and reviewed != (fingerprint(context),)):
                         raise TicketError("Complete evidence and manual review in Set Peak Rank first.")
-            await self.assign(member, actor)
+            assigned = await self.assign(member, actor)
+            # Reconcile an unrecorded ticket after a partial failure, but don't
+            # emit another completion when the role and ticket already agree.
+            if not assigned and (not ticket or player["verified_by"]):
+                return
             with connect() as conn:
                 if self.read(conn, ticket) != context:
                     raise TicketError("Role assigned but data changed. Recheck the ticket before confirming.")
@@ -239,11 +250,11 @@ class RatingApplication:
         self.check_saved(conn, ticket, payload)
         if ticket:
             ensure_intake(conn, ticket.id)
-            conn.execute("""INSERT INTO ticket_ratings (ticket_id, peak, ratings, revision)
-                SELECT ticket_id, %s, %s, revision FROM ticket_intake WHERE ticket_id=%s
+            conn.execute("""INSERT INTO ticket_ratings (ticket_id, peak, ratings, revision, review_key)
+                SELECT ticket_id, %s, %s, revision, %s FROM ticket_intake WHERE ticket_id=%s
                 ON CONFLICT (ticket_id) DO UPDATE SET peak=excluded.peak,
-                ratings=excluded.ratings, revision=excluded.revision""",
-                (payload["peak"], json.dumps(payload["ratings"]), ticket.id))
+                ratings=excluded.ratings, revision=excluded.revision, review_key=excluded.review_key""",
+                (payload["peak"], json.dumps(payload["ratings"]), payload["expected"], ticket.id))
             if payload["verify"]:
                 mark_verified(conn, ticket, actor)
         details = payload["details"]

@@ -2963,10 +2963,13 @@ class BettingView(discord.ui.View):
 signup_locks = WeakValueDictionary()
 
 
-async def save_signup_preferences(member, primary, secondary, avoided):
+async def save_signup_preferences(member, primary, secondary, avoided, *, can_continue=None):
     # Serialize signup writes and their Discord side effects for this player.
     lock = signup_locks.setdefault(member.id, asyncio.Lock())
     async with lock:
+        # A ticket may have completed while the interaction deferred or waited its turn.
+        if can_continue is not None and not can_continue():
+            return None
         created, overall = save_player(
             member.id, member.display_name, "Iron IV", RANK_RATINGS["Iron IV"],
             primary, secondary, avoided,
@@ -3023,9 +3026,13 @@ class SignupView(discord.ui.View):
                 await self.test_save(interaction, primary_role, secondary_role, avoided_role)
                 return
             try:
-                created, overall, synced = await save_signup_preferences(
-                    interaction.user, primary_role, secondary_role, avoided_role
+                result = await save_signup_preferences(
+                    interaction.user, primary_role, secondary_role, avoided_role, can_continue=self.can_continue
                 )
+                if result is None:
+                    await interaction.followup.send("This ticket signup menu is no longer active.", ephemeral=True)
+                    return
+                created, overall, synced = result
             except (psycopg.Error, LookupError):
                 logging.exception("Could not finish signup")
                 await interaction.followup.send("Could not finish signup. Please try again or ask staff.", ephemeral=True)
@@ -5375,8 +5382,10 @@ async def assign_verified(member, actor_id):
     role = discord.utils.get(member.guild.roles, name=VERIFIED_ROLE_NAME)
     if role is None:
         raise TicketError("Verified role missing. Check server role configuration.")
-    if role not in member.roles:
-        await member.add_roles(role, reason=f"League verification by staff {actor_id}")
+    if role in member.roles:
+        return False
+    await member.add_roles(role, reason=f"League verification by staff {actor_id}")
+    return True
 
 
 def rating_service(guild_id, target, *, editor_message=None):

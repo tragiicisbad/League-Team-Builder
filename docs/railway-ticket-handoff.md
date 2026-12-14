@@ -15,7 +15,7 @@ Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot
 
 ## Staff rating workflow update
 
-For the onboarding review branch, core database setup also creates `pending_rating_sync` and ensures `ticket_activity` exists. Native intake creates `ticket_ratings`. The same schema privileges apply. Previewing is read-only. Real staff approval requires Manage Roles above rank and Verified roles. The administrator sandbox simulates these operations using only its existing session table. See [staff ratings and recovery](native-tickets.md#staff-ratings-and-verification). Earlier deployment observations below describe the original incident.
+Core database setup also creates `pending_rating_sync` and ensures `ticket_activity` exists. Native intake creates `ticket_ratings` and adds `review_key` to earlier pilot tables. Staff must review older proposals again if they lack this checkpoint. The same schema privileges apply. Previewing is read-only. Real staff approval requires Manage Roles above rank and Verified roles. The administrator sandbox simulates these operations using only its existing session table. See [staff ratings and recovery](native-tickets.md#staff-ratings-and-verification). Earlier deployment observations below describe the original incident.
 
 ## From deployment to command execution
 

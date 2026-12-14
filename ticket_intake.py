@@ -12,8 +12,12 @@ from ticket_activity import record_event
 def setup_intake(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS ticket_ratings (
         ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
-        peak TEXT, ratings TEXT NOT NULL, revision INTEGER NOT NULL
+        peak TEXT, ratings TEXT NOT NULL, revision INTEGER NOT NULL, review_key TEXT
     )""")
+    # Upgrade pre-release pilot schemas. Older reviews must be reconfirmed.
+    columns = conn.execute("SELECT * FROM ticket_ratings LIMIT 0").description
+    if "review_key" not in {column[0] for column in columns}:
+        conn.execute("ALTER TABLE ticket_ratings ADD COLUMN IF NOT EXISTS review_key TEXT")
     conn.execute("""CREATE TABLE IF NOT EXISTS ticket_intake (
         ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
         revision INTEGER NOT NULL DEFAULT 0, scan_cursor BIGINT,

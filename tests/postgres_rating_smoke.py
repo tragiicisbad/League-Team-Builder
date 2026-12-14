@@ -19,6 +19,9 @@ async def exercise():
     check = TestCase()
     database.setup_database()
     riot_integration.setup()
+    with database.connect() as conn:
+        conn.execute("""CREATE TABLE ticket_ratings (ticket_id BIGINT PRIMARY KEY, peak TEXT,
+                     ratings TEXT NOT NULL, revision INTEGER NOT NULL)""")
     store = TicketStore()
     store.setup()
     database.setup_database()
@@ -84,6 +87,8 @@ async def exercise():
     assert pending[0]["retry"]
     await restarted.apply(click, ticket, pending, None, {}, None, True)
     tickets.signup_saved.assert_awaited_once_with(123)
+    assign.return_value = False  # Discord already has Verified after the retry.
+    await restarted.verify_only(click)
     with database.connect() as conn:
         assert conn.execute("SELECT xmin::text FROM players").fetchone() == version
         assert conn.execute("SELECT verified_by FROM ticket_intake").fetchone() == (55,)
@@ -104,9 +109,39 @@ async def exercise():
         conn.execute("INSERT INTO ticket_intake(ticket_id) VALUES (%s)", (second.id,))
         conn.execute("""INSERT INTO ticket_profiles VALUES (%s,'fixture','fixture',
             'https://op.gg/lol/summoners/na/Fixture-TEST','na','Fixture','TEST',100,now())""", (second.id,))
+    # A new conflict after Apply Ratings must invalidate the earlier review, even
+    # when the ticket revision and every lane rating are unchanged.
+    context = await restarted.peak_context(click, second)
+    await restarted.apply(click, second, context, proposal, ratings, None, False)
+    database.save_player(456, "Other", "Silver IV", 800, "Mid", "ADC", "Jungle")
+    riot_integration.save_account(456, {"puuid": "test", "gameName": "Fixture", "tagLine": "TEST"}, False)
+    assigned = assign.await_count
+    with check.assertRaisesRegex(TicketError, "manual review"):
+        await restarted.verify_only(click)
+    assert assign.await_count == assigned
+    flagged = await restarted.peak_context(click, second)
+    assert flagged[2]
+    await restarted.apply(click, second, flagged, proposal, ratings, "Reviewed fixture association", False)
     await restarted.verify_only(click)
     with database.connect() as conn:
         assert conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id=%s", (second.id,)).fetchone() == (55,)
+    store.update(second, "status='closed'")
+    context = await restarted.peak_context(click, None)
+    rank.return_value = False
+    with check.assertRaisesRegex(TicketError, "Ratings saved"):
+        await restarted.apply(click, None, context, proposal, ratings, None, False)
+    rank.return_value = True
+    with database.connect() as conn:
+        version = conn.execute("UPDATE players SET coins=coins+1 WHERE discord_id=123 RETURNING xmin::text").fetchone()
+    pending = await restarted.peak_context(click, None)
+    assert pending[0]["retry"], "An unrelated coin change must allow Discord-only recovery"
+    await restarted.apply(click, None, pending, None, {}, None, False)
+    with database.connect() as conn:
+        assert conn.execute("SELECT xmin::text FROM players WHERE discord_id=123").fetchone() == version
+    await restarted.verify_only(click)
+    with database.connect() as conn:
+        # One successful verification per ticket, no extra event for the editor click.
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Verification completed'").fetchone() == (2,)
     print("PostgreSQL onboarding checks passed")
 
 

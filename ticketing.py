@@ -332,8 +332,8 @@ class TicketView(discord.ui.View):
     async def signup(self, interaction, button):
         try:
             ticket = self.service.current(interaction)
-            if ticket.status != "open" or interaction.user.id != ticket.owner_id:
-                raise TicketError("Only the owner of an open ticket can sign up here.")
+            if not self.service.signup_is_open(interaction, ticket):
+                raise TicketError("Only the owner of an open, unverified ticket can sign up here.")
         except (TicketError, psycopg.Error) as exc:
             await interaction.response.send_message(self.service.error_message(exc), ephemeral=True)
             return
@@ -740,9 +740,15 @@ class TicketService:
             raise TicketError("This ticket is pending departure cleanup.")
         return matches[0]
 
-    def signup_is_open(self, interaction):
+    def signup_is_open(self, interaction, ticket=None):
         try:
-            return self.current(interaction).status == "open"
+            ticket = ticket or self.current(interaction)
+            if ticket.status != "open" or ticket.owner_id != interaction.user.id:
+                return False
+            with connect() as conn:
+                verified = conn.execute("""SELECT 1 FROM ticket_intake
+                    WHERE ticket_id = %s AND verified_by IS NOT NULL""", (ticket.id,)).fetchone()
+            return not verified
         except (TicketError, psycopg.Error):
             return False
 

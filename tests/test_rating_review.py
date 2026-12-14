@@ -109,9 +109,9 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TicketError):
             await app.assign(member, 55)
         member.guild.roles.append(verified)
-        await app.assign(member, 55)
+        self.assertTrue(await app.assign(member, 55))
         member.roles.append(verified)
-        await app.assign(member, 55)
+        self.assertFalse(await app.assign(member, 55))
         self.assertEqual(member.add_roles.await_count, 2)
         await app.refresh(member)
         message.edit.assert_awaited_once()
