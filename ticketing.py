@@ -338,8 +338,12 @@ class TicketView(discord.ui.View):
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.followup.send(self.service.error_message(exc), ephemeral=True)
             return
-        view = PeakRatingView(self.service, ticket, interaction.user.id, context)
-        await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
+        await open_peak_rating(interaction, self.service, ticket, context)
+
+
+async def open_peak_rating(interaction, service, ticket, context, *, test=False):
+    view = PeakRatingView(service, ticket, interaction.user.id, context, test=test)
+    await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
 
 
 class PeakLPModal(discord.ui.Modal, title="Master+ peak LP"):
@@ -359,12 +363,13 @@ class PeakLPModal(discord.ui.Modal, title="Master+ peak LP"):
 
 
 class PeakRatingView(discord.ui.View):
-    def __init__(self, service, ticket, actor_id, context):
+    def __init__(self, service, ticket, actor_id, context, *, test=False):
         super().__init__(timeout=300)
         self.service = service
         self.ticket = ticket
         self.actor_id = actor_id
         self.context = context
+        self.test = test
         self.tier = None
         self.proposal = None
         self.lock = asyncio.Lock()
@@ -463,6 +468,9 @@ class PeakRatingView(discord.ui.View):
         embed = discord.Embed(title="Calculated Player Ratings" if self.proposal else "Select Peak Rank",
                               description=f"Player: <@{self.ticket.owner_id}>\nUse their highest qualifying Solo/Duo peak from the previous 12 months.",
                               color=discord.Color.blue())
+        if self.test:
+            embed.title = "TEST MODE — " + embed.title
+            embed.description = "Player: TestPlayer (fictional). Enter a peak to exercise the live calculator."
         label = lambda role: "Bot (ADC)" if role == "ADC" else role or "Not recorded"
         embed.add_field(name="Submitted OP.GG", inline=False,
                         value=(profile_links(profiles[:1]) + "\nUse View Profiles on the ticket to see the full evidence." if profiles
@@ -517,6 +525,7 @@ class TicketService:
         self.store = store if store is not None else TicketStore()
         self.panel_view = PanelView(self)
         self.ticket_view = TicketView(self)
+        self.sandbox = None
 
     def start(self):
         self.store.setup()

@@ -80,6 +80,27 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Signup complete', owner.followup.send.call_args.args[0])
         self.namespace['bot'].dispatch.assert_called_once_with('signup_saved', 42)
 
+    async def test_test_launcher_uses_shared_selects_without_player_writes(self):
+        click = self.interaction(42)
+        save = AsyncMock()
+        check = AsyncMock(return_value=True)
+        await self.namespace["open_signup"](click, 42, test_save=save, test_check=check)
+        view = click.response.send_message.call_args.kwargs["view"]
+        self.addCleanup(view.stop)
+        self.assertIn("TEST MODE", click.response.send_message.call_args.kwargs["embed"].title)
+        await self.select(view, 0, "Mid", self.interaction(42))
+        await self.select(view, 2, "Jungle", self.interaction(42))
+        final = self.interaction(42)
+        await self.select(view, 1, "ADC", final)
+        save.assert_awaited_once_with(final, "Mid", "ADC", "Jungle")
+        self.namespace["save_player"].assert_not_called()
+        self.namespace["sync_member_rank_role"].assert_not_awaited()
+        self.namespace["sync_member_primary_queue_role"].assert_not_awaited()
+        self.namespace["bot"].dispatch.assert_not_called()
+        check.return_value = False
+        await self.select(view, 1, "Top", self.interaction(42))
+        self.assertEqual(view.signup_data["secondary_role"], "ADC")
+
     async def test_concurrent_saves_keep_discord_side_effects_in_write_order(self):
         first_sync = asyncio.Event()
         finish_sync = asyncio.Event()
