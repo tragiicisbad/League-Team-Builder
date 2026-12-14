@@ -2000,11 +2000,13 @@ class CaptainDraftView(discord.ui.View):
         self.captains = select_captains(self.roster)
         self.teams = [[self.captains[0]], [self.captains[1]]]
         self.started = False
+        self.priority_captain = None
+        self.first_pick_captain = None
         self.completed = False
         self.turn = 0
         self.assignments = [{},{}]
         self.confirmed = [False,False]
-        self.order = [0, 1] * 4
+        self.order = []
         self.message = None
         self.mutex = asyncio.Lock()
         self.refresh_controls()
@@ -2044,16 +2046,21 @@ class CaptainDraftView(discord.ui.View):
                                 await generate_teams(ctx,drafted=self)
                 confirm.callback = confirm_team
                 self.add_item(confirm)
+        elif not self.started and self.priority_captain is not None:
+            self.add_priority_controls()
         elif not self.started:
             for side in (0,1):
-                select = discord.ui.Select(placeholder=f"Replace {'Blue' if side == 0 else 'Red'} captain (staff)", options=[captain_player_option(uid,p) for uid,p in self.roster.items()],row=side)
+                select = discord.ui.Select(placeholder=f"Replace Captain {side + 1} (staff)", options=[captain_player_option(uid,p) for uid,p in self.roster.items()],row=side)
                 async def replace(interaction, side=side, select=select):
                     async with self.mutex:
                         if not await self.valid(interaction): return
                         if not is_admin_member(interaction.user):
                             await interaction.response.send_message("Only staff can replace captains.",ephemeral=True); return
-                        if self.started:
+                        if self.priority_captain is not None:
                             await interaction.response.send_message("The draft has already started.",ephemeral=True); return
+                        if select not in self.children:
+                            await interaction.response.send_message("Use the current captain replacement menu.", ephemeral=True)
+                            return
                         uid = int(select.values[0])
                         if uid == self.captains[1-side]:
                             self.captains.reverse()
@@ -2068,15 +2075,13 @@ class CaptainDraftView(discord.ui.View):
             async def begin(interaction):
                 async with self.mutex:
                     if not await self.valid(interaction): return
-                    if self.started:
+                    if self.priority_captain is not None:
                         await interaction.response.send_message("The draft has already started.",ephemeral=True); return
                     if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
                         await interaction.response.send_message("A captain or staff member must start the draft.",ephemeral=True); return
-                    self.captains.sort(key=lambda uid: self.roster[uid]["rating"])
-                    self.teams = [[self.captains[0]], [self.captains[1]]]
-                    self.started = True
+                    self.priority_captain = random.choice(self.captains)
                     self.refresh_controls()
-                    await interaction.response.edit_message(content=f"<@{self.captains[0]}>, you're picking first.",embed=self.embed(),view=self)
+                    await interaction.response.edit_message(content=f"<@{self.priority_captain}>, you won the draw. Choose first pick or a side.",embed=self.embed(),view=self)
             button.callback = begin
             self.add_item(button)
         elif remaining:
@@ -2104,6 +2109,44 @@ class CaptainDraftView(discord.ui.View):
             select.callback = pick
             self.add_item(select)
 
+    def add_priority_controls(self):
+        choosing_priority = self.first_pick_captain is None
+        other_captain = next(uid for uid in self.captains if uid != self.priority_captain)
+        chooser = self.priority_captain if choosing_priority else other_captain
+        choices = [("Blue Side", 0), ("Red Side", 1)]
+        if choosing_priority:
+            choices.insert(0, ("First Pick", None))
+
+        for label, side in choices:
+            button = discord.ui.Button(label=label, style=discord.ButtonStyle.primary)
+
+            async def choose(interaction, side=side):
+                async with self.mutex:
+                    if not await self.valid(interaction): return
+                    if self.started or choosing_priority != (self.first_pick_captain is None):
+                        await interaction.response.send_message("This decision has already been made.", ephemeral=True)
+                        return
+                    if interaction.user.id != chooser and not (queue_test_mode and is_admin_member(interaction.user)):
+                        await interaction.response.send_message("Only the captain named above can make this decision.", ephemeral=True)
+                        return
+                    if side is None:
+                        self.first_pick_captain = chooser
+                        content = f"<@{other_captain}>, choose Blue Side or Red Side."
+                    else:
+                        opponent = other_captain if choosing_priority else self.priority_captain
+                        self.first_pick_captain = opponent
+                        self.captains = [chooser, opponent] if side == 0 else [opponent, chooser]
+                        self.teams = [[uid] for uid in self.captains]
+                        first_side = self.captains.index(self.first_pick_captain)
+                        self.order = [first_side, 1 - first_side] * 4
+                        self.started = True
+                        content = f"<@{self.first_pick_captain}>, you're picking first."
+                    self.refresh_controls()
+                    await interaction.response.edit_message(content=content, embed=self.embed(), view=self)
+
+            button.callback = choose
+            self.add_item(button)
+
     async def valid(self, interaction):
         if captain_draft is not self or self.completed or set(player_queue) != set(self.roster) or queue_locked:
             await interaction.response.send_message("This draft is no longer active. The queue changed.",ephemeral=True)
@@ -2111,10 +2154,27 @@ class CaptainDraftView(discord.ui.View):
         return True
 
     def embed(self):
-        order = ", ".join(("Blue", "Red")[side] for side in self.order)
-        embed = discord.Embed(title="👑 Captains Draft",description=f"Staff may replace either captain before starting. Pick order: {order}.",color=QUEUE_THEMES["captains"][1])
-        for side,label in enumerate(("Blue","Red")):
-            embed.add_field(name=f"{label} Team" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == self.captains[side] else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+        if self.priority_captain is None:
+            description = "Staff may replace either captain before the priority draw."
+        else:
+            winner = self.priority_captain
+            description = f"Draw winner: {self.roster[winner]['name']} (<@{winner}>)."
+            if self.started:
+                order = ", ".join(("Blue", "Red")[side] for side in self.order)
+                description += f"\nPick order: {order}."
+            elif self.first_pick_captain is None:
+                description += f"\n{self.roster[winner]['name']} must choose first pick or a side."
+            else:
+                chooser = next(uid for uid in self.captains if uid != winner)
+                description += f"\n{self.roster[chooser]['name']} must choose Blue Side or Red Side."
+        embed = discord.Embed(title="👑 Captains Draft",description=description,color=QUEUE_THEMES["captains"][1])
+        for side, captain in enumerate(self.captains):
+            name = self.roster[captain]['name']
+            if not self.started:
+                embed.add_field(name=f"Captain {side + 1} — {name}", value=captain_player_line(captain, self.roster[captain]))
+                continue
+            label = ("Blue", "Red")[side]
+            embed.add_field(name=f"{label} Team — {name}" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == captain else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
         embed.set_footer(text="Role emojis: primary / secondary. Both captains must confirm before the match starts.")
         return embed
 
