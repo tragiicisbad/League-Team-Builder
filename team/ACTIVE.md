@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-verification-override-01 — Staff verification override and OP.GG intake
+- Owner and branch — @70xrightt • 70xrightt-verification-override-01
+- Status and last update — In review • 2026-12-14
+- Scope — Rating review and persistence, staff OP.GG evidence, ticket checklist and sandbox acceptance.
+- Handoff — Review [PR #22](https://github.com/tragiicisbad/League-Team-Builder/pull/22). Automated and isolated PostgreSQL checks passed. Live Discord acceptance pending.
