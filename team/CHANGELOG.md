@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-chatbbc-01 — Add the ChatBBC GIF Easter egg
-- By — @70xrightt
+- By — @70xrightt • [PR #10](https://github.com/tragiicisbad/League-Team-Builder/pull/10)
 - Changed — ChatBBC replies directly with the bundled GIF, without pinging the author. Existing GIF triggers, ticket intake, and command processing continue to work.
 - Verified — All 109 Python tests, the frontend regression check, Python compilation, and Git diff validation passed. Verified the bundled GIF matches the downloaded file. Live Discord testing is pending.
 - Follow-up — Verify the attachment reply in an isolated Discord channel.
