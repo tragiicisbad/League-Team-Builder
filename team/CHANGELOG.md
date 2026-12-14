@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-profile-opgg-01 — Show staff-approved OP.GG links in profiles
+- By — @70xrightt • [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9)
+- Changed — Profiles show one explicitly approved OP.GG link, independent of ticket evidence. Authorized staff link and correct it through `!edit`. Staff changes are audited, and account collisions are rejected.
+- Verified — After syncing main, all 125 Python tests, frontend regression, compilation and diff checks passed. PostgreSQL 17 smoke tested schema setup and approval readback. Discord was simulated.
+- Follow-up — Complete isolated Discord and concurrent account acceptance before merge.
+
 ## 2026-12-14 — john-tickets-20 — Handle unknown Discord channels
 - By — @tragiicisbad • codex/john-tickets-20
 - Changed — Native tickets and administrator signup tests recover matching text channels when discord.py rejects a guild listing containing channel type 20.

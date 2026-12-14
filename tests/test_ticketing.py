@@ -13,6 +13,7 @@ import discord
 
 from ticketing import PeakRatingView, TicketConfig, TicketError, TicketService, TicketStore
 from opgg_profiles import parse_profile, profiles_from_message
+from profile_accounts import setup_approved_profiles
 
 
 def missing(code=0):
@@ -232,6 +233,8 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.store.setup()
         self.store.setup()
         with self.connect() as conn:
+            conn.execute("CREATE TABLE players (discord_id BIGINT PRIMARY KEY)")
+            setup_approved_profiles(conn)
             conn.execute("CREATE TABLE riot_accounts (discord_id BIGINT, game_name TEXT, tag_line TEXT)")
         self.bot = SimpleNamespace(user=self.guild.me, get_guild=lambda uid: self.guild, add_view=Mock())
         self.player = Mock(return_value=None)
