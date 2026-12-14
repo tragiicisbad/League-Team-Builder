@@ -10,11 +10,41 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
-## 2026-12-13 ? 70xrightt-profile-opgg-01 ? Show staff-approved OP.GG links in profiles
-- By ? @70xrightt • [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9)
-- Changed ? Profiles show one explicitly approved OP.GG link, independent of ticket evidence. Authorized staff link and correct it through `!edit`. Staff changes are audited, and account collisions are rejected.
-- Verified ? All 101 Python tests, frontend regression, Python compilation and diff validation passed. Discord interactions were simulated and database tests used SQLite. Live Discord and PostgreSQL verification remain pending.
-- Follow-up ? Run the isolated Discord and PostgreSQL checks described in the PR.
+## 2026-12-14 — 70xrightt-profile-opgg-01 — Show staff-approved OP.GG links in profiles
+- By — @70xrightt • [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9)
+- Changed — Profiles show one explicitly approved OP.GG link, independent of ticket evidence. Authorized staff link and correct it through `!edit`. Staff changes are audited, and account collisions are rejected.
+- Verified — After syncing main, all 125 Python tests, frontend regression, compilation and diff checks passed. PostgreSQL 17 smoke tested schema setup and approval readback. Discord was simulated.
+- Follow-up — Complete isolated Discord and concurrent account acceptance before merge.
+
+## 2026-12-14 — john-tickets-20 — Handle unknown Discord channels
+- By — @tragiicisbad • codex/john-tickets-20
+- Changed — Native tickets and administrator signup tests recover matching text channels when discord.py rejects a guild listing containing channel type 20.
+- Verified — All 121 Python unit tests passed, including recovery, duplicate checks and inventory failure. Live Discord commands untested.
+- Follow-up — Recheck the internal HTTP client fallback when upgrading discord.py.
+
+## 2026-12-14 — 70xrightt-railway-handoff-01 — Document Railway ticket configuration
+- By — @70xrightt • [PR #13](https://github.com/tragiicisbad/League-Team-Builder/pull/13)
+- Changed — Added the Railway and Discord troubleshooting handoff and linked it from AGENTS.md, the native tickets runbook, and the team guide.
+- Verified — Checked source references, command replies, sample configuration, official documentation, internal links, and the documentation diff.
+- Follow-up — An authorized operator must verify the actual production configuration, logs, and Discord acceptance before closing the reported incident.
+
+## 2026-12-13 — 70xrightt-testsignup-01 — Add administrator test signup sessions
+- By — @70xrightt • [PR #11](https://github.com/tragiicisbad/League-Team-Builder/pull/11)
+- Changed — Guild administrators can open a private test ticket, register or edit simulated preferences, submit fictional OP.GG evidence, and use the shared peak-rank calculator. Sessions and cleanup persist separately from player and production ticket records.
+- Verified — All 118 Python tests, frontend regression, compilation, and Git diff checks passed. Isolated PostgreSQL verified initialization, locking, persistence, cleanup, and isolation. Live Discord testing is pending.
+- Follow-up — Run the administrator sandbox walkthrough in the native tickets runbook.
+
+## 2026-12-13 — 70xrightt-chatbbc-01 — Add the ChatBBC GIF Easter egg
+- By — @70xrightt • [PR #10](https://github.com/tragiicisbad/League-Team-Builder/pull/10)
+- Changed — ChatBBC replies directly with the bundled GIF, without pinging the author. Existing GIF triggers, ticket intake, and command processing continue to work.
+- Verified — All 109 Python tests, the frontend regression check, Python compilation, and Git diff validation passed. Verified the bundled GIF matches the downloaded file. Live Discord testing is pending.
+- Follow-up — Verify the attachment reply in an isolated Discord channel.
+
+## 2026-12-13 — 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
+- By — @70xrightt • [PR #8](https://github.com/tragiicisbad/League-Team-Builder/pull/8)
+- Changed — Authorized ticket staff can enter a qualifying peak and calculate all five proposed standard-role ratings using the shared PCL scale. Master+ deductions, Fill and ambiguous preferences route to manual review. Calculations do not apply ratings or verification.
+- Verified — All 104 Python tests, frontend regression, compilation and Git diff checks passed. Live Discord testing is pending.
+- Follow-up — `70xrightt-onboarding-preview-01`, then `70xrightt-onboarding-apply-01`.
 
 ## 2026-12-13 — 70xrightt-captains-03 — Select the two lowest-rated captains
 - By — @70xrightt • [PR #7](https://github.com/tragiicisbad/League-Team-Builder/pull/7)

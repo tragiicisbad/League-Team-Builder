@@ -2,6 +2,8 @@
 
 This pilot is opt-in and can run alongside Tickety. Use an isolated Discord bot application, test guild, and separate PostgreSQL database. Use fictitious player profiles. Keep credentials in private environment configuration.
 
+For Railway setup, startup errors, and a source-based decision tree, see the [Railway ticket handoff](railway-ticket-handoff.md).
+
 ## Configure the pilot
 
 1. In the test guild, create a visible panel text channel, a **Tickets** category, and a separate staff-only archive text channel. Turn off View Channel for `@everyone` in the archive. Grant it to the two support roles and the bot. Remove unrelated role and member grants. Discord administrators retain their platform-level access.
@@ -44,3 +46,28 @@ Closure records the actor and request time and pauses posting. The staff-only Di
 - Accept `op.gg`, `www.op.gg`, and region-matching `<region>.op.gg` hosts with `/lol/summoners/<region>/<name>-<tag>` or `/summoners/<region>/<name>-<tag>`. Supported region codes are `na`, `euw`, `eune`, `kr`, `br`, `jp`, `lan`, `las`, `oce`, `tr`, `ru`, `me`, `ph`, `sg`, `th`, `tw`, and `vn`. Percent-encoded names and `%23` separators are supported. Casing, query strings, and trailing slashes do not create a second record. The bot stores the original link separately from its canonical URL and region/Riot ID key. No profile URL is fetched.
 - One supported, identifiable profile satisfies submission. Ambiguous slugs, multiple identities, a Riot ID matching another player's stored association, and changes to previously recorded submission messages go to review. Existing Verified members also go to review. A format error does not count as an account. A submitted URL cannot establish account existence, ownership, or rank. **View Profiles** exposes all retained profiles to the owner and staff. Evidence is retained on edits and deletions; a message deleted before the bot ever observed it cannot be reconstructed.
 - Leave `TICKET_ACTIVITY_CHANNEL_ID` unset to keep activity pending in PostgreSQL without posting it. Configure `PCL_MEMBERSHIP_GUILD_ID` explicitly for leaderboard eligibility independent of native ticket enablement. With native tickets configured, both guild IDs must match. Enable Server Members and Message Content intents. Discord API `Unknown Member` in that guild is the confirmation used for absence. A cache miss, a different 404, rate limits, and guild outages do not authorize removal. Reconciliation checks up to ten tracked IDs per two-minute cycle, even if a raw departure event was missed. It does not enumerate the entire guild. A successful member lookup restores active-list eligibility, without assigning Verified or resetting any data. A returning player may need a new ticket if the previous one was already archived or deleted.
+
+## Administrator signup sandbox
+
+Use a Discord account with the guild **Administrator** permission. Use the native ticket configuration and bot channel permissions above. No additional environment variables or published panel are required. Test channels are in the configured Tickets category, with explicit access for the opener and bot. Discord administrators retain their platform-level channel access, but only the opener can operate their session.
+
+| Command | Test scenario |
+| --- | --- |
+| `!testsignup` | Fictional TestPlayer with Mid / Bot / Jungle and one sample OP.GG link |
+| `!testsignup top jungle support` | Custom roles in primary, secondary, avoided order. Role names are case-insensitive. Use Fill as a preferred role or None as the avoided role. |
+| `!testsignup fresh` | Empty signup and OP.GG checklist |
+| `!testsignup fill` | Registered player with secondary Fill, for manual rating review |
+| `!testsignup unranked` | Simulated account with no qualifying Solo/Duo history |
+| `!testsignup multiple` | Two distinct fictional profiles, for manual ticket review |
+| `!testsignup clear` | Remove your own test session and channel immediately |
+| `!testsignup help` | Show command usage |
+
+1. Run `!testsignup`. Open the private link the bot sends, or find the channel in Tickets if your Discord DMs are closed. Check the pinned TEST MODE message. Another invocation opens the same session. Clear it before choosing another scenario.
+2. Click **Set Peak Rank**, choose **Platinum**, then **I**. Expect Top **Gold I (1500)**, Jungle **Gold I (1500)**, Mid **Platinum I (1900)**, Bot/ADC **Platinum III (1700)**, and Support **Gold I (1500)**.
+3. Click **Change Peak** to try another division, or select **Master**, enter **200 LP**, then repeat with **201 LP**. The view shows the respective brackets and flags the unresolved lane deductions for manual review. Use **Cancel** to close the calculator.
+4. Open a calculator, then use **Edit Test Signup** from the pinned message to change the preferences. Interacting with the old calculator should prompt you to reopen it. A second signup menu opened before the edit should also reject stale edits.
+5. Clear and run `!testsignup fresh`. Click the real **Sign Up** menu and choose roles. Paste a fictional URL such as `https://op.gg/lol/summoners/na/PCL%20Sandbox%20Fixture-TEST`. Check both checklist rows, reset, and try the opposite order. Paste the same link again and confirm one entry remains.
+6. Clear and run the **fill**, **unranked**, and **multiple** scenarios individually. Check the review note in the pinned message or calculator as appropriate. **Claim Test** displays your claim without alerting support staff.
+7. Click **Reset Test** to return to the starting scenario in the same channel. Open menus from before the reset and confirm they are stale. Restart the test bot and verify the pinned controls still work, then click **Close Test → Confirm Close Test** or run `!testsignup clear`.
+
+The sandbox stores session state in an independent PostgreSQL table. It produces no player registrations, Discord verification roles, production ticket activity, or archive transcripts. Pending deletion is retried on restart. If a channel ID matches but its topic marker differs, the bot leaves the channel in place and asks you to restore the original marker before retrying. If the native ticket configuration is unavailable, restore it before using the sandbox to recover or clear existing test sessions. Use fictional profile URLs; account existence and ranked history are simulated.

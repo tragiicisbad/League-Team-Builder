@@ -8,6 +8,7 @@ import logging
 import mayram_ratings
 from types import SimpleNamespace
 from datetime import datetime, timedelta
+from pathlib import Path
 from weakref import WeakValueDictionary
 
 import discord
@@ -16,7 +17,9 @@ import riot_integration as riot
 from membership import MembershipMonitor
 from ticket_activity import setup_activity
 from ticketing import TicketConfig, TicketError, TicketService
+from signup_sandbox import SignupSandbox, parse_test_scenario
 from season_standings import SeasonStandings
+from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
 from discord.ext import commands
 from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url
@@ -112,6 +115,7 @@ BETTING_WINDOW_SECONDS = 180
 MIN_BET_AMOUNT = 1000
 COINS_ENABLED = False
 TRIGGER_GIFS = {
+    "chatbbc, what is your opinion on this guy": Path(__file__).resolve().parent / "assets" / "chatbbc-opinion.gif",
     "good bot": "https://klipy.com/gifs/good-boy-good-boi",
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
@@ -142,7 +146,6 @@ FLEX_SECONDARY_ROLE_PENALTY = 25
 FLEX_FILL_PREFERENCE_ROLE_PENALTY = 75
 FLEX_OFF_ROLE_PENALTY = 450
 
-ROLES = ["Top", "Jungle", "Mid", "ADC", "Support"]
 QUEUE_ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support", "Fill"]
 QUEUE_ROLE_BY_SELECTION = {
     "Top": "Top",
@@ -166,38 +169,6 @@ COLOR_ERROR = discord.Color.red()
 COLOR_PROFILE = discord.Color.purple()
 COLOR_BLUE_TEAM = discord.Color.from_rgb(52, 152, 219)
 COLOR_RED_TEAM = discord.Color.from_rgb(231, 76, 60)
-
-RANK_RATINGS = {
-    "Iron IV": 0,
-    "Iron III": 100,
-    "Iron II": 200,
-    "Iron I": 300,
-    "Bronze IV": 400,
-    "Bronze III": 500,
-    "Bronze II": 600,
-    "Bronze I": 700,
-    "Silver IV": 800,
-    "Silver III": 900,
-    "Silver II": 1000,
-    "Silver I": 1100,
-    "Gold IV": 1200,
-    "Gold III": 1300,
-    "Gold II": 1400,
-    "Gold I": 1500,
-    "Platinum IV": 1600,
-    "Platinum III": 1700,
-    "Platinum II": 1800,
-    "Platinum I": 1900,
-    "Emerald IV": 2000,
-    "Emerald III": 2100,
-    "Emerald II": 2200,
-    "Emerald I": 2300,
-    "Diamond IV": 2400,
-    "Diamond III": 2500,
-    "Diamond II": 2600,
-    "Diamond I": 2700,
-    "Master": 2800
-}
 
 RANK_ALIASES = {
     "Iron": "Iron IV",
@@ -355,20 +326,6 @@ def valid_role_names(include_none=False):
         names.append("None")
 
     return ", ".join(names)
-
-
-def rank_for_rating(rating):
-    """
-    Returns the highest rank a rating qualifies for.
-    Example: 1710 -> Platinum III
-    """
-    qualified_rank = "Iron IV"
-
-    for rank, required_rating in RANK_RATINGS.items():
-        if rating >= required_rating:
-            qualified_rank = rank
-
-    return qualified_rank
 
 
 def update_overall_rating_from_selected_roles(discord_id):
@@ -3020,11 +2977,13 @@ async def save_signup_preferences(member, primary, secondary, avoided):
 
 
 class SignupView(discord.ui.View):
-    def __init__(self, player_id, can_continue=None):
+    def __init__(self, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
         super().__init__(timeout=300)
         self.player_id = player_id
         self.can_continue = can_continue
-        self.signup_data = {}
+        self.test_save = test_save
+        self.test_check = test_check
+        self.signup_data = dict(initial or {})
         self.save_lock = asyncio.Lock()
 
     async def interaction_check(self, interaction):
@@ -3034,6 +2993,8 @@ class SignupView(discord.ui.View):
         if self.can_continue is not None and not self.can_continue():
             await interaction.response.send_message("This ticket signup menu is no longer active.", ephemeral=True)
             return False
+        if self.test_check is not None:
+            return await self.test_check(interaction)
         return True
 
     async def try_save_signup(self, interaction: discord.Interaction, incomplete_message: str):
@@ -3054,6 +3015,9 @@ class SignupView(discord.ui.View):
 
         async with self.save_lock:
             await interaction.response.defer(thinking=True, ephemeral=True)
+            if self.test_save is not None:
+                await self.test_save(interaction, primary_role, secondary_role, avoided_role)
+                return
             try:
                 created, overall, synced = await save_signup_preferences(
                     interaction.user, primary_role, secondary_role, avoided_role
@@ -3791,20 +3755,33 @@ async def on_message(message):
     if native_tickets is not None:
         try:
             await native_tickets.submit_message(message)
+            if native_tickets.sandbox is not None:
+                await native_tickets.sandbox.submit(message)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             native_tickets.error_message(exc)
 
     lowered_content = message.content.lower()
 
-    for trigger, gif_url in TRIGGER_GIFS.items():
-        if trigger in lowered_content:
-            await message.channel.send(gif_url)
-            break
+    for trigger, gif in TRIGGER_GIFS.items():
+        if trigger not in lowered_content:
+            continue
+        try:
+            if isinstance(gif, Path):
+                attachment = discord.File(gif)
+                try:
+                    await message.reply(file=attachment, mention_author=False)
+                finally:
+                    attachment.close()
+            else:
+                await message.channel.send(gif)
+        except (OSError, discord.HTTPException) as exc:
+            logging.warning("Could not send chat GIF (%s)", type(exc).__name__)
+        break
 
     await bot.process_commands(message)
 
 
-async def open_signup(interaction, player_id, can_continue=None):
+async def open_signup(interaction, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
     if interaction.user.id != player_id:
         await interaction.response.send_message("Only the intended player can sign up here.", ephemeral=True)
         return
@@ -3841,7 +3818,11 @@ async def open_signup(interaction, player_id, can_continue=None):
         inline=False
     )
 
-    await interaction.response.send_message(embed=embed, view=SignupView(player_id, can_continue), ephemeral=True)
+    if test_save is not None:
+        embed.title = "TEST MODE — " + embed.title
+        embed.set_footer(text="Changes are saved only to this test session.")
+    view = SignupView(player_id, can_continue, test_save=test_save, initial=initial, test_check=test_check)
+    await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
 
 class SignupButton(discord.ui.Button):
@@ -6962,6 +6943,12 @@ def start_native_tickets():
             service = TicketService(bot, config, SignupButton)
             service.start()
             native_tickets = service
+            try:
+                sandbox = SignupSandbox(service, open_signup)
+                sandbox.start()
+                service.sandbox = sandbox
+            except psycopg.Error as exc:
+                logging.warning("Test signup startup failed (%s)", type(exc).__name__)
     except (TicketError, psycopg.Error) as exc:
         logging.warning("Native ticket startup failed (%s)", type(exc).__name__)
 
@@ -6987,6 +6974,40 @@ async def ticketpanel(ctx, action="publish"):
     except (TicketError, discord.HTTPException, psycopg.Error) as exc:
         result = native_tickets.error_message(exc)
     await ctx.send(result, allowed_mentions=discord.AllowedMentions.none())
+
+
+@bot.command()
+@commands.guild_only()
+@commands.has_guild_permissions(administrator=True)
+async def testsignup(ctx, *arguments):
+    if native_tickets is None or ctx.guild.id != native_tickets.config.guild_id:
+        await ctx.send("Native ticket testing is unavailable here.")
+        return
+    sandbox = native_tickets.sandbox
+    if sandbox is None:
+        await ctx.send("Test signup storage is unavailable.")
+        return
+    try:
+        actor = await sandbox.administrator(ctx.guild, ctx.author.id)
+        action, scenario = parse_test_scenario(arguments, normalize_role)
+        if action == "help":
+            await ctx.send(sandbox.usage, delete_after=45)
+        elif action == "clear":
+            await sandbox.clear(ctx.guild, actor.id)
+            try:
+                await ctx.send("Your test signup session was cleared.", delete_after=15)
+            except discord.NotFound:
+                # The command can be invoked inside the channel it just removed.
+                pass
+        else:
+            channel = await sandbox.open(ctx.guild, actor, scenario)
+            try:
+                await actor.send(f"Your test signup ticket: <#{channel.id}>.")
+            except discord.Forbidden:
+                await ctx.send("Your test signup ticket is ready. Find it in the configured Tickets category.",
+                               delete_after=15)
+    except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        await ctx.send(native_tickets.error_message(exc), delete_after=30)
 
 
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):

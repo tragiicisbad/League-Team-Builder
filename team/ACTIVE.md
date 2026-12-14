@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
-- Owner and branch — @70xrightt • 70xrightt-onboarding-peak-01
-- Status and last update — In review • 2026-12-13
-- Scope — Add a staff-only ticket calculator using existing PCL rating conversions. Propose all five standard lane ratings and route unresolved Master+ and role preferences to manual review without applying ratings.
-- Handoff — Review [PR #8](https://github.com/tragiicisbad/League-Team-Builder/pull/8) and run the isolated Discord walkthrough. Defer rating application and adjustable previews.
