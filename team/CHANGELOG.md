@@ -17,9 +17,9 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — `70xrightt-onboarding-acceptance-01` and the native ticket pilot remain open.
 
 ## 2026-12-14 — 70xrightt-tickets-close-01 — Delete manually closed ticket channels after archival
-- By — @70xrightt • recovery of [PR #17](https://github.com/tragiicisbad/League-Team-Builder/pull/17)
+- By — @70xrightt • [PR #20](https://github.com/tragiicisbad/League-Team-Builder/pull/20), recovering [PR #17](https://github.com/tragiicisbad/League-Team-Builder/pull/17)
 - Changed — Require staff other than the owner to confirm closure. Check every transcript attachment in the private archive before deleting the original managed channel. Retry pending work across restarts, keeping history and replacement tickets intact. Verification and test sessions remain separate.
-- Verified — All 144 Python tests, frontend regression, Python compilation and diff validation passed. Isolated PostgreSQL 17 checked failed deletion, restart, preserved records, new ticket creation and onboarding. Discord interactions were simulated.
+- Verified — Combined with the snake draft change, 145 Python tests, frontend regression, compilation and Git diff checks passed. Isolated PostgreSQL 17 checked failed deletion, restart, preserved records, new ticket creation and onboarding. Discord interactions were simulated.
 - Follow-up — Run the [isolated closure checks](../docs/native-tickets.md#staff-confirmed-closure-and-recovery) under `70xrightt-tickets-pilot-01`.
 
 ## 2026-12-14 — 70xrightt-profile-opgg-01 — Show staff-approved OP.GG links in profiles
