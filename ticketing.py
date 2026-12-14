@@ -10,6 +10,7 @@ import logging
 import os
 import re
 from secrets import token_hex
+from typing import NamedTuple
 
 import discord
 import psycopg
@@ -98,6 +99,13 @@ class Ticket:
         return f"PCL signup ticket #{self.id}"
 
 
+class CloseCleanup(NamedTuple):
+    channel_id: int
+    archive_id: int
+    part_ids: str | None
+    status: str
+
+
 class TicketStore:
     columns = ("id, guild_id, owner_id, status, channel_id, welcome_id, claimed_by, closed_by, "
                "created_at, close_requested_at, closed_at, archive_message_id")
@@ -144,6 +152,15 @@ class TicketStore:
                 ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), token TEXT NOT NULL UNIQUE
             )""")
 
+            # Only new staff confirmations opt into deletion. Never backfill closed tickets.
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_close_cleanup (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
+                channel_id BIGINT NOT NULL, archive_id BIGINT NOT NULL, part_ids TEXT,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'deleting', 'deleted', 'missing')),
+                finished_at TIMESTAMPTZ
+            )""")
+
     @contextmanager
     def guard(self, guild_id):
         # The independent transaction keeps the lock across Discord calls but
@@ -179,10 +196,56 @@ class TicketStore:
             cursor.executemany("INSERT INTO native_ticket_transcript_parts VALUES (%s, %s, %s)",
                                [(ticket.id, number, data) for number, data in parts])
 
-    def record_archive(self, ticket, archive_message_id):
+    def begin_close(self, ticket, actor_id, archive_id):
+        with connect() as conn:
+            row = conn.execute(f"""UPDATE native_tickets SET status='closing', closed_by=%s,
+                close_requested_at=CURRENT_TIMESTAMP WHERE id=%s AND guild_id=%s AND channel_id=%s
+                AND welcome_id=%s AND status='open' RETURNING {self.columns}""",
+                (actor_id, ticket.id, ticket.guild_id, ticket.channel_id, ticket.welcome_id)).fetchone()
+            if not row:
+                raise TicketError("This close confirmation is no longer active.")
+            conn.execute("""INSERT INTO native_ticket_close_cleanup (ticket_id, channel_id, archive_id)
+                VALUES (%s, %s, %s)""", (ticket.id, ticket.channel_id, archive_id))
+            return Ticket(*row)
+
+    def close_job(self, ticket):
+        with connect() as conn:
+            row = conn.execute("""SELECT channel_id, archive_id, part_ids, status
+                FROM native_ticket_close_cleanup WHERE ticket_id=%s""", (ticket.id,)).fetchone()
+            return CloseCleanup(*row) if row else None
+
+    def pending_deletions(self, guild_id):
+        return self.find("""guild_id=%s AND status='closed' AND EXISTS (
+            SELECT 1 FROM native_ticket_close_cleanup c WHERE c.ticket_id=native_tickets.id
+            AND c.status IN ('pending','deleting'))""", guild_id)
+
+    def set_close_cleanup(self, ticket, status):
+        with connect() as conn:
+            updated = conn.execute("""UPDATE native_ticket_close_cleanup SET status=%s,
+                finished_at=CASE WHEN %s='deleting' THEN NULL ELSE CURRENT_TIMESTAMP END
+                WHERE ticket_id=%s AND channel_id=%s AND status IN ('pending','deleting')
+                AND EXISTS (SELECT 1 FROM native_tickets t WHERE t.id=native_ticket_close_cleanup.ticket_id AND t.guild_id=%s
+                    AND t.channel_id=%s AND t.closed_by=%s AND t.status=%s)""",
+                (status, status, ticket.id, ticket.channel_id, ticket.guild_id,
+                 ticket.channel_id, ticket.closed_by, ticket.status))
+            if updated.rowcount != 1:
+                raise TicketError("Ticket cleanup changed. Deletion stopped.")
+            if status == "deleted":
+                ticket_event(conn, ticket, "deleted", "Ticket deleted",
+                             {"Closed by": f"<@{ticket.closed_by}>", "Reason": "Staff confirmed closure and transcript archived"})
+            elif status == "missing":
+                if ticket.status != "closed":
+                    conn.execute("UPDATE native_tickets SET status='missing' WHERE id=%s", (ticket.id,))
+                ticket_event(conn, ticket, "close-missing", "Ticket channel already missing",
+                             {"Closed by": f"<@{ticket.closed_by}>",
+                              "Transcript": "Archived" if ticket.archive_message_id else "Unavailable"}, notify=True)
+
+    def record_archive(self, ticket, part_ids):
         with connect() as conn:
             row = conn.execute(f"UPDATE native_tickets SET archive_message_id = %s WHERE id = %s RETURNING {self.columns}",
-                               (archive_message_id, ticket.id)).fetchone()
+                               (part_ids[0], ticket.id)).fetchone()
+            conn.execute("UPDATE native_ticket_close_cleanup SET part_ids=%s WHERE ticket_id=%s",
+                         (json.dumps(part_ids), ticket.id))
             conn.execute("DELETE FROM native_ticket_transcript_parts WHERE ticket_id = %s", (ticket.id,))
             return Ticket(*row)
 
@@ -672,6 +735,10 @@ class CloseConfirmation(discord.ui.View):
         if interaction.user.id != self.actor_id:
             await interaction.response.send_message("This confirmation belongs to another member.", ephemeral=True)
             return
+        if self.is_finished():
+            await interaction.response.send_message("This confirmation has expired.", ephemeral=True)
+            return
+        self.stop()
         await self.service.run_action(interaction, self.service.close, self.ticket)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
@@ -679,8 +746,11 @@ class CloseConfirmation(discord.ui.View):
         if interaction.user.id != self.actor_id:
             await interaction.response.send_message("This confirmation belongs to another member.", ephemeral=True)
             return
-        await interaction.response.edit_message(content="Ticket left open.", view=None)
+        if self.is_finished():
+            await interaction.response.send_message("This confirmation has expired.", ephemeral=True)
+            return
         self.stop()
+        await interaction.response.edit_message(content="Ticket left open.", view=None)
 
 
 class TicketService:
@@ -728,7 +798,12 @@ class TicketService:
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             content, view = self.error_message(exc), None
         options = {"view": view} if view is not None else {}
-        await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True, **options)
+        try:
+            await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True, **options)
+        except discord.NotFound:
+            # The successful close may have removed this interaction's channel.
+            if action != self.close:
+                raise
 
     def current(self, interaction):
         guild = self.guild_for(interaction)
@@ -778,6 +853,8 @@ class TicketService:
 
     async def archive_channel(self, guild):
         archive = await self.channel(guild, self.config.archive_id, discord.TextChannel)
+        if archive.id != self.config.archive_id or archive.guild.id != self.config.guild_id:
+            raise TicketError("The configured archive could not be verified.")
         try:
             restrict_staff_channel(archive, guild, self.config.support_ids, attachments=True)
         except ValueError as exc:
@@ -854,6 +931,8 @@ class TicketService:
             return f"Your signup ticket is ready: <#{ticket.channel_id}>.", None
 
     async def restore(self, guild, ticket):
+        if ticket.status in ("closing", "closed") and self.store.close_job(ticket):
+            return await self.finish_staff_close(guild, ticket)
         if ticket.channel_id:
             try:
                 channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
@@ -939,33 +1018,118 @@ class TicketService:
 
     async def authorize_close(self, guild, actor_id, ticket):
         actor = await guild.fetch_member(actor_id)
-        if actor.id != ticket.owner_id and not self.is_staff(actor):
-            raise TicketError("Only the ticket owner or support staff can close this ticket.")
+        if actor.id != actor_id or actor.id == ticket.owner_id or not self.is_staff(actor):
+            raise TicketError("Only support staff other than the ticket owner can close this ticket.")
+        if ticket.status != "open":
+            raise TicketError("This ticket is no longer open.")
 
     async def confirm_close(self, interaction):
         ticket = self.current(interaction)
         await self.authorize_close(interaction.guild, interaction.user.id, ticket)
-        return "Close this ticket and save its transcript?", CloseConfirmation(self, ticket, interaction.user.id)
+        return ("Close this ticket and delete its channel after saving the private transcript?",
+                CloseConfirmation(self, ticket, interaction.user.id))
 
     async def close(self, interaction, original):
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
             matches = self.store.find("id = %s AND guild_id = %s AND channel_id = %s",
                                       original.id, guild.id, interaction.channel_id)
-            if not matches or matches[0].welcome_id != original.welcome_id:
+            if not matches or matches[0].welcome_id != original.welcome_id or matches[0].owner_id != original.owner_id:
                 raise TicketError("This close confirmation is out of date.")
             ticket = matches[0]
             await self.authorize_close(guild, interaction.user.id, ticket)
-            if ticket.status not in ("open", "closing"):
-                raise TicketError("This ticket is no longer open.")
-            if self.store.departure_state(ticket) == "pending":
+            if self.store.departure_state(ticket) in ("pending", "deleting"):
                 raise TicketError("This ticket is pending departure cleanup.")
-            if ticket.status == "open":
-                ticket = self.store.update(ticket, "status = 'closing', closed_by = %s, close_requested_at = CURRENT_TIMESTAMP",
-                                           interaction.user.id)
-            ticket = await self.restore(guild, ticket)
-            return ("Ticket closed and transcript saved." if ticket.status == "closed" else
-                    "The ticket channel is missing. Staff can review the ticket record."), None
+            if await self.managed_ticket_channel(guild, ticket) is None:
+                raise TicketError("The original ticket channel is missing.")
+            ticket = self.store.begin_close(ticket, interaction.user.id, self.config.archive_id)
+            ticket = await self.finish_staff_close(guild, ticket)
+            if self.store.close_job(ticket).status == "missing":
+                return "The ticket channel is already missing. Staff can review the ticket record.", None
+            return "Ticket closed, transcript saved and channel deleted.", None
+
+    async def managed_ticket_channel(self, guild, ticket):
+        """Never infer a deletion target from the channel name, category or topic alone."""
+        protected = {self.config.panel_id, self.config.archive_id, self.config.category_id}
+        activity = os.getenv("TICKET_ACTIVITY_CHANNEL_ID", "")
+        if activity.isdecimal():
+            protected.add(int(activity))
+        if (guild.id != self.config.guild_id or guild.id != ticket.guild_id
+                or not ticket.channel_id or ticket.channel_id in protected):
+            raise TicketError("This channel is not a managed ticket destination.")
+        try:
+            channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
+        except discord.NotFound as exc:
+            if exc.code == 10003:  # Unknown Channel, never a missing archive message or access failure
+                return None
+            raise
+        token = self.store.channel_token(ticket)
+        marker = f"{ticket.marker} • {token}" if token else ticket.marker
+        if channel.id != ticket.channel_id or channel.guild.id != guild.id or channel.topic != marker:
+            raise TicketError("Ticket channel identity changed. Staff must review before deletion.")
+        if not token:
+            # Legacy tickets have predictable topics. Require the original bot welcome too.
+            if not ticket.welcome_id:
+                raise TicketError("This legacy ticket has no proof of channel ownership.")
+            welcome = await channel.fetch_message(ticket.welcome_id)
+            if welcome.author.id != self.bot.user.id or not any(e.footer.text == ticket.marker for e in welcome.embeds):
+                raise TicketError("The original ticket welcome could not be verified.")
+        return channel
+
+    async def finish_staff_close(self, guild, ticket):
+        """Resume only an explicit confirmation, including a crash after Discord deleted the channel."""
+        current = self.store.find("guild_id=%s AND id=%s", guild.id, ticket.id)
+        if not current:
+            raise TicketError("Ticket record missing.")
+        ticket = current[0]
+        job = self.store.close_job(ticket)
+        if (not job or job.channel_id != ticket.channel_id or job.archive_id != self.config.archive_id
+                or not ticket.closed_by or ticket.closed_by == ticket.owner_id):
+            raise TicketError("The confirmed channel or archive changed. Staff review is required.")
+        if job.status in ("deleted", "missing"):
+            return ticket
+        if ticket.status not in ("closing", "closed"):
+            raise TicketError("This ticket is not closing.")
+        try:
+            channel = await self.managed_ticket_channel(guild, ticket)
+            if channel is None:
+                # A crash can occur between a successful DELETE and its database checkpoint.
+                self.store.set_close_cleanup(ticket, "deleted" if job.status == "deleting" else "missing")
+                return self.store.find("id=%s", ticket.id)[0]
+            if ticket.status == "closing":
+                ticket = await self.archive(guild, channel, ticket)
+                job = self.store.close_job(ticket)
+            if not ticket.archive_message_id or not job.part_ids:
+                raise TicketError("Transcript confirmation missing. Channel retained.")
+            part_ids = json.loads(job.part_ids)
+            if not isinstance(part_ids, list) or not part_ids or part_ids[0] != ticket.archive_message_id:
+                raise TicketError("Transcript reference mismatch. Channel retained.")
+            archive = await self.archive_channel(guild)
+            for number, message_id in enumerate(part_ids, 1):
+                message = await archive.fetch_message(message_id)
+                if message.id != message_id or not self.transcript_part(message, ticket, number):
+                    raise TicketError("Transcript attachment missing. Channel retained.")
+            channel = await self.managed_ticket_channel(guild, ticket)
+            if channel is None:
+                self.store.set_close_cleanup(ticket, "missing")
+                return ticket
+            self.store.set_close_cleanup(ticket, "deleting")
+            await channel.delete(reason=f"{ticket.marker}: closed by {ticket.closed_by}; transcript archived")
+            self.store.set_close_cleanup(ticket, "deleted")
+            return ticket
+        except (TicketError, discord.HTTPException, psycopg.Error, ValueError) as exc:
+            stage = "Deletion" if ticket.archive_message_id else "Archival"
+            self.store.log(ticket, f"close-cleanup-failure:{stage}", "Ticket cleanup failure",
+                           {"Closed by": f"<@{ticket.closed_by}>", "Status": "Pending retry or staff review",
+                            "Stage": stage, "Error": type(exc).__name__}, notify=True)
+            raise TicketError("Closure recorded. Archival or deletion is pending. Check permissions and ticket markers. "
+                              "The bot will retry automatically.") from exc
+
+    def transcript_part(self, message, ticket, number, *, expected_size=None):
+        return (message.author.id == self.bot.user.id
+                and message.content == f"{ticket.marker} • transcript part {number}"
+                and any(a.filename == f"signup-ticket-{ticket.id}-{number}.txt" and a.size > 0
+                        and (expected_size is None or a.size == expected_size) for a in message.attachments))
 
     async def archive(self, guild, channel, ticket):
         # Preserve the channel and prevent further posting by ordinary participants.
@@ -983,8 +1147,8 @@ class TicketService:
             try:
                 ticket = await self.refresh(guild, channel, ticket)
                 archive = await self.archive_channel(guild)
-                archived_id = await self.save_transcript(channel, archive, ticket)
-                ticket = self.store.record_archive(ticket, archived_id)
+                part_ids = await self.save_transcript(channel, archive, ticket)
+                ticket = self.store.record_archive(ticket, part_ids)
             except (TicketError, discord.HTTPException, psycopg.Error):
                 self.store.log(ticket, "archive-failure", "Transcript archival failure",
                                {"Status": "Pending retry; ticket channel retained"}, notify=True)
@@ -998,15 +1162,19 @@ class TicketService:
                                  event=("closed", "Ticket closed", details))
 
     async def save_transcript(self, channel, archive, ticket):
+        permissions = channel.permissions_for(channel.guild.me)
+        if not permissions.view_channel or not permissions.read_message_history:
+            raise TicketError("Cannot read the full ticket history. Channel retained.")
         snapshot = self.store.transcript_parts(ticket)
         if not snapshot:
             snapshot = await self.capture_transcript(channel, ticket)
             self.store.snapshot_transcript(ticket, snapshot)
         uploaded = {}
         prefix = f"{ticket.marker} • transcript part "
+        # A failed upload acknowledgement can leave a complete part on Discord.
         async for message in archive.history(limit=None, after=ticket.close_requested_at):
             if message.author.id == self.bot.user.id and message.content.startswith(prefix):
-                uploaded[message.content] = message.id
+                uploaded[message.content] = message
 
         for number, data in snapshot:
             marker = f"{prefix}{number}"
@@ -1014,8 +1182,10 @@ class TicketService:
                 message = await archive.send(marker, allowed_mentions=NO_MENTIONS, file=discord.File(
                     io.BytesIO(data), filename=f"signup-ticket-{ticket.id}-{number}.txt"
                 ))
-                uploaded[marker] = message.id
-        return uploaded[f"{prefix}1"]
+                uploaded[marker] = message
+            if not self.transcript_part(uploaded[marker], ticket, number, expected_size=len(data)):
+                raise TicketError("The archive did not confirm the transcript attachment.")
+        return [uploaded[f"{prefix}{number}"].id for number, _ in snapshot]
 
     async def capture_transcript(self, channel, ticket):
         parts = []
@@ -1146,13 +1316,16 @@ class TicketService:
 
     def departure_tickets(self, guild_id, owner_id):
         return self.store.find("guild_id = %s AND owner_id = %s AND status <> 'missing' AND "
+                               "NOT EXISTS (SELECT 1 FROM native_ticket_close_cleanup c WHERE c.ticket_id=native_tickets.id) AND "
                                "NOT EXISTS (SELECT 1 FROM native_ticket_departures d WHERE d.ticket_id = native_tickets.id "
                                "AND d.status IN ('deleted', 'missing'))", guild_id, owner_id)
 
     def departure_owners(self, guild_id):
         with connect() as conn:
             return [row[0] for row in conn.execute("""SELECT DISTINCT owner_id FROM native_tickets t
-                WHERE t.guild_id = %s AND t.kind = 'signup' AND t.status <> 'missing' AND NOT EXISTS (
+                WHERE t.guild_id = %s AND t.kind = 'signup' AND t.status <> 'missing'
+                AND NOT EXISTS (SELECT 1 FROM native_ticket_close_cleanup c WHERE c.ticket_id=t.id)
+                AND NOT EXISTS (
                     SELECT 1 FROM native_ticket_departures d WHERE d.ticket_id = t.id AND d.status IN ('deleted', 'missing')
                 )""", (guild_id,)).fetchall()]
 
@@ -1180,14 +1353,12 @@ class TicketService:
                 self.store.set_departure(ticket, "cancelled")
                 return
             if ticket.channel_id:
-                try:
-                    channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
-                except discord.NotFound:
-                    channel = None
+                channel = await self.managed_ticket_channel(guild, ticket)
             else:
                 channel = await self.find_managed_channel(guild, ticket)
                 if channel:
                     ticket = self.store.update(ticket, "channel_id = %s", channel.id)
+                    channel = await self.managed_ticket_channel(guild, ticket)
             if channel is None:
                 requested = self.store.departure_state(ticket) == "deleting"
                 self.store.set_departure(ticket, "deleted" if requested else "missing")
@@ -1196,10 +1367,6 @@ class TicketService:
                 self.store.log(ticket, "departure-missing", "Departure cleanup completed",
                                {"Channel": "Already missing", "Transcript": "Previously archived" if ticket.archive_message_id else "Unavailable"})
                 return
-            token = self.store.channel_token(ticket)
-            marker = f"{ticket.marker} • {token}" if token else ticket.marker
-            if channel.topic != marker:
-                raise TicketError("Ticket channel marker changed. Staff must review before deletion.")
             if ticket.status in ("creating", "open"):
                 ticket = self.store.update(ticket, "status = 'closing', closed_by = NULL, close_requested_at = CURRENT_TIMESTAMP")
             if ticket.status == "closing":
@@ -1208,6 +1375,10 @@ class TicketService:
                 raise TicketError("A saved transcript is required before deleting a retained ticket.")
             archive = await self.archive_channel(guild)
             await archive.fetch_message(ticket.archive_message_id)
+            channel = await self.managed_ticket_channel(guild, ticket)
+            if channel is None:
+                self.store.set_departure(ticket, "missing")
+                return
             # Recheck after potentially slow archival, immediately before deletion.
             if await is_present(guild, ticket.owner_id):
                 self.store.set_departure(ticket, "cancelled")
@@ -1226,6 +1397,12 @@ class TicketService:
             guild = self.bot.get_guild(self.config.guild_id)
             if guild is not None and self.bot.is_ready():
                 try:
+                    for closed in self.store.pending_deletions(guild.id):
+                        try:
+                            with self.store.guard(guild.id):
+                                await self.finish_staff_close(guild, closed)
+                        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+                            self.error_message(exc)
                     for candidate in self.store.active(guild.id):
                         try:
                             with self.store.guard(guild.id):
