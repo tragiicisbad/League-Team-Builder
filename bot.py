@@ -2004,7 +2004,7 @@ class CaptainDraftView(discord.ui.View):
         self.turn = 0
         self.assignments = [{},{}]
         self.confirmed = [False,False]
-        self.order = [0,1,1,0,0,1,1,0]
+        self.order = [0, 1] * 4
         self.message = None
         self.mutex = asyncio.Lock()
         self.refresh_controls()
@@ -2068,6 +2068,8 @@ class CaptainDraftView(discord.ui.View):
             async def begin(interaction):
                 async with self.mutex:
                     if not await self.valid(interaction): return
+                    if self.started:
+                        await interaction.response.send_message("The draft has already started.",ephemeral=True); return
                     if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
                         await interaction.response.send_message("A captain or staff member must start the draft.",ephemeral=True); return
                     self.captains.sort(key=lambda uid: self.roster[uid]["rating"])
@@ -2078,10 +2080,13 @@ class CaptainDraftView(discord.ui.View):
             button.callback = begin
             self.add_item(button)
         elif remaining:
+            turn = self.turn
             select = discord.ui.Select(placeholder="Draft a player",options=[captain_player_option(uid,self.roster[uid]) for uid in remaining])
             async def pick(interaction):
                 async with self.mutex:
                     if not await self.valid(interaction): return
+                    if turn != self.turn:
+                        await interaction.response.send_message("This pick menu is outdated. Use the current draft menu.",ephemeral=True); return
                     side = self.order[self.turn]
                     if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                         await interaction.response.send_message("It is the other captain's turn.",ephemeral=True); return
@@ -2106,7 +2111,8 @@ class CaptainDraftView(discord.ui.View):
         return True
 
     def embed(self):
-        embed = discord.Embed(title="👑 Captains Draft",description="Staff may replace either captain before starting. Snake draft: Blue, Red, Red, Blue, Blue, Red, Red, Blue.",color=QUEUE_THEMES["captains"][1])
+        order = ", ".join(("Blue", "Red")[side] for side in self.order)
+        embed = discord.Embed(title="👑 Captains Draft",description=f"Staff may replace either captain before starting. Pick order: {order}.",color=QUEUE_THEMES["captains"][1])
         for side,label in enumerate(("Blue","Red")):
             embed.add_field(name=f"{label} Team" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == self.captains[side] else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
         embed.set_footer(text="Role emojis: primary / secondary. Both captains must confirm before the match starts.")
