@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-tickets-02 — OP.GG intake, activity logs and departure cleanup
+- By — @70xrightt
+- Changed — Collect the ticket owner's highest-account OP.GG submission, preserve review evidence, and deliver staff activity logs. Confirm guild departures before archiving and deleting managed ticket channels or filtering active leaderboards. Preserve ratings and history.
+- Verified — All 87 Python tests, frontend regression, Python compilation and diff checks passed. Tests used simulated Discord and SQLite. Native PostgreSQL and live Discord remain pending.
+- Follow-up — Pilot in an isolated guild, then add the staff peak-rank calculator and rating preview.
+
 ## 2026-12-13 — 70xrightt-tickets-01 — Native Discord signup tickets
 - By — @70xrightt • [PR #4](https://github.com/tragiicisbad/League-Team-Builder/pull/4)
 - Changed — Add an opt-in ticket panel, private signup channels, shared Sign Up controls, staff claims, confirmed closure, and recoverable text transcripts in a staff-only archive.

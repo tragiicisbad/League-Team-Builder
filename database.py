@@ -19,6 +19,17 @@ def connect():
     return psycopg.connect(DATABASE_URL, row_factory=tuple_row)
 
 
+def membership_guild_id():
+    value = os.getenv("PCL_MEMBERSHIP_GUILD_ID") or os.getenv("NATIVE_TICKETS_GUILD_ID") or ""
+    return int(value) if value.isdecimal() and 0 < int(value) < 2**63 else None
+
+
+ACTIVE_LEADERBOARD_PLAYER = """NOT EXISTS (
+    SELECT 1 FROM pcl_membership m
+    WHERE m.guild_id = %s AND m.discord_id = p.discord_id AND NOT m.present
+)"""
+
+
 def ensure_mayram_schema(executor):
     executor.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT \'Player\', rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
     # Earlier Mayrams tables required name and did not have streaks.
@@ -35,6 +46,12 @@ def setup_database():
     """
     conn = connect()
     cursor = conn.cursor()
+
+    cursor.execute("""CREATE TABLE IF NOT EXISTS pcl_membership (
+        guild_id BIGINT, discord_id BIGINT, present BOOLEAN NOT NULL,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        generation INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (guild_id, discord_id)
+    )""")
 
     ensure_mayram_schema(cursor)
 
@@ -1223,12 +1240,13 @@ def get_leaderboard(limit=10, offset=0):
     conn = connect()
     cursor = conn.cursor()
 
-    cursor.execute("""
+    cursor.execute(f"""
     SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change
-    FROM players
+    FROM players p
+    WHERE {ACTIVE_LEADERBOARD_PLAYER}
     ORDER BY rating DESC
     LIMIT %s OFFSET %s
-    """, (limit, offset))
+    """, (membership_guild_id(), limit, offset))
 
     rows = cursor.fetchall()
     conn.close()

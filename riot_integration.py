@@ -10,7 +10,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-from database import connect
+from database import ACTIVE_LEADERBOARD_PLAYER, connect, membership_guild_id
 from website_auth import WebsiteAuth
 
 
@@ -86,11 +86,11 @@ def set_status(code, status):
 
 def public_data():
     with connect() as conn:
-        rows = conn.execute("""
+        rows = conn.execute(f"""
             SELECT p.name, p.rank, p.rating, p.wins, p.losses, p.primary_role
             FROM players p
-            WHERE p.public_history ORDER BY p.rating DESC, p.wins DESC, p.name
-        """).fetchall()
+            WHERE p.public_history AND {ACTIVE_LEADERBOARD_PLAYER} ORDER BY p.rating DESC, p.wins DESC, p.name
+        """, (membership_guild_id(),)).fetchall()
         roster = conn.execute("SELECT name, public_history FROM players").fetchall()
         games = conn.execute("""
             SELECT blue_team, red_team, winner, date_played FROM matches
