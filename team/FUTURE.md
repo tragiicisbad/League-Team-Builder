@@ -32,6 +32,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player onboarding and ratings
 
+#### 70xrightt-onboarding-acceptance-01 — Exercise staff ratings and role recovery
+- Status — Live acceptance pending for 70xrightt-onboarding-preview-01, 70xrightt-onboarding-apply-01 and 70xrightt-edit-peak-01.
+- Goal — Verify private previews, adjustments, manual review, editor refresh, sandbox isolation and ticket completion in an isolated guild with a disposable database.
+- Done when — Follow the [runbook](../docs/native-tickets.md#staff-ratings-and-verification), including role hierarchy failure, retry after restart, simultaneous staff actions, checklist recovery, private activity and an active draft with unchanged eligibility order.
+- Notes — Keep ticket closure manual. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
+
 #### 70xrightt-onboarding-history-01 — Validate rolling 12-month ranked peak sources
 - Status — Technical investigation. High priority.
 - Goal — Find a reliable, permitted source for the highest Solo/Duo rank and historical Master+ LP reached within the previous 12 months.

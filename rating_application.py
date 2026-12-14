@@ -111,6 +111,8 @@ class RatingApplication:
             if not self.tickets or not ticket or interaction.channel_id != ticket.channel_id:
                 raise TicketError("Open this action from the current ticket.")
             await self.tickets.channel(guild, ticket.channel_id, discord.TextChannel)
+        if ticket and (ticket.owner_id != self.target or ticket.guild_id != self.guild_id or ticket.status != "open"):
+            raise TicketError("This ticket is no longer open for the selected player.")
         if self.active() != ticket:
             raise TicketError("The ticket changed. Reopen Set Peak Rank.")
         member = await guild.fetch_member(self.target)
@@ -210,6 +212,14 @@ class RatingApplication:
                     self.finish(conn, ticket, actor, key, payload)
             except (discord.HTTPException, TicketError, psycopg.Error) as exc:
                 logging.warning("Rating sync pending (%s)", type(exc).__name__)
+                try:
+                    with connect() as conn:
+                        record_event(conn, key + ":failed", self.guild_id, "Rating sync needs retry",
+                                     {"Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
+                                      "Source": self.source, "Ticket": payload["details"]["Ticket"],
+                                      "Failure": type(exc).__name__, "Verification": "Unconfirmed" if verify else "Unchanged"})
+                except psycopg.Error:
+                    logging.warning("Failure log unavailable. Saved sync checkpoint retained.")
                 raise TicketError("Ratings saved. Discord sync or confirmation is pending. Check membership, "
                                   "roles and permissions, then reopen Set Peak Rank to retry.") from exc
         try:

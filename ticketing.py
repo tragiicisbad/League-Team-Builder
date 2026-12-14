@@ -614,17 +614,19 @@ class PeakRatingView(discord.ui.View):
             embed.title = "TEST MODE — " + embed.title
             embed.description = "Player: TestPlayer (fictional). Enter a peak to exercise the live calculator."
         label = lambda role: "Bot (ADC)" if role == "ADC" else role or "Not recorded"
-        embed.add_field(name="Submitted OP.GG", inline=False,
-                        value=(profile_links(profiles[:1])[:920] + ("\nReview every account in View Profiles. Use the highest qualifying peak." if len(profiles)>1 else "") if profiles
-                               else "No OP.GG profile submitted."))
+        if profiles:
+            evidence = profile_links(profiles[:1])[:920]
+            if len(profiles) > 1:
+                evidence += "\nReview every submitted account and use the highest qualifying peak."
+            embed.add_field(name="Submitted OP.GG", value=evidence, inline=False)
         if player is not None:
             embed.add_field(name="Queue Preferences", inline=False, value="\n".join(
                 f"{title} — {label(player.get(key))}" for title, key in
                 (("Primary", "primary_role"), ("Secondary", "secondary_role"), ("Avoid", "avoided_role"))
             ))
         player = player or {}
-        if player.get("approved"):
-            embed.add_field(name="Approved OP.GG", value=player["approved"], inline=False)
+        if "approved" in player:
+            embed.add_field(name="Approved OP.GG", value=player["approved"] or "Not linked", inline=False)
         previous = player.get("role_ratings", {})
         if self.proposal:
             embed.add_field(name="Solo/Duo Peak", value=self.proposal.peak_rank or "Manual • no qualifying peak", inline=False)
@@ -649,6 +651,8 @@ class PeakRatingView(discord.ui.View):
             embed.description = f"Ratings saved for <@{self.target}>. Retry {action} without rewriting ratings."
         elif player.get("pending"):
             embed.add_field(name="Previous sync interrupted", value="Data changed. Review again to replace the pending action.")
+        if not player:
+            embed.add_field(name="Registration required", value="Complete Sign Up before assigning ratings.")
         if player.get("needs_evidence", True) and not any(row[2] for row in profiles):
             embed.add_field(name="Submission required", value="Have the player submit an identifiable OP.GG profile.")
         if not player.get("retry"):

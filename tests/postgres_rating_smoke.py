@@ -94,6 +94,19 @@ async def exercise():
         await app.peak_context(click, ticket)
     with check.assertRaises(TicketError):
         await restarted.apply(click, ticket, pending, None, {}, None, True)
+    with database.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Rating sync needs retry'").fetchone() == (1,)
+    store.update(ticket, "status='closed'")
+    with check.assertRaises(TicketError):
+        await app.peak_context(click, ticket)
+    second = store.update(store.reserve(10, 123), "status='open',channel_id=34,welcome_id=45")
+    with database.connect() as conn:
+        conn.execute("INSERT INTO ticket_intake(ticket_id) VALUES (%s)", (second.id,))
+        conn.execute("""INSERT INTO ticket_profiles VALUES (%s,'fixture','fixture',
+            'https://op.gg/lol/summoners/na/Fixture-TEST','na','Fixture','TEST',100,now())""", (second.id,))
+    await restarted.verify_only(click)
+    with database.connect() as conn:
+        assert conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id=%s", (second.id,)).fetchone() == (55,)
     print("PostgreSQL onboarding checks passed")
 
 
