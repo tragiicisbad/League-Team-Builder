@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-signup-01 — Shared Discord signup and safe registration
-- By — @70xrightt
+- By — @70xrightt • [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3)
 - Changed — `/signup` and the reusable Sign Up button open the same player-bound menu. Concurrent Discord and website signup preserves existing lane and season ratings while saving role preferences and recalculating overall rating.
 - Verified — All 3 signup tests, all 66 Python tests, and the frontend regression check passed. The storage test used SQLite. Live PostgreSQL and Discord were not tested.
 - Follow-up — Native ticket panel and lifecycle.
