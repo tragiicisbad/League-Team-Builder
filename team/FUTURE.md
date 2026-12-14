@@ -14,7 +14,7 @@ Add, edit, reorder or remove proposals here. Move an item to [Active work](ACTIV
 
 Status applies to each entry. Confirmed means the requirement is agreed. Planned work still has closure or rollout decisions. Proposed work needs approval. Investigation produces evidence and a recommendation. Decision required means policy must be agreed before implementation. Live acceptance covers functionality already merged. Claim work through [Active work](ACTIVE.md).
 
-Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, alternating draft picks, and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
+Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
 
 ### Captains Draft
 

@@ -146,13 +146,15 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(view.captains[side], chooser)
                     self.assertEqual(view.captains[1 - side], opposing)
                     self.assertEqual(view.first_pick_captain, opposing)
-                    self.assertEqual(view.order, [1 - side, side] * 4)
-                    self.assertIn(('Red, Blue' if side == 0 else 'Blue, Red') + ',', view.embed().description)
+                    self.assertEqual(view.order, [1 - side, side, side, 1 - side, 1 - side, side, side, 1 - side])
+                    labels = ["Blue", "Red"]
+                    brief = " → ".join(labels[index] for index in view.order)
+                    self.assertIn(f"**Pick order:** {brief}", view.embed().description)
                     self.assertIn(f'Player {view.captains[0]}', view.embed().fields[0].name)
                     duplicate = self.interaction(chooser)
                     await button.callback(duplicate)
                     duplicate.response.send_message.assert_awaited_once()
-                    self.assertEqual(view.order, [1 - side, side] * 4)
+                    self.assertEqual(view.order, [1 - side, side, side, 1 - side, 1 - side, side, side, 1 - side])
 
     async def test_replacement_is_used_in_draw_and_locks_after_start(self):
         namespace = self.draft_namespace()
@@ -381,11 +383,32 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await retry.callback(stale)
         stale.response.send_message.assert_awaited_once()
 
-    async def test_blue_alternates_through_match_confirmation(self):
+    async def test_blue_snake_through_match_confirmation(self):
         await self.check_draft_through_match_confirmation(first_side=0)
 
-    async def test_red_alternates_with_staff_playing_both_captains(self):
-        await self.check_draft_through_match_confirmation(first_side=1, test_mode=True)
+    async def test_red_snake_with_staff_playing_both_captains(self):
+        await self.check_draft_through_match_confirmation(first_side=1, test_mode=True, choose_first_pick=False)
+
+    async def test_existing_draft_keeps_its_established_order(self):
+        namespace = self.draft_namespace()
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        blue, red = view.captains
+        view.priority_captain = view.first_pick_captain = blue
+        view.started = True
+        established_order = [0, 1] * 4
+        view.order = established_order
+        view.teams[0].append(2)
+        view.turn = 1
+        view.refresh_controls()
+        menu = view.children[0]
+        menu._values = ['3']
+        await menu.callback(self.interaction(red))
+        self.assertIs(view.order, established_order)
+        self.assertEqual(view.order, [0, 1] * 4)
+        self.assertEqual(view.teams[1], [red, 3])
+        self.assertIn(f'<@{blue}>, your pick.', view.pick_prompt())
 
     async def test_timeout_cancels_pending_side_decision(self):
         namespace = self.draft_namespace()
@@ -409,7 +432,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         stale.response.send_message.assert_awaited_once()
         self.assertFalse(view.started)
 
-    async def check_draft_through_match_confirmation(self, first_side, test_mode=False):
+    async def check_draft_through_match_confirmation(self, first_side, test_mode=False, choose_first_pick=True):
         namespace = self.draft_namespace()
         channel = SimpleNamespace(send=AsyncMock(), guild=object())
         view = namespace['CaptainDraftView'](channel)
@@ -426,26 +449,38 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         captain = interaction(winner)
         begin = view.children[-1]
         await begin.callback(captain)
-        await view.children[0].callback(captain)
-        side_choice = interaction(other)
-        await view.children[1 - first_side].callback(side_choice)
+        if choose_first_pick:
+            await view.children[0].callback(captain)
+            side_choice = interaction(other)
+            await view.children[1 - first_side].callback(side_choice)
+            first_captain, second_captain = winner, other
+        else:
+            side_choice = captain
+            await view.children[2 - first_side].callback(side_choice)
+            first_captain, second_captain = other, winner
         blue, red = view.captains
         available = sorted(set(view.roster) - {blue, red})
-        self.assertIn(f'<@{winner}>,', side_choice.response.edit_message.call_args.kwargs['content'])
+        expected_sides = [first_side, 1 - first_side, 1 - first_side, first_side,
+                          first_side, 1 - first_side, 1 - first_side, first_side]
+        self.assertEqual(view.order, expected_sides)
+        self.assertIn(f'<@{first_captain}>,', side_choice.response.edit_message.call_args.kwargs['content'])
+        self.assertIn('Pick 1/8', view.embed().description)
+        self.assertEqual(view.embed().fields[-1].name, 'Available Players')
 
         first_menu = view.children[0]
         first_menu._values = [str(available[0])]
-        for uid in (other, available[0]):
+        for uid in (second_captain, available[0]):
             rejected = self.interaction(uid)
             await first_menu.callback(rejected)
             rejected.response.send_message.assert_awaited_once_with(
                 "It is the other captain's turn.", ephemeral=True)
         self.assertEqual(view.turn, 0)
 
-        for turn, (uid, player) in enumerate(zip([winner, other] * 4, available)):
+        for turn, (side, player) in enumerate(zip(expected_sides, available)):
+            uid = view.captains[side]
             menu = view.children[0]
             if turn == 1:
-                duplicate = interaction(other)
+                duplicate = interaction(uid)
                 self.assertNotIn(str(available[0]), {option.value for option in menu.options})
                 menu._values = [str(available[0])]
                 await menu.callback(duplicate)
@@ -458,12 +493,24 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(available[0], view.teams[first_side])
             picker = interaction(uid)
             menu._values = [str(player)]
-            await menu.callback(picker)
+            if turn == 1:
+                replay = interaction(uid)
+                await asyncio.gather(menu.callback(picker), menu.callback(replay))
+                replay.response.send_message.assert_awaited_once_with(
+                    'This pick menu is outdated. Use the current draft menu.', ephemeral=True)
+                self.assertIsNot(view.children[0], menu)
+            else:
+                await menu.callback(picker)
             self.assertEqual(view.turn, turn + 1)
-            self.assertEqual(view.teams[(first_side + turn) % 2][-1], player)
+            self.assertEqual(view.teams[side][-1], player)
+            self.assertTrue(all(len(team) <= 5 for team in view.teams))
             message = picker.response.edit_message.call_args.kwargs['content']
             if turn < 7:
-                self.assertEqual(message, f'<@{red if uid == blue else blue}>, your pick.')
+                next_side = expected_sides[turn + 1]
+                self.assertIn(f'<@{view.captains[next_side]}>,', message)
+                self.assertIn('you pick again' if next_side == side else 'your pick', message)
+                self.assertIn(f'{("Blue", "Red")[next_side]} Team | Pick {turn + 2}/8.', message)
+                self.assertIsInstance(view.children[0], discord.ui.Select)
             else:
                 self.assertIn('Teams drafted.', message)
 
@@ -471,8 +518,8 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await first_menu.callback(stale)
         stale.response.send_message.assert_awaited_once_with(
             'This pick menu is outdated. Use the current draft menu.', ephemeral=True)
-        self.assertEqual(view.teams[first_side], [winner, *available[::2]])
-        self.assertEqual(view.teams[1 - first_side], [other, *available[1::2]])
+        self.assertEqual(view.teams[first_side], [first_captain, *(available[i] for i in (0, 3, 4, 7))])
+        self.assertEqual(view.teams[1 - first_side], [second_captain, *(available[i] for i in (1, 2, 5, 6))])
         for side, uid in enumerate((blue, red)):
             role_interaction = interaction(uid)
             await view.children[2 * side].callback(role_interaction)
