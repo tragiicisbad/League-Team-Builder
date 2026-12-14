@@ -11,6 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from database import ACTIVE_LEADERBOARD_PLAYER, connect, membership_guild_id
+from profile_accounts import approved_elsewhere, lock_account_links
 from website_auth import WebsiteAuth
 
 
@@ -60,6 +61,9 @@ def account(discord_id):
 
 def save_account(discord_id, data, public_history):
     with connect() as conn:
+        lock_account_links(conn)
+        if approved_elsewhere(conn, discord_id, data["gameName"], data["tagLine"]):
+            raise RiotError("This Riot ID is already associated with another player's approved profile. Ask staff to review.")
         conn.execute("""
             INSERT INTO riot_accounts (discord_id, puuid, game_name, tag_line, public_history)
             VALUES (%s, %s, %s, %s, %s)

@@ -19,6 +19,7 @@ from ticketing import TicketConfig, TicketError, TicketService
 from season_standings import SeasonStandings
 from discord.ext import commands
 from dotenv import load_dotenv
+from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url
 
 from database import (
     connect,
@@ -3951,7 +3952,14 @@ async def profile(ctx, member: discord.Member = None):
     else:
         embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
-    await ctx.send(embed=embed)
+    url = approved_profile_url(member.id)
+    if url:
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(label="View OP.GG", emoji="🔗", url=url))
+        await ctx.send(embed=embed, view=view)
+    else:
+        embed.add_field(name="OP.GG", value="Not linked", inline=True)
+        await ctx.send(embed=embed)
 
 
 @profile.error
@@ -5344,6 +5352,40 @@ async def unlockqueue(ctx):
 
 
 
+class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
+    def __init__(self, member, staff_id, current_url):
+        super().__init__(timeout=300)
+        self.member = member
+        self.staff_id = staff_id
+        self.current_url = current_url
+        self.url = discord.ui.TextInput(label="Staff-reviewed OP.GG URL", default=current_url, max_length=500,
+                                       placeholder="Highest qualifying Solo/Duo account for this player")
+        self.add_item(self.url)
+
+    async def on_submit(self, interaction):
+        if (interaction.user.id != self.staff_id or interaction.guild is None
+                or interaction.guild.id != self.member.guild.id):
+            await interaction.response.send_message("This account review is no longer available to you.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            actor = await interaction.guild.fetch_member(interaction.user.id)
+            if not is_admin_member(actor):
+                await interaction.followup.send("Only staff can approve public OP.GG profiles.", ephemeral=True)
+                return
+            await interaction.guild.fetch_member(self.member.id)
+            url = approve_profile(self.member.id, actor.id, self.url.value, self.current_url)
+        except ProfileLinkError as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+            return
+        except (discord.HTTPException, psycopg.Error) as exc:
+            logging.warning("Public OP.GG profile approval failed (%s)", type(exc).__name__)
+            await interaction.followup.send("Could not save the approved profile. Check that both members are in the server and retry.", ephemeral=True)
+            return
+        await interaction.followup.send(f"Approved public OP.GG profile for <@{self.member.id}>: <{url}>.",
+                                        ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+
 class EditRatingsView(discord.ui.View):
     def __init__(self, target_member):
         super().__init__(timeout=300)
@@ -5494,6 +5536,15 @@ class EditRatingsView(discord.ui.View):
             f"Assigned `{VERIFIED_ROLE_NAME}` to **{self.target_member.display_name}**.",
             ephemeral=True
         )
+
+    @discord.ui.button(label="Manage OP.GG", emoji="🔗", style=discord.ButtonStyle.secondary, row=2)
+    async def manage_opgg(self, interaction, button):
+        if (interaction.guild is None or interaction.guild.id != self.target_member.guild.id
+                or not is_admin_member(interaction.user) or interaction.user.id == self.target_member.id):
+            await interaction.response.send_message("Only staff can approve another player's public OP.GG profile.", ephemeral=True)
+            return
+        current_url = approved_profile_url(self.target_member.id)
+        await interaction.response.send_modal(ManageOPGGModal(self.target_member, interaction.user.id, current_url))
 
 
 

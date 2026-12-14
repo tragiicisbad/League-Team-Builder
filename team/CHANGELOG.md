@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 ? 70xrightt-profile-opgg-01 ? Show staff-approved OP.GG links in profiles
+- By ? @70xrightt
+- Changed ? Profiles show one explicitly approved OP.GG link, independent of ticket evidence. Authorized staff link and correct it through `!edit`. Staff changes are audited, and account collisions are rejected.
+- Verified ? All 101 Python tests, frontend regression, Python compilation and diff validation passed. Discord interactions were simulated and database tests used SQLite. Live Discord and PostgreSQL verification remain pending.
+- Follow-up ? Run the isolated Discord and PostgreSQL checks described in the PR.
+
 ## 2026-12-13 — 70xrightt-captains-03 — Select the two lowest-rated captains
 - By — @70xrightt • [PR #7](https://github.com/tragiicisbad/League-Team-Builder/pull/7)
 - Changed — Captains Draft selects the two lowest overall PCL ratings using a fixed, randomized tie order. Staff can retry a draft paused for invalid ratings or excuse a captain and promote the next eligible player before the independent priority draw.

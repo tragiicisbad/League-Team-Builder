@@ -5,6 +5,7 @@ import os
 
 from database import connect
 from opgg_profiles import profiles_from_message
+from profile_accounts import approved_elsewhere
 from ticket_activity import record_event
 
 
@@ -87,7 +88,7 @@ def save_submission(ticket, message, *, edited=False, existing_verified=False):
             ticket_event(conn, ticket, f"profile:{profile.identity}", "OP.GG submission received", {"Profile": profile.url})
             if profile.name is None:
                 add_review(conn, ticket, "Account identity could not be read from the link")
-            elif conn.execute("""SELECT 1 FROM riot_accounts WHERE discord_id <> %s
+            elif approved_elsewhere(conn, ticket.owner_id, profile.name, profile.tag) or conn.execute("""SELECT 1 FROM riot_accounts WHERE discord_id <> %s
                     AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
                               (ticket.owner_id, profile.name.lower(), profile.tag.lower())).fetchone():
                 add_review(conn, ticket, "Submitted Riot ID matches an existing account association")
