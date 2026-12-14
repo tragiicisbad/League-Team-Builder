@@ -11,7 +11,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-13 — 70xrightt-captains-01 — Alternating Captains Draft picks
-- By — @70xrightt
+- By — @70xrightt • [PR #1](https://github.com/tragiicisbad/League-Team-Builder/pull/1)
 - Changed — Captains take one player per turn, alternating until each team has five players. Draft controls reject selections submitted from an earlier turn.
 - Verified — All 3 Captains Draft tests, all 59 Python tests, and the frontend regression check passed. Live Discord was not tested.
 - Follow-up — None.

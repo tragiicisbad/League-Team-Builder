@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-captains-01 — Alternating Captains Draft picks
-- Owner and branch — @70xrightt • 70xrightt-captains-01
-- Status and last update — In review • 2026-12-13
-- Scope — Alternate single picks in the Captains Draft flow in `bot.py`, preserve existing draft recovery, and extend `tests/test_captains.py`.
-- Handoff — [PR #1](https://github.com/tragiicisbad/League-Team-Builder/pull/1) is ready for teammate review. All 59 Python tests and the frontend regression check passed.
