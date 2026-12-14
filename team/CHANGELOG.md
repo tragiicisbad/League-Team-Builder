@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-chatbbc-01 — Add the ChatBBC GIF Easter egg
+- By — @70xrightt
+- Changed — ChatBBC replies directly with the bundled GIF, without pinging the author. Existing GIF triggers, ticket intake, and command processing continue to work.
+- Verified — All 109 Python tests, the frontend regression check, Python compilation, and Git diff validation passed. Verified the bundled GIF matches the downloaded file. Live Discord testing is pending.
+- Follow-up — Verify the attachment reply in an isolated Discord channel.
+
 ## 2026-12-13 — 70xrightt-onboarding-peak-01 — Staff peak-rank calculator
 - By — @70xrightt • [PR #8](https://github.com/tragiicisbad/League-Team-Builder/pull/8)
 - Changed — Authorized ticket staff can enter a qualifying peak and calculate all five proposed standard-role ratings using the shared PCL scale. Master+ deductions, Fill and ambiguous preferences route to manual review. Calculations do not apply ratings or verification.

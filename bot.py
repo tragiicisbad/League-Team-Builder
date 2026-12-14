@@ -8,6 +8,7 @@ import logging
 import mayram_ratings
 from types import SimpleNamespace
 from datetime import datetime, timedelta
+from pathlib import Path
 from weakref import WeakValueDictionary
 
 import discord
@@ -112,6 +113,7 @@ BETTING_WINDOW_SECONDS = 180
 MIN_BET_AMOUNT = 1000
 COINS_ENABLED = False
 TRIGGER_GIFS = {
+    "chatbbc, what is your opinion on this guy": Path(__file__).resolve().parent / "assets" / "chatbbc-opinion.gif",
     "good bot": "https://klipy.com/gifs/good-boy-good-boi",
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
@@ -3749,10 +3751,21 @@ async def on_message(message):
 
     lowered_content = message.content.lower()
 
-    for trigger, gif_url in TRIGGER_GIFS.items():
-        if trigger in lowered_content:
-            await message.channel.send(gif_url)
-            break
+    for trigger, gif in TRIGGER_GIFS.items():
+        if trigger not in lowered_content:
+            continue
+        try:
+            if isinstance(gif, Path):
+                attachment = discord.File(gif)
+                try:
+                    await message.reply(file=attachment, mention_author=False)
+                finally:
+                    attachment.close()
+            else:
+                await message.channel.send(gif)
+        except (OSError, discord.HTTPException) as exc:
+            logging.warning("Could not send chat GIF (%s)", type(exc).__name__)
+        break
 
     await bot.process_commands(message)
 
