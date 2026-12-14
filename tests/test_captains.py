@@ -5,6 +5,7 @@ import random
 import itertools
 import unittest
 import discord
+import psycopg
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -20,25 +21,32 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=[function],type_ignores=[]),'bot.py','exec'),namespace)
         channel = object()
         await namespace['generate_teams'](SimpleNamespace(channel=channel))
-        start.assert_awaited_once_with(channel)
+        start.assert_awaited_once_with(channel, confirmed_ids=None)
 
     def draft_namespace(self):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         cls = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainDraftView')
-        selector = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'select_captains')
+        selector = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_eligibility_order')
+        ratings = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'captain_ratings')
+        start = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'start_captain_draft')
+        clear = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'clear_5v5_queue_state_unlocked')
         option_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_option')
         role_view = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainRoleView')
         line_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_line')
         players = {uid:{'name':f'Player {uid}','rating':uid*100} for uid in range(10)}
-        namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':asyncio,
+        namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':asyncio,'psycopg':psycopg,
                      'player_queue':players,'ROLES':['Top','Jungle','Mid','ADC','Support'],
                      'role_display_name':lambda role:role, 'role_emoji':lambda role:f'[{role}]',
-                     'QUEUE_THEMES':{'captains':('',0xFACC15)},
-                     'queue_locked':False,'queue_test_mode':False,'is_admin_member':lambda user:False}
-        exec(compile(ast.Module(body=[selector,option_helper,line_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
+                     'QUEUE_THEMES':{'captains':('',0xFACC15)}, 'COLOR_WARNING':0xFACC15,
+                     'queue_locked':False,'queue_test_mode':False,'is_admin_member':lambda user:False,
+                     'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
+                     'stop_queue_expire_task':Mock(), 'logging':Mock()}
+        exec(compile(ast.Module(body=[selector,ratings,start,clear,option_helper,line_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
+        namespace['stored_captain_ratings'] = namespace['captain_ratings']
+        namespace['captain_ratings'] = lambda roster: {uid: players[uid].get('rating') for uid in roster}
         return namespace
 
-    async def test_random_captains_and_draft_controls(self):
+    async def test_lowest_captains_and_draft_controls(self):
         namespace = self.draft_namespace()
         players = namespace['player_queue']
         option = namespace['captain_player_option'](1,dict(players[1],primary_role='Mid',secondary_role='Top',avoided_role='Support'))
@@ -49,9 +57,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(set(view.captains)),2)
         self.assertTrue(set(view.captains) <= set(players))
         self.assertLessEqual(players[view.captains[0]]['rating'], players[view.captains[1]]['rating'])
-        self.assertLessEqual(abs(players[view.captains[0]]['rating'] - players[view.captains[1]]['rating']),200)
-        fallback = {1:{'rating':0},2:{'rating':800},3:{'rating':1200}}
-        self.assertEqual(namespace['select_captains'](fallback),[2,3])
+        self.assertEqual(view.captains, [0, 1])
         self.assertEqual(view.order, [])
         self.assertEqual(len(view.children),3)
         view.started = True
@@ -93,8 +99,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_priority_outcomes_for_either_captain(self):
         namespace = self.draft_namespace()
-        namespace['select_captains'] = lambda roster: [1, 3]
-        for winner, loser in ((1, 3), (3, 1)):
+        for winner, loser in ((0, 1), (1, 0)):
             for first_pick, side in itertools.product((True, False), (0, 1)):
                 with self.subTest(winner=winner, first_pick=first_pick, side=side):
                     draw = Mock(return_value=winner)
@@ -104,7 +109,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                     namespace['captain_draft'] = view
                     start = view.children[-1]
                     await start.callback(self.interaction(loser))
-                    draw.assert_called_once_with([1, 3])
+                    draw.assert_called_once_with([0, 1])
                     self.assertEqual(view.priority_captain, winner)
                     self.assertIn(f'Player {winner} must choose', view.embed().description)
                     self.assertEqual([button.label for button in view.children], ['First Pick', 'Blue Side', 'Red Side'])
@@ -151,26 +156,230 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_replacement_is_used_in_draw_and_locks_after_start(self):
         namespace = self.draft_namespace()
-        draw = Mock(return_value=8)
-        namespace.update(select_captains=lambda roster: [1, 3], random=SimpleNamespace(choice=draw),
+        draw = Mock(return_value=2)
+        namespace.update(random=SimpleNamespace(choice=draw),
                          is_admin_member=lambda user: user.id == 99)
         view = namespace['CaptainDraftView'](None)
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         replacement = view.children[0]
-        replacement._values = ['8']
         await replacement.callback(self.interaction(99))
+        current_replacement = view.children[0]
         await view.children[-1].callback(self.interaction(99))
-        draw.assert_called_once_with([8, 3])
-        replacement._values = ['7']
+        draw.assert_called_once_with([2, 1])
         stale = self.interaction(99)
-        await replacement.callback(stale)
+        await current_replacement.callback(stale)
         stale.response.send_message.assert_awaited_once()
-        self.assertEqual(view.captains, [8, 3])
-        self.assertEqual(view.priority_captain, 8)
+        self.assertEqual(view.captains, [2, 1])
+        self.assertEqual(view.priority_captain, 2)
         blocked = self.interaction(99)
         await view.children[0].callback(blocked)
         blocked.response.send_message.assert_awaited_once()
+
+    async def test_ordering_respects_large_gaps_zero_and_tied_rating_groups(self):
+        namespace = self.draft_namespace()
+        shuffle = Mock(side_effect=lambda group: group.reverse())
+        namespace['random'] = SimpleNamespace(shuffle=shuffle)
+        order = namespace['captain_eligibility_order']
+        examples = [
+            ({4: 1500, 3: 1500, 2: 850, 1: 0}, [1, 2, 3, 4]),
+            ({3: 1200, 1: 1000, 2: 1000}, [2, 1, 3]),
+            ({4: 1200, 1: 1000, 2: 1000, 3: 1000}, [3, 2, 1, 4]),
+            ({4: 1200, 2: 1000, 1: 900, 3: 1000}, [1, 3, 2, 4]),
+            (dict.fromkeys(range(10), 1000), list(reversed(range(10)))),
+        ]
+        for ratings, expected in examples:
+            with self.subTest(ratings=ratings):
+                self.assertEqual(order(ratings), expected)
+        self.assertEqual(shuffle.call_count, 5)
+
+    async def test_rating_lookup_uses_stored_overall_and_only_synthetic_test_fixtures(self):
+        namespace = self.draft_namespace()
+        conn = Mock()
+        conn.execute.return_value.fetchall.return_value = [(23, 0)]
+        context = Mock()
+        context.__enter__ = Mock(return_value=conn)
+        context.__exit__ = Mock(return_value=False)
+        namespace.update(connect=Mock(return_value=context), queue_test_mode=True)
+        roster = {23: {'rating': 950, 'role_ratings': {'Top': 2000}},
+                  900001: {'rating': 1200, 'test_player': True}, 24: {'rating': 1800}}
+        self.assertEqual(namespace['stored_captain_ratings'](roster), {23: 0, 900001: 1200})
+        conn.execute.assert_called_once_with('SELECT discord_id, rating FROM players WHERE discord_id = ANY(%s)',
+                                             ([23, 24],))
+
+    async def test_rating_pause_staff_retry_and_stale_controls(self):
+        namespace = self.draft_namespace()
+        stored = {uid: uid * 100 for uid in range(10)}
+        del stored[1]
+        stored.update({2: None, 3: -1, 4: False, 5: '500', 6: float('nan'), 7: 700.5, 8: 2**31})
+        load = Mock(side_effect=lambda roster: dict(stored))
+        namespace.update(captain_ratings=load, is_admin_member=lambda user: user.id == 99)
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        self.assertEqual(view.captains, [])
+        self.assertEqual(view.invalid_ratings, list(range(1, 9)))
+        self.assertEqual([item.label for item in view.children], ['Retry Ratings'])
+        self.assertIn('<@8>', view.embed().fields[0].value)
+        retry = view.children[0]
+        outsider = self.interaction(0)
+        await retry.callback(outsider)
+        outsider.response.send_message.assert_awaited_once()
+        load.assert_called_once()
+
+        stored.update({uid: uid * 100 for uid in range(1, 8)})
+        await retry.callback(self.interaction(99))
+        self.assertEqual(view.invalid_ratings, [8])
+        self.assertEqual(view.captains, [])
+        duplicate = self.interaction(99)
+        await retry.callback(duplicate)
+        duplicate.response.send_message.assert_awaited_once()
+        self.assertEqual(load.call_count, 2)
+
+        stored[8] = 25
+        retry = view.children[0]
+        first, second = self.interaction(99), self.interaction(99)
+        await asyncio.gather(retry.callback(first), retry.callback(second))
+        first.response.edit_message.assert_awaited_once()
+        second.response.send_message.assert_awaited_once()
+        self.assertEqual(view.captains, [0, 8])
+        self.assertEqual(view.teams, [[0], [8]])
+        self.assertEqual(load.call_count, 3)
+        self.assertEqual(namespace['player_queue'][8]['rating'], 25)
+
+    async def test_draft_order_remains_fixed_through_excuses_and_rating_edits(self):
+        namespace = self.draft_namespace()
+        players = namespace['player_queue']
+        for player in players.values():
+            player['rating'] = 1000
+        shuffle = Mock()
+
+        def reverse_second_draft(group):
+            if shuffle.call_count == 2:
+                group.reverse()
+
+        shuffle.side_effect = reverse_second_draft
+        namespace.update(random=SimpleNamespace(shuffle=shuffle), is_admin_member=lambda user: user.id == 99)
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        self.assertEqual(view.eligibility_order, list(range(10)))
+        players[8]['rating'] = 1
+        view.embed()
+        view.refresh_controls()
+        unauthorized = self.interaction(0)
+        await view.children[0].callback(unauthorized)
+        unauthorized.response.send_message.assert_awaited_once()
+        self.assertEqual(view.captains, [0, 1])
+
+        excuse_first, excuse_second, start = view.children
+        first, second = self.interaction(99), self.interaction(99)
+        await asyncio.gather(excuse_first.callback(first), excuse_second.callback(second))
+        self.assertEqual(view.captains, [2, 1])
+        self.assertEqual(first.response.edit_message.call_args.kwargs['content'], '<@2> <@1>')
+        second.response.send_message.assert_awaited_once()
+        stale_start = self.interaction(99)
+        await start.callback(stale_start)
+        stale_start.response.send_message.assert_awaited_once()
+        await view.children[1].callback(self.interaction(99))
+        self.assertEqual(view.captains, [2, 3])
+        self.assertEqual(view.excused, {0, 1})
+        self.assertEqual(view.next_captain(), 4)
+        self.assertEqual(view.roster[8]['rating'], 1000)
+        self.assertEqual(view.eligibility_order, list(range(10)))
+        shuffle.assert_called_once()
+
+        second_view = namespace['CaptainDraftView'](None)
+        self.addCleanup(second_view.stop)
+        self.assertEqual(second_view.captains, [8, 9])
+        self.assertEqual(shuffle.call_count, 2)
+
+    async def test_start_requires_confirmed_roster_and_posts_only_one_paused_draft(self):
+        namespace = self.draft_namespace()
+        namespace['player_queue'][6]['rating'] = None
+        channel = SimpleNamespace(send=AsyncMock())
+        start = namespace['start_captain_draft']
+        await start(channel, confirmed_ids=set(range(1, 11)))
+        channel.send.assert_not_awaited()
+        await asyncio.gather(*(start(channel, confirmed_ids=set(range(10))) for _ in range(2)))
+        channel.send.assert_awaited_once()
+        view = namespace['captain_draft']
+        self.addCleanup(view.stop)
+        self.assertEqual(view.captains, [])
+        self.assertIn('Paused', channel.send.call_args.kwargs['embed'].title)
+        namespace['stop_queue_expire_task'].assert_called_once()
+
+    async def test_transient_rating_lookup_failure_has_a_staff_recovery_path(self):
+        namespace = self.draft_namespace()
+        stored = namespace['captain_ratings'](namespace['player_queue'])
+        namespace.update(captain_ratings=Mock(side_effect=[psycopg.OperationalError(), stored]),
+                         is_admin_member=lambda user: user.id == 99)
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        self.assertIn('lookup failed', view.embed().description)
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [0, 1])
+        self.assertFalse(view.rating_lookup_failed)
+
+    async def test_exhausted_replacements_leave_excused_players_draftable(self):
+        namespace = self.draft_namespace()
+        draw = Mock(return_value=8)
+        namespace.update(random=SimpleNamespace(choice=draw), is_admin_member=lambda user: user.id == 99)
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        for turn in range(8):
+            await view.children[turn % 2].callback(self.interaction(99))
+        self.assertEqual(view.captains, [8, 9])
+        self.assertEqual(view.excused, set(range(8)))
+        self.assertTrue(all(button.disabled for button in view.children[:2]))
+        await view.children[-1].callback(self.interaction(99))
+        draw.assert_called_once_with([8, 9])
+        await view.children[1].callback(self.interaction(8))
+        self.assertEqual({int(option.value) for option in view.children[0].options}, set(range(8)))
+
+    async def test_paused_draft_cancels_on_timeout_and_rejects_changed_roster(self):
+        namespace = self.draft_namespace()
+        namespace['player_queue'][6]['rating'] = None
+        namespace.update(is_admin_member=lambda user: user.id == 99,
+                         clear_5v5_queue_state=AsyncMock(), delete_queue_message=AsyncMock(),
+                         update_queue_message=AsyncMock(), ensure_queue_launcher=AsyncMock())
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        retry = view.children[0]
+        other = namespace['player_queue'].pop(0)
+        changed = self.interaction(99)
+        await retry.callback(changed)
+        changed.response.send_message.assert_awaited_once()
+        namespace['player_queue'][0] = other
+        view.message = SimpleNamespace(edit=AsyncMock())
+        await view.on_timeout()
+        self.assertIsNone(namespace['captain_draft'])
+        namespace['clear_5v5_queue_state'].assert_awaited_once_with('Captains draft timed out.')
+        view.message.edit.assert_awaited_once_with(content='Draft timed out. Queue canceled.', view=None)
+        expired = self.interaction(99)
+        await retry.callback(expired)
+        expired.response.send_message.assert_awaited_once()
+
+    async def test_staff_queue_clear_invalidates_paused_draft(self):
+        namespace = self.draft_namespace()
+        namespace['player_queue'][6]['rating'] = None
+        namespace.update(is_admin_member=lambda user: user.id == 99, waitlist_queue={},
+                         cancel_ready_check=Mock(), riot=SimpleNamespace(enabled=lambda: False),
+                         refund_active_betting=AsyncMock(return_value=0))
+        view = namespace['CaptainDraftView'](None)
+        self.addCleanup(view.stop)
+        namespace['captain_draft'] = view
+        retry = view.children[0]
+        await namespace['clear_5v5_queue_state_unlocked']()
+        self.assertEqual(namespace['player_queue'], {})
+        self.assertIsNone(namespace['captain_draft'])
+        self.assertTrue(view.is_finished())
+        stale = self.interaction(99)
+        await retry.callback(stale)
+        stale.response.send_message.assert_awaited_once()
 
     async def test_blue_alternates_through_match_confirmation(self):
         await self.check_draft_through_match_confirmation(first_side=0)

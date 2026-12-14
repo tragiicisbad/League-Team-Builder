@@ -1720,7 +1720,7 @@ def fill_queue_with_test_players():
         if player["discord_id"] in player_queue:
             continue
 
-        player_queue[player["discord_id"]] = player
+        player_queue[player["discord_id"]] = dict(player, test_player=True)
         added += 1
 
     if added:
@@ -1913,14 +1913,26 @@ class QueueTeamsView(discord.ui.View):
         await run_test_fill_from_button(interaction, "5v5")
 
 
-def select_captains(roster):
-    pairs = list(itertools.combinations(roster, 2))
-    gap = lambda pair: abs(roster[pair[0]]["rating"] - roster[pair[1]]["rating"])
-    eligible = [pair for pair in pairs if gap(pair) <= 200]
-    if not eligible:
-        closest = min(map(gap, pairs))
-        eligible = [pair for pair in pairs if gap(pair) == closest]
-    return sorted(random.choice(eligible), key=lambda uid: roster[uid]["rating"])
+def captain_ratings(roster):
+    ratings = {uid: player.get("rating") for uid, player in roster.items()
+               if queue_test_mode and player.get("test_player")}
+    player_ids = [uid for uid in roster if uid not in ratings]
+    if player_ids:
+        with connect() as conn:
+            rows = conn.execute("SELECT discord_id, rating FROM players WHERE discord_id = ANY(%s)",
+                                (player_ids,)).fetchall()
+            ratings.update(rows)
+    return ratings
+
+
+def captain_eligibility_order(ratings):
+    order = []
+    for _, tied in itertools.groupby(sorted(ratings, key=ratings.get), key=ratings.get):
+        group = list(tied)
+        if len(group) > 1:
+            random.shuffle(group)
+        order.extend(group)
+    return order
 
 
 def captain_player_option(uid, player):
@@ -1983,8 +1995,12 @@ class CaptainDraftView(discord.ui.View):
         super().__init__(timeout=900)
         self.channel = channel
         self.roster = dict(player_queue)
-        self.captains = select_captains(self.roster)
-        self.teams = [[self.captains[0]], [self.captains[1]]]
+        self.captains = []
+        self.teams = [[], []]
+        self.eligibility_order = []
+        self.excused = set()
+        self.invalid_ratings = []
+        self.rating_lookup_failed = False
         self.started = False
         self.priority_captain = None
         self.first_pick_captain = None
@@ -1995,7 +2011,36 @@ class CaptainDraftView(discord.ui.View):
         self.order = []
         self.message = None
         self.mutex = asyncio.Lock()
+        self.load_ratings()
         self.refresh_controls()
+
+    def load_ratings(self):
+        try:
+            ratings = captain_ratings(self.roster)
+        except psycopg.Error:
+            logging.exception("Could not retrieve Captains Draft ratings")
+            self.rating_lookup_failed = True
+            return
+        self.rating_lookup_failed = False
+        # The stored overall rating is a nonnegative PostgreSQL INTEGER.
+        self.invalid_ratings = [uid for uid in self.roster
+                                if type(ratings.get(uid)) is not int or not 0 <= ratings[uid] < 2**31]
+        if self.invalid_ratings:
+            return
+        self.eligibility_order = captain_eligibility_order(ratings)
+        self.captains = self.eligibility_order[:2]
+        self.teams = [[uid] for uid in self.captains]
+        for uid, rating in ratings.items():
+            self.roster[uid] = dict(self.roster[uid], rating=rating)
+            player_queue[uid] = dict(player_queue[uid], rating=rating)
+
+    def next_captain(self):
+        return next((uid for uid in self.eligibility_order if uid not in self.captains and uid not in self.excused), None)
+
+    def setup_content(self):
+        if not self.captains:
+            return "Captains Draft paused. Staff can retry once the PCL ratings are available."
+        return " ".join(f"<@{uid}>" for uid in self.captains)
 
     def refresh_controls(self):
         self.clear_items()
@@ -2035,41 +2080,7 @@ class CaptainDraftView(discord.ui.View):
         elif not self.started and self.priority_captain is not None:
             self.add_priority_controls()
         elif not self.started:
-            for side in (0,1):
-                select = discord.ui.Select(placeholder=f"Replace Captain {side + 1} (staff)", options=[captain_player_option(uid,p) for uid,p in self.roster.items()],row=side)
-                async def replace(interaction, side=side, select=select):
-                    async with self.mutex:
-                        if not await self.valid(interaction): return
-                        if not is_admin_member(interaction.user):
-                            await interaction.response.send_message("Only staff can replace captains.",ephemeral=True); return
-                        if self.priority_captain is not None:
-                            await interaction.response.send_message("The draft has already started.",ephemeral=True); return
-                        if select not in self.children:
-                            await interaction.response.send_message("Use the current captain replacement menu.", ephemeral=True)
-                            return
-                        uid = int(select.values[0])
-                        if uid == self.captains[1-side]:
-                            self.captains.reverse()
-                        else:
-                            self.captains[side] = uid
-                        self.teams = [[self.captains[0]],[self.captains[1]]]
-                        self.refresh_controls()
-                        await interaction.response.edit_message(embed=self.embed(),view=self)
-                select.callback = replace
-                self.add_item(select)
-            button = discord.ui.Button(label="Start Draft",style=discord.ButtonStyle.success,row=2)
-            async def begin(interaction):
-                async with self.mutex:
-                    if not await self.valid(interaction): return
-                    if self.priority_captain is not None:
-                        await interaction.response.send_message("The draft has already started.",ephemeral=True); return
-                    if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
-                        await interaction.response.send_message("A captain or staff member must start the draft.",ephemeral=True); return
-                    self.priority_captain = random.choice(self.captains)
-                    self.refresh_controls()
-                    await interaction.response.edit_message(content=f"<@{self.priority_captain}>, you won the draw. Choose first pick or a side.",embed=self.embed(),view=self)
-            button.callback = begin
-            self.add_item(button)
+            self.add_setup_controls()
         elif remaining:
             turn = self.turn
             select = discord.ui.Select(placeholder="Draft a player",options=[captain_player_option(uid,self.roster[uid]) for uid in remaining])
@@ -2094,6 +2105,73 @@ class CaptainDraftView(discord.ui.View):
                         await interaction.response.edit_message(content=f"<@{self.captains[self.order[self.turn]]}>, your pick.",embed=self.embed(),view=self)
             select.callback = pick
             self.add_item(select)
+
+    def add_setup_controls(self):
+        if not self.captains:
+            retry = discord.ui.Button(label="Retry Ratings", emoji="🔄", style=discord.ButtonStyle.primary)
+
+            async def retry_ratings(interaction):
+                async with self.mutex:
+                    if not await self.valid_setup_control(interaction, retry):
+                        return
+                    if not is_admin_member(interaction.user):
+                        await interaction.response.send_message("Only staff can retry ratings.", ephemeral=True)
+                        return
+                    self.load_ratings()
+                    self.refresh_controls()
+                    await interaction.response.edit_message(content=self.setup_content(), embed=self.embed(), view=self)
+
+            retry.callback = retry_ratings
+            self.add_item(retry)
+            return
+
+        for side in (0, 1):
+            button = discord.ui.Button(label=f"Excuse Captain {side + 1}", style=discord.ButtonStyle.secondary,
+                                       disabled=self.next_captain() is None)
+
+            async def excuse(interaction, side=side, button=button):
+                async with self.mutex:
+                    if not await self.valid_setup_control(interaction, button):
+                        return
+                    if not is_admin_member(interaction.user):
+                        await interaction.response.send_message("Only staff can excuse captains.", ephemeral=True)
+                        return
+                    replacement = self.next_captain()
+                    if replacement is None:
+                        await interaction.response.send_message("No eligible replacements remain.", ephemeral=True)
+                        return
+                    self.excused.add(self.captains[side])
+                    self.captains[side] = replacement
+                    self.teams[side] = [replacement]
+                    self.refresh_controls()
+                    await interaction.response.edit_message(content=self.setup_content(), embed=self.embed(), view=self)
+
+            button.callback = excuse
+            self.add_item(button)
+
+        start = discord.ui.Button(label="Start Draft", style=discord.ButtonStyle.success)
+
+        async def begin(interaction):
+            async with self.mutex:
+                if not await self.valid_setup_control(interaction, start):
+                    return
+                if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
+                    await interaction.response.send_message("A captain or staff member must start the draft.", ephemeral=True)
+                    return
+                self.priority_captain = random.choice(self.captains)
+                self.refresh_controls()
+                await interaction.response.edit_message(content=f"<@{self.priority_captain}>, you won the draw. Choose first pick or a side.",embed=self.embed(),view=self)
+
+        start.callback = begin
+        self.add_item(start)
+
+    async def valid_setup_control(self, interaction, control):
+        if not await self.valid(interaction):
+            return False
+        if self.priority_captain is not None or control not in self.children:
+            await interaction.response.send_message("This draft setup control is no longer active.", ephemeral=True)
+            return False
+        return True
 
     def add_priority_controls(self):
         choosing_priority = self.first_pick_captain is None
@@ -2134,14 +2212,22 @@ class CaptainDraftView(discord.ui.View):
             self.add_item(button)
 
     async def valid(self, interaction):
-        if captain_draft is not self or self.completed or set(player_queue) != set(self.roster) or queue_locked:
+        if captain_draft is not self or self.is_finished() or self.completed or set(player_queue) != set(self.roster) or queue_locked:
             await interaction.response.send_message("This draft is no longer active. The queue changed.",ephemeral=True)
             return False
         return True
 
     def embed(self):
+        if not self.captains:
+            description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
+                           "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
+            embed = discord.Embed(title="⚠️ Captains Draft Paused", description=description, color=COLOR_WARNING)
+            if self.invalid_ratings:
+                embed.add_field(name="Affected Players", value="\n".join(f"<@{uid}>" for uid in self.invalid_ratings))
+            return embed
         if self.priority_captain is None:
-            description = "Staff may replace either captain before the priority draw."
+            description = ("The two lowest-rated eligible players are captains. Staff may excuse either captain before "
+                           "the priority draw. Each captain has an equal chance to choose first pick or map side.")
         else:
             winner = self.priority_captain
             description = f"Draw winner: {self.roster[winner]['name']} (<@{winner}>)."
@@ -2157,32 +2243,54 @@ class CaptainDraftView(discord.ui.View):
         for side, captain in enumerate(self.captains):
             name = self.roster[captain]['name']
             if not self.started:
-                embed.add_field(name=f"Captain {side + 1} — {name}", value=captain_player_line(captain, self.roster[captain]))
+                player = self.roster[captain]
+                embed.add_field(name=f"Captain {side + 1} — {name}",
+                                value=f"{captain_player_line(captain, player)}\nPCL Rating: {player['rating']}")
                 continue
             label = ("Blue", "Red")[side]
             embed.add_field(name=f"{label} Team — {name}" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == captain else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+        if self.priority_captain is None:
+            replacement = self.next_captain()
+            embed.add_field(name="Next Eligible Captain", inline=False, value=(
+                f"<@{replacement}> — {self.roster[replacement]['rating']}" if replacement is not None else
+                "No eligible replacements remain."
+            ))
         embed.set_footer(text="Role emojis: primary / secondary. Both captains must confirm before the match starts.")
         return embed
 
     async def on_timeout(self):
         global captain_draft
-        if captain_draft is self:
-            captain_draft = None
-            await clear_5v5_queue_state("Captains draft timed out.")
-            await delete_queue_message()
-            await update_queue_message()
-            if self.message:
-                await self.message.edit(content="Draft timed out. Queue canceled.",view=None)
-            await ensure_queue_launcher(repost=True)
+        async with self.mutex:
+            if captain_draft is self and not self.completed:
+                captain_draft = None
+                await clear_5v5_queue_state("Captains draft timed out.")
+                await delete_queue_message()
+                await update_queue_message()
+                if self.message:
+                    await self.message.edit(content="Draft timed out. Queue canceled.",view=None)
+                await ensure_queue_launcher(repost=True)
 
 
-async def start_captain_draft(channel):
+async def start_captain_draft(channel, *, confirmed_ids=None):
     global captain_draft
-    if captain_draft is not None:
+    if (captain_draft is not None or active_queue_type != "captains" or queue_locked
+            or len(player_queue) != MAX_QUEUE_SIZE):
         return
-    captain_draft = CaptainDraftView(channel)
-    stop_queue_expire_task()
-    captain_draft.message = await channel.send(content=" ".join(f"<@{uid}>" for uid in captain_draft.captains),embed=captain_draft.embed(),view=captain_draft)
+    if not queue_test_mode and (confirmed_ids is None or set(player_queue) != confirmed_ids):
+        return
+    draft = CaptainDraftView(channel)
+    captain_draft = draft
+    try:
+        draft.message = await channel.send(content=draft.setup_content(), embed=draft.embed(), view=draft)
+    except (discord.HTTPException, asyncio.CancelledError):
+        if captain_draft is draft:
+            captain_draft = None
+        draft.stop()
+        raise
+    if captain_draft is draft:
+        stop_queue_expire_task()
+    else:
+        await draft.message.edit(content="Draft canceled because the queue changed.", view=None)
 
 
 class QueueLauncherView(discord.ui.View):
@@ -2231,7 +2339,7 @@ async def ensure_queue_launcher(repost=False):
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
     embed = discord.Embed(title="Play a Game", description="Choose a queue below. Anyone can start one; only one queue can be active at a time.\n\nOpen: all ranks\nEmerald and Below: below Diamond IV\nDiamond and Up: Diamond IV or higher\nMayrams: rating-balanced teams without lanes\n\nRank limits use your PCL rating. All queues require signup and a 5-minute ready check.",color=COLOR_QUEUE)
     embed.description = "Choose your game below. Anyone can start a queue; only one can be active at a time."
-    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "Matched-rating captains draft teams, then assign roles.")):
+    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side.")):
         embed.add_field(name=f"{QUEUE_THEMES[key][0]} {QUEUE_TYPES[key]}",value=details,inline=True)
     embed.set_footer(text="Complete signup to join. All 10 players must pass a 5-minute ready check.")
     if row:
@@ -2506,7 +2614,7 @@ async def finish_ready_check(check, channel):
             await check["message"].edit(embed=ready_check_embed(check, "Everyone Is Ready"))
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
             if active_queue_type == "captains":
-                await start_captain_draft(channel)
+                await start_captain_draft(channel, confirmed_ids=check["players"])
             else:
                 await teams.callback(ctx)
             ready_check = None
@@ -5515,7 +5623,8 @@ async def generate_teams(ctx, drafted=None):
         return
 
     if active_queue_type == "captains" and drafted is None:
-        await start_captain_draft(ctx.channel)
+        confirmed_ids = None if queue_test_mode else (ready_check or {}).get("players")
+        await start_captain_draft(ctx.channel, confirmed_ids=confirmed_ids)
         return
 
     players = list(player_queue.values())[:MAX_QUEUE_SIZE]
