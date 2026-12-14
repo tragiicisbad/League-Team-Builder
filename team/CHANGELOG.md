@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-captains-02 — Random priority and side selection
+- By — @70xrightt • [PR #2](https://github.com/tragiicisbad/League-Team-Builder/pull/2)
+- Changed — After captain replacements close, a 50/50 draw gives one captain the choice of first pick, Blue Side, or Red Side. The opposing captain receives the remaining decision, and whichever side has first pick starts the alternating draft.
+- Verified — All 7 Captains Draft tests, all 63 Python tests, and the frontend regression check passed. Live Discord verification is pending and the PR includes staff test steps.
+- Follow-up — None.
+
 ## 2026-12-13 — 70xrightt-captains-01 — Alternating Captains Draft picks
 - By — @70xrightt • [PR #1](https://github.com/tragiicisbad/League-Team-Builder/pull/1)
 - Changed — Captains take one player per turn, alternating until each team has five players. Draft controls reject selections submitted from an earlier turn.
