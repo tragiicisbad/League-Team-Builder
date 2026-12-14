@@ -1,5 +1,6 @@
 """Staff-approved public OP.GG links, separate from private ticket evidence."""
 
+from contextlib import nullcontext
 import logging
 
 from database import connect
@@ -24,6 +25,14 @@ def setup_approved_profiles(conn):
         changed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
 
+    conn.execute('''CREATE TABLE IF NOT EXISTS staff_opgg_evidence (
+        player_id BIGINT NOT NULL REFERENCES players(discord_id) ON DELETE CASCADE,
+        ticket_scope BIGINT NOT NULL, identity TEXT NOT NULL, original_url TEXT NOT NULL,
+        profile_url TEXT NOT NULL, region TEXT NOT NULL, game_name TEXT NOT NULL,
+        tag_line TEXT NOT NULL, submitted_by BIGINT NOT NULL,
+        submitted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (player_id, ticket_scope, identity)
+    )''')
 
 def lock_account_links(conn):
     # Both Riot account links and staff-approved public links share this transaction lock.
@@ -36,21 +45,21 @@ def approved_elsewhere(conn, player_id, name, tag):
                         (player_id, name.lower(), tag.lower())).fetchone() is not None
 
 
-def approved_profile_url(player_id):
-    with connect() as conn:
+def approved_profile_url(player_id, conn=None):
+    with (connect() if conn is None else nullcontext(conn)) as conn:
         row = conn.execute("SELECT profile_url FROM approved_opgg_profiles WHERE discord_id = %s", (player_id,)).fetchone()
     parsed = parse_profile(row[0]) if row else None
     return parsed.url if parsed and parsed.name else None
 
 
-def approve_profile(player_id, staff_id, url, expected_url):
+def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, conn=None):
     profile = parse_profile(url.strip())
     if not profile or not profile.name:
         raise ProfileLinkError("Enter a supported OP.GG League of Legends profile with a Riot ID and tagline.")
     if player_id == staff_id:
         raise ProfileLinkError("Another staff member must approve your own public profile.")
     name, tag = profile.name.lower(), profile.tag.lower()
-    with connect() as conn:
+    with (connect() if conn is None else nullcontext(conn)) as conn:
         lock_account_links(conn)
         if conn.execute("SELECT 1 FROM players WHERE discord_id = %s FOR KEY SHARE", (player_id,)).fetchone() is None:
             raise ProfileLinkError("This player no longer has a registration.")
@@ -76,5 +85,11 @@ def approve_profile(player_id, staff_id, url, expected_url):
                      (player_id, profile.url, name, tag, staff_id))
         conn.execute("""INSERT INTO approved_opgg_profile_audit (discord_id, approved_by, previous_url, profile_url)
             VALUES (%s, %s, %s, %s)""", (player_id, staff_id, previous, profile.url))
+        if guild_id is not None:
+            from ticket_activity import record_event
+            from uuid import uuid4
+
+            record_event(conn, f"public-opgg:{uuid4().hex}", guild_id, "Public OP.GG profile approved",
+                         {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>", "Profile": profile.url})
     logging.info("Staff %s approved public OP.GG profile for player %s", staff_id, player_id)
     return profile.url

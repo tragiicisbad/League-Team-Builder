@@ -19,7 +19,8 @@ from database import connect, get_player, membership_guild_id
 from membership import is_present
 from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
 from pcl_ratings import PeakProposal, ROLES
-from rating_review import changes, checklist, label as rating_label, overall, requires_review, validate_review
+from profile_accounts import approved_profile_url
+from rating_review import changes, checklist, label as rating_label, overall, missing_evidence, requires_review, validate_review
 from ticket_activity import restrict_staff_channel, setup_activity
 from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, mark_verified, peak_evidence, save_submission,
                            setup_intake, ticket_event)
@@ -315,7 +316,7 @@ def ticket_overwrites(guild, owner, support_roles):
     return overwrites
 
 
-def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None):
+def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None, *, staff_profile=False, override=False, approved=False):
     valid = [profile for profile in profiles if profile[0] and profile[2]]
     links = [profile for profile in profiles if profile[0]]
     embed = discord.Embed(title="Welcome to the PCL!", color=discord.Color.blue(), description=(
@@ -331,9 +332,15 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
     if verified and ratings:
         embed.title = "✅ Verification Complete"
         embed.description = f"Welcome <@{ticket.owner_id}>! You are verified and ready for custom games."
+    if override and verified:
+        opgg = "⚠️ OP.GG requirement overridden by staff"
+    elif valid:
+        opgg = "✅ OP.GG received" + (" — Staff submitted" if staff_profile else "")
+    else:
+        opgg = "✅ OP.GG evidence — Staff approved" if approved else "⬜ OP.GG received"
     embed.add_field(name="Verification Progress", inline=False, value=(
-        f"{'✅' if signed_up else '⬜'} Signup completed\n{'✅' if valid else '⬜'} OP.GG received\n"
-        + checklist(peak, ratings, verified)
+        f"{'✅' if signed_up else '⬜'} Signup completed\n{opgg}\n"
+        + checklist(peak, ratings, verified, override=override)
     ))
     if ratings:
         embed.add_field(name="Assigned Role Ratings", value=changes({}, ratings), inline=False)
@@ -342,7 +349,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
             next_step = "Ratings assigned. Staff verification is pending."
         elif not signed_up:
             next_step = "Click **Sign Up** below to register your preferred roles."
-        elif valid:
+        elif valid or approved:
             next_step = "Profile received. Staff will review the submitted account."
         else:
             next_step = "Please paste your highest-rated OP.GG profile link into this ticket."
@@ -434,6 +441,22 @@ class TicketView(discord.ui.View):
         await open_peak_rating(interaction, service, ticket, context)
 
 
+    @discord.ui.button(label="Submit OP.GG", style=discord.ButtonStyle.secondary,
+                       custom_id="pcl:tickets:signup:staff-opgg")
+    async def staff_opgg(self, interaction, button):
+        try:
+            ticket = self.service.current(interaction)
+            if not self.service.rating_factory:
+                raise TicketError("Staff evidence is unavailable.")
+            service = self.service.rating_factory(ticket)
+            context = await service.peak_context(interaction, ticket)
+            view = PeakRatingView(service, ticket, interaction.user.id, context)
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            await interaction.response.send_message(self.service.error_message(exc), ephemeral=True)
+            return
+        await interaction.response.send_modal(StaffOPGGModal(view, direct=True))
+
+
 async def open_peak_rating(interaction, service, ticket, context, *, test=False):
     view = PeakRatingView(service, ticket, interaction.user.id, context, test=test)
     await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
@@ -500,6 +523,75 @@ class ReviewException(discord.ui.Modal, title="Confirm manual review"):
             await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
 
 
+class StaffOPGGModal(discord.ui.Modal):
+    def __init__(self, preview, control=None, *, direct=False, approve=False):
+        super().__init__(title="Approve public OP.GG profile" if approve else "Submit Player OP.GG", timeout=120)
+        self.preview = preview
+        self.control = control
+        self.direct = direct
+        self.approve = approve
+        self.expected = preview.context
+        target = "TestPlayer" if preview.test else str(preview.target)
+        self.url = discord.ui.TextInput(label=f"OP.GG Profile URL for {target}", max_length=500,
+                                       placeholder="https://op.gg/lol/summoners/na/Example-NA1")
+        self.add_item(self.url)
+
+    async def on_submit(self, interaction):
+        view = self.preview
+        async with view.lock:
+            if (interaction.user.id != view.actor_id or view.is_finished() or view.context != self.expected
+                    or not self.direct and self.control not in view.children):
+                await interaction.response.send_message("Reopen the current staff preview.", ephemeral=True)
+                return
+            await interaction.response.defer(ephemeral=self.direct, thinking=self.direct)
+            try:
+                action = view.service.approve_opgg if self.approve else view.service.submit_opgg
+                context = await action(interaction, view.ticket, self.expected, self.url.value)
+            except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+                await interaction.followup.send(view.service.error_message(exc), ephemeral=True)
+                return
+            if context != view.context:
+                view.context = context
+                view.review = None
+            view.refresh_controls()
+            notice = "Public profile approved." if self.approve else "Private evidence recorded. Review the current accounts before approving ratings."
+            if self.direct:
+                await interaction.followup.send(notice, embed=view.embed(), view=view, ephemeral=True,
+                                                allowed_mentions=NO_MENTIONS)
+            else:
+                await interaction.edit_original_response(content=notice, embed=view.embed(), view=view,
+                                                         allowed_mentions=NO_MENTIONS)
+
+
+class VerificationOverride(discord.ui.View):
+    def __init__(self, preview, control):
+        super().__init__(timeout=120)
+        self.preview = preview
+        self.control = control
+        self.snapshot = (preview.context, preview.proposal, dict(preview.ratings), preview.review)
+
+    @discord.ui.button(label="Confirm Apply & Verify", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction, button):
+        view = self.preview
+        async with view.lock:
+            if (self.is_finished() or interaction.user.id != view.actor_id
+                    or self.snapshot != (view.context, view.proposal, view.ratings, view.review)):
+                await interaction.response.send_message("This override is no longer active for you.", ephemeral=True)
+                return
+            if await view.validate(interaction, self.control):
+                self.stop()
+                await view.commit(interaction, True, override=True)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        async with self.preview.lock:
+            if self.is_finished() or interaction.user.id != self.preview.actor_id:
+                await interaction.response.send_message("This override is no longer active for you.", ephemeral=True)
+                return
+            self.stop()
+            await interaction.response.edit_message(content="Manual verification canceled.", embed=None, view=None)
+
+
 class PeakRatingView(discord.ui.View):
     def __init__(self, service, ticket, actor_id, context, *, test=False):
         super().__init__(timeout=300)
@@ -558,13 +650,36 @@ class PeakRatingView(discord.ui.View):
         if await self.validate(interaction, button):
             await interaction.response.send_modal(ReviewException(self, button))
 
+    async def submit_opgg(self, interaction, button):
+        if await self.validate(interaction, button):
+            await interaction.response.send_modal(StaffOPGGModal(self, button))
+
+    async def approve_opgg(self, interaction, button):
+        if await self.validate(interaction, button):
+            await interaction.response.send_modal(StaffOPGGModal(self, button, approve=True))
+
     async def apply(self, interaction, button):
-        await interaction.response.defer()
         verify = (self.context[0].get("pending_verify") if self.proposal is None
                   else button.label == "Apply & Verify")
+        if verify and self.proposal is not None and missing_evidence(self.context):
+            if not await self.validate(interaction, button):
+                return
+            player = "TestPlayer" if self.test else f"<@{self.target}>"
+            embed = discord.Embed(title="Manual Verification Override", color=discord.Color.orange(),
+                description="No submitted or approved OP.GG is available. Confirm eligibility and apply all five ratings, then assign Verified.")
+            embed.add_field(name="Player", value=player)
+            embed.add_field(name="Selected Peak", value=self.proposal.peak_rank or "Manual ratings; no qualifying peak")
+            embed.add_field(name="Proposed Overall", value=rating_label(overall(self.context[0], self.ratings)))
+            await interaction.response.send_message(embed=embed, view=VerificationOverride(self, button),
+                                                    ephemeral=True, allowed_mentions=NO_MENTIONS)
+            return
+        await self.commit(interaction, verify)
+
+    async def commit(self, interaction, verify, *, override=False):
+        await interaction.response.defer()
         try:
             message = await self.service.apply(interaction, self.ticket, self.context, self.proposal,
-                                               self.ratings, self.review, verify)
+                                               self.ratings, self.review, verify, **({"override": True} if override else {}))
         except (TicketError, ValueError, discord.HTTPException, psycopg.Error) as exc:
             message = str(exc) if isinstance(exc, ValueError) else self.service.error_message(exc)
             await interaction.followup.send(message + " Reopen Set Peak Rank to check current status.", ephemeral=True)
@@ -640,6 +755,10 @@ class PeakRatingView(discord.ui.View):
                     disabled = False
                 self.action("Apply Ratings", self.apply, disabled=disabled, style=discord.ButtonStyle.primary)
                 self.action("Apply & Verify", self.apply, disabled=disabled, style=discord.ButtonStyle.success)
+        if player and not player.get("retry") and hasattr(self.service, "submit_opgg"):
+            self.action("Submit OP.GG", self.submit_opgg)
+            if self.context[1] and hasattr(self.service, "approve_opgg"):
+                self.action("Approve Public OP.GG", self.approve_opgg)
         cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
 
         async def cancel_selection(interaction):
@@ -681,7 +800,10 @@ class PeakRatingView(discord.ui.View):
             evidence = profile_links(profiles[:1])[:920]
             if len(profiles) > 1:
                 evidence += "\nReview every submitted account and use the highest qualifying peak."
-            embed.add_field(name="Submitted OP.GG", value=evidence, inline=False)
+            staff_urls = (player or {}).get("staff_profiles", ())
+            methods = sorted({"Staff Submitted" if row[0] in staff_urls else "Player Submitted" for row in profiles})
+            embed.add_field(name="Submitted OP.GG", value=evidence + "\nSubmission Method: " + " / ".join(methods),
+                            inline=False)
         if player is not None:
             embed.add_field(name="Queue Preferences", inline=False, value="\n".join(
                 f"{title} — {label(player.get(key))}" for title, key in
@@ -689,7 +811,8 @@ class PeakRatingView(discord.ui.View):
             ))
         player = player or {}
         if "approved" in player:
-            embed.add_field(name="Approved OP.GG", value=player["approved"] or "Not linked", inline=False)
+            embed.add_field(name="Approved OP.GG", value=(f"[View OP.GG]({player['approved']})\nSubmission Method: Staff Approved"
+                               if player["approved"] else "Not linked"), inline=False)
         previous = player.get("role_ratings", {})
         if self.proposal:
             embed.add_field(name="Solo/Duo Peak", value=self.proposal.peak_rank or "Manual • no qualifying peak", inline=False)
@@ -716,8 +839,9 @@ class PeakRatingView(discord.ui.View):
             embed.add_field(name="Previous sync interrupted", value="Data changed. Review again to replace the pending action.")
         if not player:
             embed.add_field(name="Registration required", value="Complete Sign Up before assigning ratings.")
-        if player.get("needs_evidence", True) and not any(row[2] for row in profiles):
-            embed.add_field(name="Submission required", value="Have the player submit an identifiable OP.GG profile.")
+        if missing_evidence(self.context) and not player.get("retry"):
+            embed.add_field(name="OP.GG Profile Missing",
+                            value="Staff may submit the profile or manually confirm eligibility when verifying.")
         if not player.get("retry"):
             embed.set_footer(text="Apply replaces all five ratings. Confirm ownership and the highest qualifying peak across all accounts. For Flex-only or unranked history, use No Qualifying Peak.")
         return embed
@@ -973,16 +1097,22 @@ class TicketService:
         player = get_player(ticket.owner_id)
         profiles, reasons, verified = intake_display(ticket, player)
         with connect() as conn:
-            row = conn.execute("""SELECT r.peak, r.ratings FROM ticket_ratings r
+            row = conn.execute("""SELECT r.peak, r.ratings, r.manual_override FROM ticket_ratings r
                 JOIN ticket_intake i ON i.ticket_id=r.ticket_id
                 WHERE r.ticket_id=%s AND (r.revision=i.revision OR i.verified_by IS NOT NULL)""",
                 (ticket.id,)).fetchone()
+            staff_profile = bool(profiles) and conn.execute(
+                "SELECT 1 FROM staff_opgg_evidence WHERE player_id=%s AND ticket_scope=%s LIMIT 1",
+                (ticket.owner_id, ticket.id)).fetchone() is not None
+            approved = not any(profile[2] for profile in profiles) and bool(approved_profile_url(ticket.owner_id, conn))
         result = (row[0], json.loads(row[1])) if row else None
-        embed = welcome_embed(rendered, player is not None, profiles, reasons, verified, result)
+        embed = welcome_embed(rendered, player is not None, profiles, reasons, verified, result,
+                              staff_profile=staff_profile, override=bool(row and row[2]),
+                              approved=approved)
         view = None if rendered.status == "closed" else self.ticket_view
         if verified and view:
             view = TicketView(self)
-            view.peak.disabled = view.signup.disabled = True
+            view.peak.disabled = view.signup.disabled = view.staff_opgg.disabled = True
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None

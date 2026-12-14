@@ -11,9 +11,9 @@ import discord
 import psycopg
 
 from database import connect
-from opgg_profiles import profiles_from_message
+from opgg_profiles import parse_profile, profiles_from_message
 from pcl_ratings import ROLES
-from rating_review import changes, checklist, validate_review
+from rating_review import changes, checklist, missing_evidence, validate_review, validate_verification
 from ticketing import (
     NO_MENTIONS, TicketError, channels_with_marker, open_peak_rating, profile_links, ticket_overwrites,
 )
@@ -25,7 +25,7 @@ SECOND_EXAMPLE = "https://op.gg/lol/summoners/euw/PCL%20Sandbox%20Alternate-TEST
 USAGE = (
     "`!testsignup` opens the default test. Use `!testsignup <primary> <secondary> <avoid>` "
     "for custom roles (for example `!testsignup top jungle support`). "
-    "Scenarios are `fresh`, `fill`, `unranked`, and `multiple`. "
+    "Scenarios are `fresh`, `fill`, `unranked`, `multiple`, and `noopgg`. "
     "Use `!testsignup clear` to delete your own test session or `!testsignup help` for usage."
 )
 
@@ -34,7 +34,7 @@ def parse_test_scenario(arguments, normalize_role):
     args = tuple(arg.lower() for arg in arguments)
     if args in (("help",), ("clear",)):
         return args[0], None
-    if not args or args in (("fresh",), ("fill",), ("unranked",), ("multiple",)):
+    if not args or args in (("fresh",), ("fill",), ("unranked",), ("multiple",), ("noopgg",)):
         name = args[0] if args else "default"
         roles = None if name == "fresh" else (("Mid", "Fill", "Jungle") if name == "fill" else DEFAULT_ROLES)
     elif len(args) == 3:
@@ -46,7 +46,9 @@ def parse_test_scenario(arguments, normalize_role):
             raise TicketError(USAGE)
     else:
         raise TicketError(USAGE)
-    urls = () if name == "fresh" else ((EXAMPLE, SECOND_EXAMPLE) if name == "multiple" else (EXAMPLE,))
+    if name == "noopgg":
+        roles = ("Support", "ADC", "None")
+    urls = () if name in ("fresh", "noopgg") else ((EXAMPLE, SECOND_EXAMPLE) if name == "multiple" else (EXAMPLE,))
     profiles, _ = profiles_from_message(" ".join(urls))
     return "open", {"name": name, "roles": roles, "profiles": profile_rows(profiles),
                     "claimed": False, "signup_revision": 0}
@@ -306,10 +308,15 @@ class SignupSandbox:
             embed.add_field(name="Test Signup", inline=False, value="\n".join(
                 f"{label} — {'Bot' if role == 'ADC' else role}"
                 for label, role in zip(("Primary", "Secondary", "Avoid"), state["roles"])))
+        if state.get("override"):
+            opgg = "⚠️ OP.GG requirement overridden by staff"
+        else:
+            opgg = ("✅" if any(row[2] for row in rows) else "⬜") + " OP.GG received"
+            if state.get("staff_profiles"):
+                opgg += " — Staff submitted"
         embed.add_field(name="Verification Progress", inline=False, value=(
-            f"{'✅' if state['roles'] else '⬜'} Signup completed\n"
-            f"{'✅' if any(row[2] for row in rows) else '⬜'} OP.GG received\n"
-            + checklist(state.get("peak"), state.get("ratings"), state.get("verified"))
+            f"{'✅' if state['roles'] else '⬜'} Signup completed\n{opgg}\n"
+            + checklist(state.get("peak"), state.get("ratings"), state.get("verified"), override=state.get("override", False))
         ))
         if state.get("ratings"):
             embed.add_field(name="Simulated ratings", value=changes({}, state["ratings"]), inline=False)
@@ -355,6 +362,8 @@ class SignupSandbox:
         preferences = dict(zip(ROLE_KEYS, state["roles"])) if state["roles"] else None
         if preferences and state.get("ratings"):
             preferences.update(role_ratings=state["ratings"], rating=state["overall"])
+        if preferences and state.get("staff_profiles"):
+            preferences["staff_profiles"] = state["staff_profiles"]
         return preferences, tuple(state["profiles"].values()), review_reasons(state), (
             session.token, session.generation, state["signup_revision"])
 
@@ -367,18 +376,36 @@ class SignupSandbox:
     async def peak_context(self, interaction, session):
         return self.context(await self.editable_session(interaction, session))
 
-    async def apply(self, interaction, original, expected, proposal, ratings, review, verify):
+    async def apply(self, interaction, original, expected, proposal, ratings, review, verify, *, override=False):
         with self.tickets.store.guard(interaction.user.id):
             session = await self.current(interaction, original)
             context = self.context(session)
             if context != expected or session.state.get("verified"):
                 raise TicketError("The test changed. Reopen the preview.")
             total = validate_review(context, session.owner_id, proposal, ratings, review)
+            if verify:
+                validate_verification(context, override)
             state = dict(session.state, ratings=ratings, overall=total, peak=proposal.peak_rank,
-                         verified=verify, signup_revision=session.state["signup_revision"] + 1)
+                         verified=verify, override=bool(verify and missing_evidence(context)), signup_revision=session.state["signup_revision"] + 1)
             saved = self.store.save(replace(session, state=state))
             await self.render(interaction.channel, saved)
         return "TEST MODE — Simulated ratings saved" + (" and verification complete." if verify else ".")
+
+    async def submit_opgg(self, interaction, original, expected, url):
+        profile = parse_profile(url.strip())
+        if not profile or not profile.name:
+            raise TicketError("Enter an OP.GG League of Legends profile with a Riot ID and tagline.")
+        with self.tickets.store.guard(interaction.user.id):
+            session = await self.editable_session(interaction, original)
+            if self.context(session) != expected:
+                raise TicketError("The test changed. Reopen the preview.")
+            state = session.state
+            if profile.identity not in state["profiles"]:
+                state = dict(state, profiles=state["profiles"] | profile_rows((profile,)),
+                             staff_profiles=[*state.get("staff_profiles", []), profile.url])
+                session = self.store.save(replace(session, state=state))
+                await self.render(interaction.channel, session)
+            return self.context(session)
 
     async def check_signup(self, interaction, original):
         try:

@@ -23,9 +23,11 @@ def changes(previous, ratings):
     )
 
 
-def checklist(peak, ratings, verified):
+def checklist(peak, ratings, verified, *, override=False):
     peak_line = ("✅ Peak rank confirmed" if peak else
                  "✅ Manual review · no qualifying peak" if ratings else "⬜ Peak rank confirmed")
+    if override and peak:
+        peak_line = "✅ Peak rank manually confirmed"
     return (f"{peak_line}\n{'✅' if ratings else '⬜'} Ratings assigned\n"
             f"{'✅' if verified else '⬜'} Verified")
 
@@ -35,12 +37,20 @@ def requires_review(context, proposal):
     return bool(reasons or len(profiles) > 1 or proposal.review_reasons)
 
 
+def missing_evidence(context):
+    player, profiles, _, _ = context
+    return not (player and player.get("approved") or any(row[2] for row in profiles))
+
+
+def validate_verification(context, override):
+    if missing_evidence(context) and not override:
+        raise ValueError("Confirm manual verification without OP.GG in the current preview.")
+
+
 def validate_review(context, target, proposal, ratings, reviewed):
     player, profiles, reasons, _ = context
     if not player or proposal.player_id != target:
         raise ValueError("Check the registration and reopen Set Peak Rank.")
-    if player.get("needs_evidence", True) and not any(row[2] for row in profiles):
-        raise ValueError("Submit an identifiable OP.GG profile before applying.")
     if player.get("completed"):
         raise ValueError("This ticket is already verified.")
     if proposal.peak_rank and any(reason.startswith("No qualifying") for reason in reasons):

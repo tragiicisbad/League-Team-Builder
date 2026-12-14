@@ -11,10 +11,10 @@ import psycopg
 from database import connect
 from pcl_ratings import ROLES
 from opgg_profiles import parse_profile
-from profile_accounts import approved_elsewhere, lock_account_links
-from rating_review import changes, validate_review
+from profile_accounts import ProfileLinkError, approve_profile, approved_elsewhere, lock_account_links
+from rating_review import changes, missing_evidence, validate_review, validate_verification
 from ticket_activity import record_event
-from ticket_intake import ensure_intake, mark_verified, peak_evidence
+from ticket_intake import add_review, ensure_intake, mark_verified, peak_evidence, ticket_event
 from ticketing import TicketError, TicketService, TicketStore
 
 
@@ -26,12 +26,26 @@ def fingerprint(context):
     return sha256(json.dumps([relevant, *evidence], sort_keys=True).encode()).hexdigest()
 
 
+
+def account_conflict(conn, target, name, tag):
+    return approved_elsewhere(conn, target, name, tag) or bool(conn.execute(
+        """SELECT 1 FROM riot_accounts WHERE discord_id <> %s
+           AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
+        (target, name.lower(), tag.lower())).fetchone())
+
+
+def evidence_profile(url):
+    profile = parse_profile(url.strip())
+    if not profile or not profile.name:
+        raise TicketError("Enter an OP.GG League of Legends profile with a Riot ID and tagline.")
+    return profile
+
+
 def snapshot(conn, target, ticket, *, editor):
     """Lock evidence and registration in the same transaction as the conditional write."""
     lock_account_links(conn)
     profiles, reasons, revision = (), (), None
     verified = None
-    conflicts = []
     if ticket:
         row = conn.execute("""SELECT owner_id, channel_id, welcome_id, status FROM native_tickets
             WHERE id = %s AND guild_id = %s AND NOT EXISTS (
@@ -43,14 +57,15 @@ def snapshot(conn, target, ticket, *, editor):
                               (ticket.id,)).fetchone()
         verified = intake and intake[0]
         profiles, reasons, revision = peak_evidence(ticket, conn)
-        for _, _, name, tag in profiles:
-            if name and (approved_elsewhere(conn, target, name, tag) or conn.execute(
-                    """SELECT 1 FROM riot_accounts WHERE discord_id <> %s
-                       AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
-                    (target, name.lower(), tag.lower())).fetchone()):
-                conflicts.append((name, tag))
-        if conflicts:
-            reasons += ("Resolve the conflicting account association before approval.",)
+    staff_rows = conn.execute("""SELECT profile_url, region, game_name, tag_line FROM staff_opgg_evidence
+        WHERE player_id=%s AND ticket_scope=%s ORDER BY submitted_at, identity""",
+        (target, ticket.id if ticket else 0)).fetchall()
+    if not ticket:
+        profiles = tuple(staff_rows)
+    conflicts = [(name, tag) for _, _, name, tag in profiles
+                 if name and account_conflict(conn, target, name, tag)]
+    if conflicts:
+        reasons += ("Resolve the conflicting account association before approval.",)
     row = conn.execute("""SELECT primary_role, secondary_role, avoided_role, rating,
         top_rating, jungle_rating, mid_rating, adc_rating, support_rating, xmin::text
         FROM players WHERE discord_id = %s FOR UPDATE""", (target,)).fetchone()
@@ -63,13 +78,21 @@ def snapshot(conn, target, ticket, *, editor):
                   role_ratings=dict(zip(ROLES, row[4:9])), version=row[9], discord_id=target,
                   approved=approved.url if approved and approved.name else None, needs_evidence=bool(ticket and not verified),
                   completed=bool(verified and not editor), verified_by=verified, conflicts=conflicts)
+    if staff_rows:
+        player["staff_profiles"] = [row[0] for row in staff_rows]
+    if approved and approved.name and any(name and (name.lower(), tag.lower(), region) !=
+            (approved.name.lower(), approved.tag.lower(), approved.region) for _, region, name, tag in profiles):
+        reasons += ("Approved OP.GG and submitted evidence show different accounts.",)
     return player, profiles, reasons, (ticket.id if ticket else None, revision)
 
 
-def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings, review, verify):
+def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings, review, verify, *, override=False):
     before = context[0]
     target = before["discord_id"]
     total = validate_review(context, target, proposal, ratings, review)
+    missing = missing_evidence(context)
+    if verify:
+        validate_verification(context, override)
     key = uuid4().hex
     conn.execute("""UPDATE players SET top_rating=%s, jungle_rating=%s, mid_rating=%s,
         adc_rating=%s, support_rating=%s, rating=%s WHERE discord_id=%s""",
@@ -80,20 +103,21 @@ def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings,
                "Ratings": changes(before["role_ratings"], ratings),
                "Overall": f"{before['rating']} → {total}",
                "Adjusted": ", ".join(r for r in ROLES if ratings[r] != automatic.get(r)) or "None",
-               "Review": review or "Standard", "Verification": "Pending" if verify else "Unchanged"}
+               "Review": review or "Standard", "OP.GG Evidence": "Missing" if missing else "Available",
+               "Verification": "Pending" if verify else "Unchanged"}
     after = (dict(before, role_ratings=ratings, rating=total), *context[1:])
     payload = dict(expected=fingerprint(after), details=details, verify=verify, total=total,
-                   ratings=ratings, peak=proposal.peak_rank, source=source)
+                   ratings=ratings, peak=proposal.peak_rank, source=source, override=bool(verify and missing))
     conn.execute("""INSERT INTO pending_rating_sync (discord_id, guild_id, operation, payload)
         VALUES (%s,%s,%s,%s)""", (target, guild, key, json.dumps(payload)))
-    record_event(conn, key + ":saved", guild, "Ratings saved · Discord sync pending", details)
+    record_event(conn, key + ":saved", guild, "Manual ratings saved without OP.GG" if missing and not verify else "Ratings saved · Discord sync pending", details)
     return key, payload
 
 
 class RatingApplication:
     error_message = staticmethod(TicketService.error_message)
 
-    def __init__(self, guild_id, target, tickets, staff_check, sync_rank, assign, refresh, *, editor=False):
+    def __init__(self, guild_id, target, tickets, staff_check, sync_rank, assign, refresh, *, editor=False, approve_check=None):
         self.guild_id = guild_id
         self.target = target
         self.tickets = tickets if tickets and tickets.config.guild_id == guild_id else None
@@ -102,6 +126,7 @@ class RatingApplication:
         self.assign = assign
         self.refresh = refresh
         self.editor = editor
+        self.approve_check = approve_check or staff_check
         self.source = "!edit" if editor else "Native ticket"
 
     def active(self):
@@ -151,6 +176,73 @@ class RatingApplication:
             raise TicketError("This ticket is already verified.")
         return context
 
+    async def submit_opgg(self, interaction, ticket, expected, url):
+        profile = evidence_profile(url)
+        actor = interaction.user.id
+        with TicketStore().guard(self.guild_id):
+            await self.authorize(interaction, ticket)
+            with connect() as conn:
+                current = self.read(conn, ticket)
+                if current != expected or current[0].get("completed"):
+                    raise TicketError("The player or ticket changed. Open a fresh preview.")
+                if account_conflict(conn, self.target, profile.name, profile.tag):
+                    raise TicketError("This Riot ID is already associated with another player.")
+                if ticket:
+                    inserted = conn.execute("""INSERT INTO ticket_profiles
+                        (ticket_id, identity, original_url, profile_url, region, game_name, tag_line, message_id, submitted_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING""",
+                        (ticket.id, profile.identity, profile.original, profile.url, profile.region, profile.name,
+                         profile.tag, interaction.id)).rowcount
+                    if inserted:
+                        ensure_intake(conn, ticket.id)
+                        conn.execute("UPDATE ticket_intake SET revision=revision+1 WHERE ticket_id=%s", (ticket.id,))
+                        if any(row[2] for row in current[1]):
+                            add_review(conn, ticket, "Multiple distinct accounts")
+                else:
+                    inserted = True
+                if inserted:
+                    added = conn.execute("""INSERT INTO staff_opgg_evidence
+                        (player_id,ticket_scope,identity,original_url,profile_url,region,game_name,tag_line,submitted_by)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                        (self.target, ticket.id if ticket else 0, profile.identity, profile.original,
+                         profile.url, profile.region, profile.name, profile.tag, actor)).rowcount
+                    if added:
+                        details = {"Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
+                                   "Source": self.source, "Profile": profile.url}
+                        if ticket:
+                            ticket_event(conn, ticket, f"staff-profile:{profile.identity}", "OP.GG submitted by staff", details)
+                        else:
+                            record_event(conn, f"staff-profile:{self.target}:{profile.identity}", self.guild_id,
+                                         "OP.GG submitted by staff", details)
+            if ticket:
+                try:
+                    await self.tickets.refresh(interaction.guild, await self.tickets.channel(
+                        interaction.guild, ticket.channel_id, discord.TextChannel), ticket)
+                except (discord.HTTPException, psycopg.Error, TicketError) as exc:
+                    logging.warning("OP.GG checklist refresh pending (%s)", type(exc).__name__)
+            with connect() as conn:
+                return self.read(conn, ticket)
+
+    async def approve_opgg(self, interaction, ticket, expected, url):
+        profile = evidence_profile(url)
+        with TicketStore().guard(self.guild_id):
+            await self.authorize(interaction, ticket)
+            actor = await interaction.guild.fetch_member(interaction.user.id)
+            if actor.id != interaction.user.id or not self.approve_check(actor):
+                raise TicketError("Only staff with public profile approval access can publish this profile.")
+            with connect() as conn:
+                if self.read(conn, ticket) != expected:
+                    raise TicketError("The player or ticket changed. Open a fresh preview.")
+                if not any(row[0] == profile.url for row in expected[1]):
+                    raise TicketError("Submit this profile as evidence before approving it for public use.")
+                try:
+                    approve_profile(self.target, interaction.user.id, profile.url, expected[0]["approved"],
+                                    guild_id=self.guild_id, conn=conn)
+                except ProfileLinkError as exc:
+                    raise TicketError(str(exc)) from exc
+            with connect() as conn:
+                return self.read(conn, ticket)
+
     async def verify_only(self, interaction):
         """Keep the standalone editor action, including recovery when the role exists."""
         actor = interaction.user.id
@@ -167,8 +259,10 @@ class RatingApplication:
                         WHERE ticket_id=%s""", (ticket.id,)).fetchone()
                     # Associations can change independently of the intake revision.
                     needs_review = reviewed is not None or reasons or len(profiles) > 1
-                    if not any(row[2] for row in profiles) or (needs_review and reviewed != (fingerprint(context),)):
-                        raise TicketError("Complete evidence and manual review in Set Peak Rank first.")
+                    if missing_evidence(context):
+                        raise TicketError("Use Set Peak Rank to confirm manual verification without OP.GG.")
+                    if needs_review and reviewed != (fingerprint(context),):
+                        raise TicketError("Complete account and manual review in Set Peak Rank first.")
             assigned = await self.assign(member, actor)
             # Reconcile an unrecorded ticket after a partial failure, but don't
             # emit another completion when the role and ticket already agree.
@@ -186,7 +280,7 @@ class RatingApplication:
         if ticket:
             await self.tickets.signup_saved(self.target)
 
-    async def apply(self, interaction, ticket, expected, proposal, ratings, review, verify):
+    async def apply(self, interaction, ticket, expected, proposal, ratings, review, verify, *, override=False):
         actor = interaction.user.id
         with TicketStore().guard(self.guild_id):
             member = await self.authorize(interaction, ticket)
@@ -210,7 +304,7 @@ class RatingApplication:
                         for field in ("pending", "retry", "pending_verify"):
                             player.pop(field)
                     key, payload = save_ratings(conn, context, ticket, actor, self.guild_id, self.source,
-                                                proposal, ratings, review, verify)
+                                                proposal, ratings, review, verify, override=override)
             try:
                 if not await self.sync_rank(member, payload["total"]):
                     raise TicketError("Check the rank role, Manage Roles and bot hierarchy.")
@@ -250,11 +344,12 @@ class RatingApplication:
         self.check_saved(conn, ticket, payload)
         if ticket:
             ensure_intake(conn, ticket.id)
-            conn.execute("""INSERT INTO ticket_ratings (ticket_id, peak, ratings, revision, review_key)
-                SELECT ticket_id, %s, %s, revision, %s FROM ticket_intake WHERE ticket_id=%s
+            conn.execute("""INSERT INTO ticket_ratings (ticket_id, peak, ratings, revision, review_key, manual_override)
+                SELECT ticket_id, %s, %s, revision, %s, %s FROM ticket_intake WHERE ticket_id=%s
                 ON CONFLICT (ticket_id) DO UPDATE SET peak=excluded.peak,
-                ratings=excluded.ratings, revision=excluded.revision, review_key=excluded.review_key""",
-                (payload["peak"], json.dumps(payload["ratings"]), payload["expected"], ticket.id))
+                ratings=excluded.ratings, revision=excluded.revision, review_key=excluded.review_key,
+                manual_override=ticket_ratings.manual_override OR excluded.manual_override""",
+                (payload["peak"], json.dumps(payload["ratings"]), payload["expected"], payload.get("override", False), ticket.id))
             if payload["verify"]:
                 mark_verified(conn, ticket, actor)
         details = payload["details"]
@@ -262,5 +357,6 @@ class RatingApplication:
         if payload["verify"]:
             details["Verification"] = "Verified"
         record_event(conn, key + ":complete", self.guild_id,
-                     "Verification completed" if payload["verify"] else "Rating sync completed", details)
+                     ("Manual Verification Override" if payload.get("override") else "Verification completed")
+                     if payload["verify"] else "Rating sync completed", details)
         conn.execute("DELETE FROM pending_rating_sync WHERE operation=%s", (key,))

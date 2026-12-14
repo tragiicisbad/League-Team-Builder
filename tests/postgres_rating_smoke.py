@@ -32,9 +32,10 @@ async def exercise():
     staff = NS(id=55, bot=False)
     member = NS(id=123, bot=False)
     guild = NS(id=10, fetch_member=AsyncMock(side_effect=lambda uid: member if uid == 123 else staff))
-    click = NS(guild=guild, user=staff, channel_id=33)
+    click = NS(guild=guild, user=staff, channel_id=33, id=101)
     rank, assign, refresh = AsyncMock(return_value=True), AsyncMock(), AsyncMock()
-    tickets = NS(config=NS(guild_id=10), store=store, channel=AsyncMock(), signup_saved=AsyncMock())
+    tickets = NS(config=NS(guild_id=10), store=store, channel=AsyncMock(), signup_saved=AsyncMock(),
+                 refresh=AsyncMock())
 
     def application(editor=True):
         return RatingApplication(10, 123, tickets, lambda actor: actor.id == 55, rank, assign, refresh, editor=editor)
@@ -142,7 +143,54 @@ async def exercise():
     with database.connect() as conn:
         # One successful verification per ticket, no extra event for the editor click.
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Verification completed'").fetchone() == (2,)
-    print("PostgreSQL onboarding checks passed")
+    override_ticket = store.update(store.reserve(10, 123), "status='open',channel_id=35,welcome_id=46")
+    context = await restarted.peak_context(click, override_ticket)
+    await restarted.apply(click, override_ticket, context, proposal, ratings, None, False)
+    context = await restarted.peak_context(click, override_ticket)
+    with check.assertRaisesRegex(ValueError, "Confirm manual verification"):
+        await restarted.apply(click, override_ticket, context, proposal, ratings, None, True)
+    assign.side_effect = TicketError("role temporarily above bot")
+    with check.assertRaisesRegex(TicketError, "Ratings saved"):
+        await restarted.apply(click, override_ticket, context, proposal, ratings, None, True, override=True)
+    with database.connect() as conn:
+        before_retry = conn.execute("SELECT xmin::text FROM players WHERE discord_id=123").fetchone()
+        assert conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id=%s",
+                            (override_ticket.id,)).fetchone() == (None,)
+    assign.side_effect = None
+    pending = await application().peak_context(click, override_ticket)
+    await application().apply(click, override_ticket, pending, None, {}, None, True)
+    with database.connect() as conn:
+        assert conn.execute("SELECT xmin::text FROM players WHERE discord_id=123").fetchone() == before_retry
+        assert conn.execute("SELECT manual_override FROM ticket_ratings WHERE ticket_id=%s",
+                            (override_ticket.id,)).fetchone() == (True,)
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Manual Verification Override'").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM ticket_profiles WHERE ticket_id=%s",
+                            (override_ticket.id,)).fetchone() == (0,)
+    store.update(override_ticket, "status='closed'")
+
+    evidence_ticket = store.update(store.reserve(10, 123), "status='open',channel_id=36,welcome_id=47")
+    initial = await restarted.peak_context(click, evidence_ticket)
+    with check.assertRaisesRegex(TicketError, "another player"):
+        await restarted.submit_opgg(click, evidence_ticket, initial, "https://op.gg/lol/summoners/na/Fixture-TEST")
+    submitted = "https://op.gg/lol/summoners/na/NewFixture-NA1"
+    context = await restarted.submit_opgg(click, evidence_ticket, initial, submitted)
+    assert context[0]["approved"] is None and context[0]["staff_profiles"] == [submitted]
+    with check.assertRaisesRegex(TicketError, "changed"):
+        await restarted.apply(click, evidence_ticket, initial, proposal, ratings, None, True, override=True)
+    duplicate = await restarted.submit_opgg(click, evidence_ticket, context, submitted + "/?view=ranked")
+    assert context == duplicate
+    context = await restarted.approve_opgg(click, evidence_ticket, context, submitted)
+    assert context[0]["approved"] == submitted
+    with database.connect() as conn:
+        assert conn.execute("SELECT submitted_by FROM staff_opgg_evidence WHERE ticket_scope=%s",
+                            (evidence_ticket.id,)).fetchone() == (55,)
+        assert conn.execute("SELECT count(*) FROM ticket_profiles WHERE ticket_id=%s",
+                            (evidence_ticket.id,)).fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='OP.GG submitted by staff'").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Public OP.GG profile approved'").fetchone() == (1,)
+    await restarted.apply(click, evidence_ticket, context, proposal, ratings, None, True)
+    assert database.get_player(123)["season_rating_change"] == 210
+    print("PostgreSQL onboarding, manual verification override and private evidence checks passed")
 
 
 if __name__ == "__main__":

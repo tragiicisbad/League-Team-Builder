@@ -25,8 +25,7 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
             return validate_review((self.player, profiles, reasons, 1), target, self.proposal,
                                    self.ratings if ratings is None else ratings, review)
 
-        with self.assertRaises(ValueError):
-            check([])
+        self.assertEqual(check([]), 1800)
         with self.assertRaises(ValueError):
             check([self.profile], target=8)
         with self.assertRaises(ValueError):
