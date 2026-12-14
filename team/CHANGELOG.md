@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-captains-03 — Select the two lowest-rated captains
+- By — @70xrightt
+- Changed — Captains Draft selects the two lowest overall PCL ratings using a fixed, randomized tie order. Staff can retry a draft paused for invalid ratings or excuse a captain and promote the next eligible player before the independent priority draw.
+- Verified — All 16 Captains Draft tests, all 97 Python tests, the frontend regression check, Python compilation and Git diff checks passed. Live Discord verification remains pending in an isolated guild.
+- Follow-up — Run the isolated Discord walkthrough in the PR.
+
 ## 2026-12-13 — 70xrightt-tickets-02 — OP.GG intake, activity logs and departure cleanup
 - By — @70xrightt • [PR #5](https://github.com/tragiicisbad/League-Team-Builder/pull/5)
 - Changed — Collect the ticket owner's highest-account OP.GG submission, preserve review evidence, and deliver staff activity logs. Confirm guild departures before archiving and deleting managed ticket channels or filtering active leaderboards. Preserve ratings and history.
