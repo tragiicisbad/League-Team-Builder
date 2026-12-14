@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-captains-04 — Restore snake draft picks
+- By — @70xrightt • [PR #19](https://github.com/tragiicisbad/League-Team-Builder/pull/19)
+- Changed — New Captains Drafts use A-B-B-A-A-B-B-A regardless of map side. The draft displays the full order and highlights consecutive picks. Captain selection, priority, side choice and confirmation keep their existing rules.
+- Verified — 137 Python tests including 17 draft tests, frontend regression, compilation and Git diff checks passed. Live Discord testing remains pending.
+- Follow-up — Run the isolated walkthrough in the PR.
+
 ## 2026-12-14 — 70xrightt-onboarding-preview-01, 70xrightt-onboarding-apply-01 and 70xrightt-edit-peak-01 — Staff rating review
 - By — @70xrightt • [PR #15](https://github.com/tragiicisbad/League-Team-Builder/pull/15)
 - Changed — Share private previews and adjustments across ticket staff, the player editor and simulated signups. Save all ratings together, retry Discord operations separately, record staff activity and refresh ticket progress. Reject stale signup menus after verification, require fresh review for changed account associations and suppress duplicate verification logs. Preserve manual closure and public profile approval.

@@ -2004,10 +2004,21 @@ class CaptainDraftView(discord.ui.View):
             return "Captains Draft paused. Staff can retry once the PCL ratings are available."
         return " ".join(f"<@{uid}>" for uid in self.captains)
 
+    def remaining_players(self):
+        drafted = set(self.teams[0] + self.teams[1])
+        return [uid for uid in self.roster if uid not in drafted]
+
+    def pick_prompt(self):
+        side = self.order[self.turn]
+        captain = self.captains[side]
+        team = ("Blue", "Red")[side]
+        turn_text = "you pick again" if self.turn and self.order[self.turn - 1] == side else "your pick"
+        return f"<@{captain}>, {turn_text}. {team} Team | Pick {self.turn + 1}/{len(self.order)}."
+
     def refresh_controls(self):
         self.clear_items()
-        remaining = [uid for uid in self.roster if uid not in self.teams[0] + self.teams[1]]
-        if self.started and not remaining:
+        remaining = self.remaining_players()
+        if self.started and self.turn == len(self.order) and not remaining:
             for side in (0,1):
                 button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger,row=0)
                 async def open_roles(interaction, side=side):
@@ -2043,7 +2054,7 @@ class CaptainDraftView(discord.ui.View):
             self.add_priority_controls()
         elif not self.started:
             self.add_setup_controls()
-        elif remaining:
+        elif remaining and self.turn < len(self.order):
             turn = self.turn
             select = discord.ui.Select(placeholder="Draft a player",options=[captain_player_option(uid,self.roster[uid]) for uid in remaining])
             async def pick(interaction):
@@ -2055,16 +2066,17 @@ class CaptainDraftView(discord.ui.View):
                     if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                         await interaction.response.send_message("It is the other captain's turn.",ephemeral=True); return
                     uid = int(select.values[0])
-                    if uid not in [p for p in self.roster if p not in self.teams[0]+self.teams[1]]:
+                    if uid not in self.remaining_players():
                         await interaction.response.send_message("That player has already been picked.",ephemeral=True); return
+                    if len(self.teams[side]) >= 5:
+                        await interaction.response.send_message("This team already has five players.", ephemeral=True)
+                        return
                     self.teams[side].append(uid)
                     self.turn += 1
-                    if self.turn == len(self.order):
-                        self.refresh_controls()
-                        await interaction.response.edit_message(content="Teams drafted. Captains: assign your players to roles below.",embed=self.embed(),view=self)
-                    else:
-                        self.refresh_controls()
-                        await interaction.response.edit_message(content=f"<@{self.captains[self.order[self.turn]]}>, your pick.",embed=self.embed(),view=self)
+                    content = ("Teams drafted. Captains: assign your players to roles below."
+                               if self.turn == len(self.order) else self.pick_prompt())
+                    self.refresh_controls()
+                    await interaction.response.edit_message(content=content, embed=self.embed(), view=self)
             select.callback = pick
             self.add_item(select)
 
@@ -2164,9 +2176,11 @@ class CaptainDraftView(discord.ui.View):
                         self.captains = [chooser, opponent] if side == 0 else [opponent, chooser]
                         self.teams = [[uid] for uid in self.captains]
                         first_side = self.captains.index(self.first_pick_captain)
-                        self.order = [first_side, 1 - first_side] * 4
+                        other_side = 1 - first_side
+                        self.order = [first_side, other_side, other_side, first_side,
+                                      first_side, other_side, other_side, first_side]
                         self.started = True
-                        content = f"<@{self.first_pick_captain}>, you're picking first."
+                        content = self.pick_prompt()
                     self.refresh_controls()
                     await interaction.response.edit_message(content=content, embed=self.embed(), view=self)
 
@@ -2189,13 +2203,16 @@ class CaptainDraftView(discord.ui.View):
             return embed
         if self.priority_captain is None:
             description = ("The two lowest-rated eligible players are captains. Staff may excuse either captain before "
-                           "the priority draw. Each captain has an equal chance to choose first pick or map side.")
+                           "the priority draw. Each captain has an equal chance to choose first pick or map side. "
+                           "Draft one player at a time in snake order (1-2-2-2-1).")
         else:
             winner = self.priority_captain
             description = f"Draw winner: {self.roster[winner]['name']} (<@{winner}>)."
             if self.started:
-                order = ", ".join(("Blue", "Red")[side] for side in self.order)
-                description += f"\nPick order: {order}."
+                order = " → ".join(("Blue", "Red")[side] for side in self.order)
+                description += f"\n**Pick order:** {order}"
+                if self.turn < len(self.order):
+                    description += f"\n{self.pick_prompt()}"
             elif self.first_pick_captain is None:
                 description += f"\n{self.roster[winner]['name']} must choose first pick or a side."
             else:
@@ -2211,6 +2228,10 @@ class CaptainDraftView(discord.ui.View):
                 continue
             label = ("Blue", "Red")[side]
             embed.add_field(name=f"{label} Team — {name}" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == captain else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+        if self.started and self.turn < len(self.order):
+            embed.add_field(name="Available Players", inline=False, value="\n".join(
+                captain_player_line(uid, self.roster[uid]) for uid in self.remaining_players()
+            ))
         if self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(
@@ -2301,7 +2322,7 @@ async def ensure_queue_launcher(repost=False):
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
     embed = discord.Embed(title="Play a Game", description="Choose a queue below. Anyone can start one; only one queue can be active at a time.\n\nOpen: all ranks\nEmerald and Below: below Diamond IV\nDiamond and Up: Diamond IV or higher\nMayrams: rating-balanced teams without lanes\n\nRank limits use your PCL rating. All queues require signup and a 5-minute ready check.",color=COLOR_QUEUE)
     embed.description = "Choose your game below. Anyone can start a queue; only one can be active at a time."
-    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side.")):
+    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
         embed.add_field(name=f"{QUEUE_THEMES[key][0]} {QUEUE_TYPES[key]}",value=details,inline=True)
     embed.set_footer(text="Complete signup to join. All 10 players must pass a 5-minute ready check.")
     if row:
