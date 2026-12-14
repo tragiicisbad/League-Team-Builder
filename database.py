@@ -44,6 +44,8 @@ def setup_database():
     Creates the tables used by the bot. The ALTER statements keep older
     deployments compatible when new columns are added.
     """
+    from profile_accounts import setup_approved_profiles
+
     conn = connect()
     cursor = conn.cursor()
 
@@ -200,6 +202,7 @@ def setup_database():
     )
     """)
 
+    setup_approved_profiles(cursor)
     conn.commit()
     conn.close()
 
