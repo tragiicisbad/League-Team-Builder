@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-captains-04 — Restore snake draft picks
+- Owner and branch — @70xrightt • 70xrightt-captains-04
+- Status and last update — In progress • 2026-12-14
+- Scope — Captains Draft pick sequence and prompts in bot.py, focused tests, and roadmap. Ticket closure PRs #16 and #17 cover separate behavior.
+- Handoff — Verify Blue and Red first pick and stale consecutive-pick controls.
