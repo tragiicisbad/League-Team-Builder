@@ -16,4 +16,4 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Owner and branch — @70xrightt • 70xrightt-profile-opgg-01
 - Status and last update — In review • 2026-12-13
 - Scope — Store one staff-approved public OP.GG link per player independently of ticket evidence. Add a link to `!profile` and an authorized management control to `!edit`.
-- Handoff — Review [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9). Isolated Discord and native PostgreSQL verification remain pending.
+- Handoff — @70xrightt finished for the night. [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9) remains open for review. Sync with `main` and reconcile `team/ACTIVE.md` and `team/CHANGELOG.md`, preserving merged entries and unrelated claims. The branch previously passed 101 Python tests and frontend, compilation, and diff checks. Rerun them after syncing and complete isolated Discord and native PostgreSQL verification before merging.
