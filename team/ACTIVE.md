@@ -20,6 +20,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-chatbbc-01 — ChatBBC GIF Easter egg
 - Owner and branch — @70xrightt • 70xrightt-chatbbc-01
-- Status and last update — In progress • 2026-12-13
+- Status and last update — In review • 2026-12-13
 - Scope — Add a local GIF trigger in TRIGGER_GIFS and on_message, its asset, and focused tests. PR #9 edits separate profile functions.
-- Handoff — Verify the original GIF and submit the isolated Discord test steps for review.
+- Handoff — Review [PR #10](https://github.com/tragiicisbad/League-Team-Builder/pull/10). Isolated Discord testing remains pending.
