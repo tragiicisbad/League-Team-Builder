@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-tickets-02 — OP.GG intake, activity logs and departure cleanup
+- Owner and branch — @70xrightt • 70xrightt-tickets-02
+- Status and last update — In progress • 2026-12-13
+- Scope — Extend native ticket intake, logging and recovery, and filter active leaderboards by configured guild membership. Preserve player records and ratings.
+- Handoff — Build on PR #4, which is stacked on PR #3. Review in dependency order and keep the pilot isolated.
+
 ## 70xrightt-signup-01 — Shared Discord signup and safe registration
 - Owner and branch — @70xrightt • 70xrightt-signup-01
 - Status and last update — In review • 2026-12-13
