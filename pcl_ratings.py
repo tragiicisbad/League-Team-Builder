@@ -136,5 +136,3 @@ def calculate_peak_proposal(player_id, player, tier, *, division=None, lp=None):
                  for role in ROLES}
         lanes = tuple(LaneProposal(role, rank, RANK_RATINGS[rank]) for role, rank in ranks.items())
     return PeakProposal(player_id, peak_rank, peak_rating, primary, secondary, avoided, minimum, lanes, tuple(reasons))
-
-
