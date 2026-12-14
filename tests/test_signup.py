@@ -24,6 +24,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         next(node for node in nodes if node.name == 'signup').decorator_list = []
         self.namespace = {
             'discord': discord, 'asyncio': asyncio, 'psycopg': psycopg,
+            'bot': SimpleNamespace(dispatch=Mock()),
             'signup_locks': WeakValueDictionary(), 'RANK_RATINGS': {'Iron IV': 0},
             'COLOR_SUCCESS': discord.Color.green(), 'role_emoji': lambda role: '',
             'role_option': lambda role, description: discord.SelectOption(label=role, description=description),
@@ -77,6 +78,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.select(view, 1, 'ADC', owner)
         self.namespace['save_player'].assert_called_once_with(42, 'Player 42', 'Iron IV', 0, 'Top', 'ADC', 'Jungle')
         self.assertIn('Signup complete', owner.followup.send.call_args.args[0])
+        self.namespace['bot'].dispatch.assert_called_once_with('signup_saved', 42)
 
     async def test_concurrent_saves_keep_discord_side_effects_in_write_order(self):
         first_sync = asyncio.Event()

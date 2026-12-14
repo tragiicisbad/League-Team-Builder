@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-13 — 70xrightt-tickets-01 — Native Discord signup tickets
+- By — @70xrightt
+- Changed — Add an opt-in ticket panel, private signup channels, shared Sign Up controls, staff claims, confirmed closure, and recoverable text transcripts in a staff-only archive.
+- Verified — All 8 ticket tests, all 74 Python tests, frontend regression and Python compilation passed. Ticket SQL was exercised through temporary SQLite with a simulated advisory lock. Isolated Discord and PostgreSQL verification remain pending.
+- Follow-up — Profile intake, account deduplication, and manual-review handoff.
+
 ## 2026-12-13 — 70xrightt-signup-01 — Shared Discord signup and safe registration
 - By — @70xrightt • [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3)
 - Changed — `/signup` and the reusable Sign Up button open the same player-bound menu. Concurrent Discord and website signup preserves existing lane and season ratings while saving role preferences and recalculating overall rating.
