@@ -13,6 +13,10 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
 
+## Staff rating workflow update
+
+For the onboarding review branch, core database setup also creates `pending_rating_sync` and ensures `ticket_activity` exists. Native intake creates `ticket_ratings`. The same schema privileges apply. Previewing is read-only. Real staff approval requires Manage Roles above rank and Verified roles. The administrator sandbox simulates these operations using only its existing session table. See [staff ratings and recovery](native-tickets.md#staff-ratings-and-verification). Earlier deployment observations below describe the original incident.
+
 ## From deployment to command execution
 
 1. [Procfile](../Procfile) declares `worker: python bot.py`. Confirm the actual Railway start command, as a service setting can override the repository. [requirements.txt](../requirements.txt) pins `discord.py==2.7.1` and includes `psycopg[binary]` and `python-dotenv`. The bot loads its token and sync setting in `bot.py` and connects to Discord with `bot.run(TOKEN)`.
@@ -94,7 +98,7 @@ In the [Discord Developer Portal](https://discord.com/developers/applications), 
 | Create, close or recover managed channels | Bot needs Manage Channels in the Tickets category and managed channels. Provide Manage Roles where needed to set or edit permission overwrites. In the ticket channels grant View Channel, Send Messages, Embed Links, Read Message History and Pin Messages. The code creates explicit overwrites rather than relying on category sync. |
 | Notify configured support roles | Make those roles mentionable or grant the bot the relevant mention permission only where necessary, such as the ticket and staff log channels. The bot explicitly limits allowed mentions to the intended roles/users. |
 | Deliver archive or activity events | Bot needs View Channel, Send Messages, Embed Links and Read Message History. The archive also requires Attach Files. Activity delivery does not require Attach Files. |
-| Sync actual player roles | Grant Manage Roles and put the bot's highest role above the existing rank, primary queue and Verified roles it adds/removes. Match existing role names, including `Bot` for ADC. The sandbox and calculator do not apply roles. Manual `Assign Verified` has its own staff check and uses the existing `Verified` role. |
+| Sync actual player roles | Grant Manage Roles and put the bot's highest role above the existing rank, primary queue and Verified roles it adds/removes. Match existing role names, including `Bot` for ADC. The sandbox and preview do not apply roles. Real approval synchronizes roles. Manual `Assign Verified` has its own staff check and uses the existing `Verified` role. |
 
 Check effective permissions at each destination and on the worker's bot member, including inherited category settings and actual child-channel overwrites. Avoid granting global Administrator to the bot. See the current [Discord permissions reference](https://docs.discord.com/developers/topics/permissions) and [Pin Messages settings](https://support.discord.com/hc/en-us/articles/221421867-Pin-Messages-FAQ).
 

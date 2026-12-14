@@ -1,0 +1,109 @@
+"""Run explicitly with a disposable local PostgreSQL cluster. Never use the bot DSN."""
+
+import asyncio
+from types import SimpleNamespace as NS
+from unittest import TestCase
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import psycopg
+
+import database
+import riot_integration
+from pcl_ratings import calculate_peak_proposal
+from rating_application import RatingApplication
+from ticketing import TicketError, TicketStore
+
+
+async def exercise():
+    check = TestCase()
+    database.setup_database()
+    riot_integration.setup()
+    store = TicketStore()
+    store.setup()
+    database.setup_database()
+    store.setup()
+    database.save_player(123, "Fixture", "Silver IV", 800, "Mid", "ADC", "Jungle")
+    with database.connect() as conn:
+        conn.execute("UPDATE players SET season_rating_change=210,wins=9,losses=8,coins=75")
+    staff = NS(id=55, bot=False)
+    member = NS(id=123, bot=False)
+    guild = NS(id=10, fetch_member=AsyncMock(side_effect=lambda uid: member if uid == 123 else staff))
+    click = NS(guild=guild, user=staff, channel_id=33)
+    rank, assign, refresh = AsyncMock(return_value=True), AsyncMock(), AsyncMock()
+    tickets = NS(config=NS(guild_id=10), store=store, channel=AsyncMock(), signup_saved=AsyncMock())
+
+    def application(editor=True):
+        return RatingApplication(10, 123, tickets, lambda actor: actor.id == 55, rank, assign, refresh, editor=editor)
+
+    app = application()
+    first = await app.peak_context(click, None)
+    assert first[0]["approved"] is None
+    proposal = calculate_peak_proposal(123, first[0], "Platinum", division="I")
+    ratings = {lane.role: lane.rating for lane in proposal.lanes}
+    args = (click, None, first, proposal, ratings, None, False)
+    with patch("rating_application.record_event", side_effect=psycopg.Error("rollback")):
+        with check.assertRaises(psycopg.Error):
+            await app.apply(*args)
+    assert first == await app.peak_context(click, None)
+    with store.guard(10), check.assertRaises(TicketError):
+        await app.apply(*args)
+    await app.apply(*args)
+    rank.assert_awaited_once_with(member, 1800)
+    refresh.assert_awaited_once_with(member)
+    assign.assert_not_awaited()
+    with check.assertRaises(TicketError):
+        await app.apply(*args)
+    player = database.get_player(123)
+    assert player["role_ratings"] == ratings and player["rating"] == 1800
+    assert (player["wins"], player["losses"], player["coins"], player["season_rating_change"]) == (9, 8, 75, 210)
+    ticket = store.update(store.reserve(10, 123), "status='open',channel_id=33,welcome_id=44")
+    app = application(False)
+    context = await app.peak_context(click, ticket)
+    with check.assertRaises(ValueError):
+        await app.apply(click, ticket, context, proposal, ratings, None, True)
+    with database.connect() as conn:
+        conn.execute("INSERT INTO ticket_intake(ticket_id) VALUES (%s)", (ticket.id,))
+        conn.execute("""INSERT INTO ticket_profiles VALUES (%s,'fixture','fixture',
+            'https://op.gg/lol/summoners/na/Fixture-TEST','na','Fixture','TEST',99,now())""", (ticket.id,))
+    context = await app.peak_context(click, ticket)
+    with database.connect() as conn:
+        conn.execute("UPDATE ticket_intake SET revision=revision+1")
+    with check.assertRaises(TicketError):
+        await app.apply(click, ticket, context, proposal, ratings, None, True)
+    context = await app.peak_context(click, ticket)
+    assign.side_effect = TicketError("missing role")
+    with check.assertRaisesRegex(TicketError, "Ratings saved"):
+        await app.apply(click, ticket, context, proposal, ratings, None, True)
+    with database.connect() as conn:
+        version = conn.execute("SELECT xmin::text FROM players").fetchone()
+        assert conn.execute("SELECT verified_by FROM ticket_intake").fetchone() == (None,)
+    assign.side_effect = None
+    restarted = application()
+    pending = await restarted.peak_context(click, ticket)
+    assert pending[0]["retry"]
+    await restarted.apply(click, ticket, pending, None, {}, None, True)
+    tickets.signup_saved.assert_awaited_once_with(123)
+    with database.connect() as conn:
+        assert conn.execute("SELECT xmin::text FROM players").fetchone() == version
+        assert conn.execute("SELECT verified_by FROM ticket_intake").fetchone() == (55,)
+        assert conn.execute("SELECT peak FROM ticket_ratings").fetchone() == ("Platinum I",)
+        assert conn.execute("SELECT count(*) FROM pending_rating_sync").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Verification completed'").fetchone() == (1,)
+    with check.assertRaises(TicketError):
+        await app.peak_context(click, ticket)
+    with check.assertRaises(TicketError):
+        await restarted.apply(click, ticket, pending, None, {}, None, True)
+    print("PostgreSQL onboarding checks passed")
+
+
+if __name__ == "__main__":
+    schema = "ratings_" + uuid4().hex
+    local = "host=127.0.0.1 port=55471 dbname=postgres user=fixture"
+    with psycopg.connect(local, autocommit=True) as conn:
+        conn.execute(f"CREATE SCHEMA {schema}")
+        try:
+            database.DATABASE_URL = local + f" options=-csearch_path={schema}"
+            asyncio.run(exercise())
+        finally:
+            conn.execute(f"DROP SCHEMA {schema} CASCADE")

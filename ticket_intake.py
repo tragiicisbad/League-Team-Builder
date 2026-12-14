@@ -10,6 +10,10 @@ from ticket_activity import record_event
 
 
 def setup_intake(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS ticket_ratings (
+        ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
+        peak TEXT, ratings TEXT NOT NULL, revision INTEGER NOT NULL
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS ticket_intake (
         ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
         revision INTEGER NOT NULL DEFAULT 0, scan_cursor BIGINT,
@@ -35,6 +39,12 @@ def setup_intake(conn):
 
 def ensure_intake(conn, ticket_id):
     conn.execute("INSERT INTO ticket_intake (ticket_id) VALUES (%s) ON CONFLICT DO NOTHING", (ticket_id,))
+
+
+def mark_verified(conn, ticket, actor):
+    ensure_intake(conn, ticket.id)
+    conn.execute("UPDATE ticket_intake SET verified_by=%s WHERE ticket_id=%s AND verified_by IS NULL",
+                 (actor, ticket.id))
 
 
 def ticket_event(conn, ticket, key, title, details=None, *, notify=False):
@@ -135,12 +145,14 @@ def intake_display(ticket, player):
         return profiles, [reason[0] for reason in reasons], bool(verified)
 
 
-def peak_evidence(ticket):
+def peak_evidence(ticket, conn=None):
     """Read calculator evidence without creating or changing onboarding state."""
-    with connect() as conn:
-        revision = conn.execute("SELECT revision FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()
-        profiles = conn.execute("""SELECT profile_url, region, game_name, tag_line FROM ticket_profiles
-            WHERE ticket_id = %s AND profile_url IS NOT NULL ORDER BY submitted_at, identity""", (ticket.id,)).fetchall()
-        reasons = conn.execute("SELECT reason FROM ticket_review_reasons WHERE ticket_id = %s ORDER BY reason",
-                               (ticket.id,)).fetchall()
-        return tuple(profiles), tuple(reason[0] for reason in reasons), revision[0] if revision else 0
+    if conn is None:
+        with connect() as db:
+            return peak_evidence(ticket, db)
+    revision = conn.execute("SELECT revision FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()
+    profiles = conn.execute("""SELECT profile_url, region, game_name, tag_line FROM ticket_profiles
+        WHERE ticket_id = %s AND profile_url IS NOT NULL ORDER BY submitted_at, identity""", (ticket.id,)).fetchall()
+    reasons = conn.execute("SELECT reason FROM ticket_review_reasons WHERE ticket_id = %s ORDER BY reason",
+                           (ticket.id,)).fetchall()
+    return tuple(profiles), tuple(reason[0] for reason in reasons), revision[0] if revision else 0

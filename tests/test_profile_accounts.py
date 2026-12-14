@@ -122,6 +122,19 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(linked['embed'].to_dict()['fields'], legacy['embed'].to_dict()['fields'][:-1])
         self.assertEqual(linked['view'].children[0].url, url)
 
+    async def test_private_peak_without_profile_or_ticket(self):
+        view = self.namespace["EditRatingsView"](self.target)
+        self.addCleanup(view.stop)
+        service = SimpleNamespace(active=lambda: None, peak_context=AsyncMock(return_value=({}, (), (), 1)))
+        launcher = AsyncMock()
+        self.namespace.update(rating_service=Mock(return_value=service), open_peak_rating=launcher)
+        click = SimpleNamespace(message=Mock(), response=SimpleNamespace(defer=AsyncMock()))
+        await view.peak_button.callback(click)
+        click.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        launcher.assert_awaited_once_with(click, service, None, ({}, (), (), 1))
+        self.assertTrue({"Apply Rating", "Assign Verified", "Manage OP.GG"}.issubset(
+            {getattr(i, "label", "") for i in view.children}))
+
     async def test_manage_modal_is_staff_and_guild_bound_and_rechecks_permission(self):
         view = self.namespace['EditRatingsView'](self.target)
         self.addCleanup(view.stop)

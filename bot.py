@@ -16,7 +16,8 @@ import psycopg
 import riot_integration as riot
 from membership import MembershipMonitor
 from ticket_activity import setup_activity
-from ticketing import TicketConfig, TicketError, TicketService
+from ticketing import TicketConfig, TicketError, TicketService, open_peak_rating
+from rating_application import RatingApplication
 from signup_sandbox import SignupSandbox, parse_test_scenario
 from season_standings import SeasonStandings
 from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
@@ -395,6 +396,7 @@ async def sync_member_rank_role(member, overall_rating):
                 reason="League bot rank role sync"
             )
 
+        return True
     except discord.Forbidden:
         print("Could not update rank role: missing Manage Roles permission or role hierarchy issue.")
     except Exception as e:
@@ -642,6 +644,8 @@ def build_edit_ratings_embed(member, player):
         inline=False
     )
 
+    url = approved_profile_url(member.id)
+    embed.add_field(name="Approved OP.GG", value=url or "Not linked", inline=False)
     embed.set_footer(text="Manual edits affect current rating/rank, but do not change Season Rating gained from games.")
     return embed
 
@@ -5367,6 +5371,38 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
                                         ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
+async def assign_verified(member, actor_id):
+    role = discord.utils.get(member.guild.roles, name=VERIFIED_ROLE_NAME)
+    if role is None:
+        raise TicketError("Verified role missing. Check server role configuration.")
+    if role not in member.roles:
+        await member.add_roles(role, reason=f"League verification by staff {actor_id}")
+
+
+def rating_service(guild_id, target, *, editor_message=None):
+    editor = editor_message is not None
+    if native_tickets is None and os.getenv("NATIVE_TICKETS_ENABLED", "").lower() == "true":
+        raise TicketError("Restore native tickets before approving ratings so evidence can be checked.")
+
+    async def refresh(member):
+        refresh_player_in_queues(member.id)
+        if editor:
+            try:
+                await editor_message.edit(embed=build_edit_ratings_embed(member, get_player(member.id)),
+                                          view=EditRatingsView(member))
+            except (discord.HTTPException, psycopg.Error) as exc:
+                logging.warning("Reopen editor for current ratings (%s)", type(exc).__name__)
+        try:
+            await update_queue_message()
+            await refresh_membership_boards(member.guild)
+        except (discord.HTTPException, psycopg.Error) as exc:
+            logging.warning("Rating display refresh pending (%s)", type(exc).__name__)
+
+    return RatingApplication(guild_id, target, native_tickets,
+                             is_admin_member if editor else native_tickets.is_staff,
+                             sync_member_rank_role, assign_verified, refresh, editor=editor)
+
+
 class EditRatingsView(discord.ui.View):
     def __init__(self, target_member):
         super().__init__(timeout=300)
@@ -5375,9 +5411,9 @@ class EditRatingsView(discord.ui.View):
         self.selected_rating = None
 
     async def set_role_rating(self, interaction: discord.Interaction, role: str, rating: int):
-        if not is_admin_member(interaction.user):
+        if not is_admin_member(interaction.user) or interaction.user.id == self.target_member.id:
             await interaction.response.send_message(
-                "Only staff can edit player ratings.",
+                "Only staff can edit another player's ratings.",
                 ephemeral=True
             )
             return
@@ -5468,55 +5504,29 @@ class EditRatingsView(discord.ui.View):
 
         await self.set_role_rating(interaction, self.selected_role, self.selected_rating)
 
-    @discord.ui.button(label="Assign Verified", style=discord.ButtonStyle.success, row=2)
-    async def assign_verified_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not is_admin_member(interaction.user):
-            await interaction.response.send_message(
-                "Only staff can assign the Verified role.",
-                ephemeral=True
-            )
-            return
-
-        verified_role = discord.utils.get(interaction.guild.roles, name=VERIFIED_ROLE_NAME) if interaction.guild else None
-
-        if verified_role is None:
-            await interaction.response.send_message(
-                f"I could not find a role named `{VERIFIED_ROLE_NAME}`.",
-                ephemeral=True
-            )
-            return
-
-        if verified_role in self.target_member.roles:
-            await interaction.response.send_message(
-                f"{self.target_member.display_name} already has `{VERIFIED_ROLE_NAME}`.",
-                ephemeral=True
-            )
-            return
-
+    @discord.ui.button(label="Set Peak Rank", style=discord.ButtonStyle.secondary, row=2)
+    async def peak_button(self, interaction, button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            await self.target_member.add_roles(
-                verified_role,
-                reason=f"League bot verification assigned by {interaction.user}"
-            )
-        except discord.Forbidden:
-            await interaction.response.send_message(
-                "I could not assign that role. Check my Manage Roles permission and make sure my role is above Verified.",
-                ephemeral=True
-            )
-            return
-        except Exception as e:
-            print(f"Could not assign Verified to {self.target_member} ({self.target_member.id}): {e}")
-            await interaction.response.send_message(
-                "Something went wrong while assigning the Verified role.",
-                ephemeral=True
-            )
-            return
+            service = rating_service(self.target_member.guild.id, self.target_member.id,
+                                     editor_message=interaction.message)
+            ticket = service.active()
+            context = await service.peak_context(interaction, ticket)
+            await open_peak_rating(interaction, service, ticket, context)
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            await interaction.followup.send(TicketService.error_message(exc), ephemeral=True)
 
-        bot.dispatch("ticket_verified", interaction.guild.id, self.target_member.id, interaction.user.id)
-        await interaction.response.send_message(
-            f"Assigned `{VERIFIED_ROLE_NAME}` to **{self.target_member.display_name}**.",
-            ephemeral=True
-        )
+    @discord.ui.button(label="Assign Verified", style=discord.ButtonStyle.success, row=2)
+    async def assign_verified_button(self, interaction, button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            service = rating_service(self.target_member.guild.id, self.target_member.id,
+                                     editor_message=interaction.message)
+            await service.verify_only(interaction)
+            message = f"Verified confirmed for <@{self.target_member.id}>."
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            message = TicketService.error_message(exc)
+        await interaction.followup.send(message, ephemeral=True)
 
     @discord.ui.button(label="Manage OP.GG", emoji="🔗", style=discord.ButtonStyle.secondary, row=2)
     async def manage_opgg(self, interaction, button):
@@ -6941,6 +6951,7 @@ def start_native_tickets():
         config = TicketConfig.from_env()
         if config is not None:
             service = TicketService(bot, config, SignupButton)
+            service.rating_factory = lambda ticket: rating_service(ticket.guild_id, ticket.owner_id)
             service.start()
             native_tickets = service
             try:
