@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In review • 2026-12-13
 - Scope — Store one staff-approved public OP.GG link per player independently of ticket evidence. Add a link to `!profile` and an authorized management control to `!edit`.
 - Handoff — Review [PR #9](https://github.com/tragiicisbad/League-Team-Builder/pull/9). Isolated Discord and native PostgreSQL verification remain pending.
+
+## 70xrightt-chatbbc-01 — ChatBBC GIF Easter egg
+- Owner and branch — @70xrightt • 70xrightt-chatbbc-01
+- Status and last update — In progress • 2026-12-13
+- Scope — Add a local GIF trigger in TRIGGER_GIFS and on_message, its asset, and focused tests. PR #9 edits separate profile functions.
+- Handoff — Verify the original GIF and submit the isolated Discord test steps for review.
