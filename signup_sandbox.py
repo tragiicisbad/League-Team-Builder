@@ -13,6 +13,7 @@ import psycopg
 from database import connect
 from opgg_profiles import profiles_from_message
 from pcl_ratings import ROLES
+from rating_review import changes, checklist, validate_review
 from ticketing import (
     NO_MENTIONS, TicketError, channels_with_marker, open_peak_rating, profile_links, ticket_overwrites,
 )
@@ -149,7 +150,7 @@ class SandboxView(discord.ui.View):
                        custom_id="pcl:signup-test:signup")
     async def signup(self, interaction, button):
         try:
-            session = await self.sandbox.current(interaction)
+            session = await self.sandbox.editable_session(interaction)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.response.send_message(self.sandbox.error_message(exc), ephemeral=True)
             return
@@ -166,7 +167,7 @@ class SandboxView(discord.ui.View):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             session = await self.sandbox.current(interaction)
-            context = self.sandbox.context(session)
+            context = await self.sandbox.peak_context(interaction, session)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.followup.send(self.sandbox.error_message(exc), ephemeral=True)
             return
@@ -284,6 +285,7 @@ class SignupSandbox:
         view = SandboxView(self)
         view.signup.label = "Edit Test Signup" if session.state["roles"] else "Sign Up"
         view.claim.disabled = session.state["claimed"]
+        view.signup.disabled = view.peak.disabled = bool(session.state.get("verified"))
         embed = self.embed(session)
         if message is None:
             message = await channel.send(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
@@ -307,15 +309,19 @@ class SignupSandbox:
         embed.add_field(name="Verification Progress", inline=False, value=(
             f"{'✅' if state['roles'] else '⬜'} Signup completed\n"
             f"{'✅' if any(row[2] for row in rows) else '⬜'} OP.GG received\n"
-            "⬜ Peak rank confirmed\n⬜ Ratings assigned\n⬜ Verified"
+            + checklist(state.get("peak"), state.get("ratings"), state.get("verified"))
         ))
+        if state.get("ratings"):
+            embed.add_field(name="Simulated ratings", value=changes({}, state["ratings"]), inline=False)
+        if state.get("verified"):
+            embed.title = "🧪 TEST MODE — Verification Complete"
         if rows:
             links = profile_links(rows)
             if len(links) > 1024:
                 links = links[:1000].rsplit("\n", 1)[0] + "\nAdditional profiles recorded."
             embed.add_field(name="Simulated OP.GG Evidence", value=links, inline=False)
         reasons = review_reasons(state)
-        if reasons:
+        if reasons and not state.get('ratings'):
             embed.add_field(name="Manual Review Required", value="\n".join(reasons), inline=False)
         if state["claimed"]:
             embed.add_field(name="Test Claim", value=f"<@{session.administrator_id}>")
@@ -347,15 +353,36 @@ class SignupSandbox:
     def context(session):
         state = session.state
         preferences = dict(zip(ROLE_KEYS, state["roles"])) if state["roles"] else None
+        if preferences and state.get("ratings"):
+            preferences.update(role_ratings=state["ratings"], rating=state["overall"])
         return preferences, tuple(state["profiles"].values()), review_reasons(state), (
             session.token, session.generation, state["signup_revision"])
 
+    async def editable_session(self, interaction, original=None):
+        current = await self.current(interaction, original)
+        if current.state.get("verified"):
+            raise TicketError("Reset this completed test before starting again.")
+        return current
+
     async def peak_context(self, interaction, session):
-        return self.context(await self.current(interaction, session))
+        return self.context(await self.editable_session(interaction, session))
+
+    async def apply(self, interaction, original, expected, proposal, ratings, review, verify):
+        with self.tickets.store.guard(interaction.user.id):
+            session = await self.current(interaction, original)
+            context = self.context(session)
+            if context != expected or session.state.get("verified"):
+                raise TicketError("The test changed. Reopen the preview.")
+            total = validate_review(context, session.owner_id, proposal, ratings, review)
+            state = dict(session.state, ratings=ratings, overall=total, peak=proposal.peak_rank,
+                         verified=verify, signup_revision=session.state["signup_revision"] + 1)
+            saved = self.store.save(replace(session, state=state))
+            await self.render(interaction.channel, saved)
+        return "TEST MODE — Simulated ratings saved" + (" and verification complete." if verify else ".")
 
     async def check_signup(self, interaction, original):
         try:
-            await self.current(interaction, original)
+            await self.editable_session(interaction, original)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.response.send_message(self.error_message(exc), ephemeral=True)
             return False
@@ -368,7 +395,7 @@ class SignupSandbox:
             nonlocal revision
             try:
                 with self.tickets.store.guard(interaction.user.id):
-                    session = await self.current(interaction, original)
+                    session = await self.editable_session(interaction, original)
                     if session.state["signup_revision"] != revision:
                         raise TicketError("Another menu edited these test roles. Open Edit Test Signup again.")
                     if (primary not in (*ROLES, "Fill") or secondary not in (*ROLES, "Fill")
@@ -441,12 +468,12 @@ class SignupSandbox:
             return
         uid = message.author.id
         existing = self.store.find(guild.id, uid)
-        if not existing or existing.channel_id != message.channel.id or existing.closing:
+        if not existing or existing.channel_id != message.channel.id or existing.closing or existing.state.get("verified"):
             return
         await self.administrator(guild, uid)
         with self.tickets.store.guard(uid):
             session = self.store.find(guild.id, uid)
-            if (not session or session.token != existing.token or session.generation != existing.generation
+            if (not session or session.state.get("verified") or session.token != existing.token or session.generation != existing.generation
                     or session.closing or not session.welcome_id or message.id <= session.welcome_id
                     or await self.managed_channel(guild, session) is None):
                 return

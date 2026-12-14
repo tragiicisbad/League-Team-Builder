@@ -202,6 +202,13 @@ def setup_database():
     )
     """)
 
+    from ticket_activity import setup_activity
+    setup_activity(cursor)
+    cursor.execute("""CREATE TABLE IF NOT EXISTS pending_rating_sync (
+        discord_id BIGINT PRIMARY KEY, guild_id BIGINT NOT NULL,
+        operation TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
     setup_approved_profiles(cursor)
     conn.commit()
     conn.close()

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 import io
+import json
 import logging
 import os
 import re
@@ -16,8 +17,10 @@ import psycopg
 from database import connect, get_player, membership_guild_id
 from membership import is_present
 from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
+from pcl_ratings import PeakProposal, ROLES
+from rating_review import changes, checklist, label as rating_label, overall, requires_review, validate_review
 from ticket_activity import restrict_staff_channel, setup_activity
-from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, peak_evidence, save_submission,
+from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, mark_verified, peak_evidence, save_submission,
                            setup_intake, ticket_event)
 
 
@@ -249,7 +252,7 @@ def ticket_overwrites(guild, owner, support_roles):
     return overwrites
 
 
-def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False):
+def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None):
     valid = [profile for profile in profiles if profile[0] and profile[2]]
     links = [profile for profile in profiles if profile[0]]
     embed = discord.Embed(title="Welcome to the PCL!", color=discord.Color.blue(), description=(
@@ -261,12 +264,20 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False):
         "PCL rating is considered smurfing and may result in moderation action.\n\n"
         "**Step 3 — Verification**\nStaff will use your qualifying peak and role preferences to determine ratings."
     ))
+    peak, ratings = result or (None, None)
+    if verified and ratings:
+        embed.title = "✅ Verification Complete"
+        embed.description = f"Welcome <@{ticket.owner_id}>! You are verified and ready for custom games."
     embed.add_field(name="Verification Progress", inline=False, value=(
         f"{'✅' if signed_up else '⬜'} Signup completed\n{'✅' if valid else '⬜'} OP.GG received\n"
-        f"⬜ Peak rank confirmed\n⬜ Ratings assigned\n{'✅' if verified else '⬜'} Verified"
+        + checklist(peak, ratings, verified)
     ))
-    if ticket.status == "open":
-        if not signed_up:
+    if ratings:
+        embed.add_field(name="Assigned Role Ratings", value=changes({}, ratings), inline=False)
+    if ticket.status == "open" and not verified:
+        if ratings:
+            next_step = "Ratings assigned. Staff verification is pending."
+        elif not signed_up:
             next_step = "Click **Sign Up** below to register your preferred roles."
         elif valid:
             next_step = "Profile received. Staff will review the submitted account."
@@ -279,7 +290,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False):
         embed.add_field(name="Submitted profile", inline=False, value=profile_links(links[:1]))
     if len(links) > 1:
         embed.add_field(name="More profiles", value="Use **View Profiles** to see every submission.", inline=False)
-    if reasons:
+    if reasons and not ratings:
         title = "⚠️ Multiple Accounts Detected" if "Multiple distinct accounts" in reasons else "⚠️ Manual Verification Required"
         embed.add_field(name=title, inline=False, value=("Staff review is required. For multiple accounts, staff use the highest "
                         "qualifying Solo/Duo peak across the submissions. Submission alone does not establish smurfing."))
@@ -321,8 +332,8 @@ class TicketView(discord.ui.View):
     async def signup(self, interaction, button):
         try:
             ticket = self.service.current(interaction)
-            if ticket.status != "open" or interaction.user.id != ticket.owner_id:
-                raise TicketError("Only the owner of an open ticket can sign up here.")
+            if not self.service.signup_is_open(interaction, ticket):
+                raise TicketError("Only the owner of an open, unverified ticket can sign up here.")
         except (TicketError, psycopg.Error) as exc:
             await interaction.response.send_message(self.service.error_message(exc), ephemeral=True)
             return
@@ -352,11 +363,12 @@ class TicketView(discord.ui.View):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             ticket = self.service.current(interaction)
-            context = await self.service.peak_context(interaction, ticket)
+            service = self.service.rating_factory(ticket) if self.service.rating_factory else self.service
+            context = await service.peak_context(interaction, ticket)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.followup.send(self.service.error_message(exc), ephemeral=True)
             return
-        await open_peak_rating(interaction, self.service, ticket, context)
+        await open_peak_rating(interaction, service, ticket, context)
 
 
 async def open_peak_rating(interaction, service, ticket, context, *, test=False):
@@ -380,6 +392,51 @@ class PeakLPModal(discord.ui.Modal, title="Master+ peak LP"):
         await self.view.calculate(interaction, self.control, lp=int(value))
 
 
+class AdjustRatings(discord.ui.Modal, title="Adjust proposed PCL ratings"):
+    def __init__(self, view, button):
+        super().__init__(timeout=180)
+        self.view, self.button = view, button
+        for role in ROLES:
+            self.add_item(discord.ui.TextInput(label=role, max_length=4,
+                default=str(view.ratings.get(role, "")),
+                placeholder=f"{view.proposal.minimum_rating}–4800"))
+
+    async def on_submit(self, interaction):
+        async with self.view.lock:
+            view = self.view
+            if not await view.validate(interaction, self.button):
+                return
+            values = [item.value.strip() for item in self.children]
+            if not all(v.isascii() and v.isdecimal() and view.proposal.minimum_rating <= int(v) <= 4800
+                       for v in values):
+                await interaction.response.send_message("Check all five rating limits.", ephemeral=True)
+                return
+            view.ratings = dict(zip(ROLES, map(int, values)))
+            view.review = None
+            view.refresh_controls()
+            await interaction.response.edit_message(embed=view.embed(), view=view)
+
+
+class ReviewException(discord.ui.Modal, title="Confirm manual review"):
+    note = discord.ui.TextInput(label="How did you resolve every exception?", min_length=8,
+                                 max_length=300, placeholder="Staff log only. Omit private player details.")
+
+    def __init__(self, view, button):
+        super().__init__(timeout=180)
+        self.view, self.button = view, button
+
+    async def on_submit(self, interaction):
+        async with self.view.lock:
+            if not await self.view.validate(interaction, self.button):
+                return
+            if len(self.note.value.strip()) < 8:
+                await interaction.response.send_message("Explain your review decision.", ephemeral=True)
+                return
+            self.view.review = self.note.value.strip()
+            self.view.refresh_controls()
+            await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
+
+
 class PeakRatingView(discord.ui.View):
     def __init__(self, service, ticket, actor_id, context, *, test=False):
         super().__init__(timeout=300)
@@ -387,6 +444,9 @@ class PeakRatingView(discord.ui.View):
         self.ticket = ticket
         self.actor_id = actor_id
         self.context = context
+        self.target = ticket.owner_id if ticket else service.target
+        self.ratings = {}
+        self.review = None
         self.test = test
         self.tier = None
         self.proposal = None
@@ -405,9 +465,56 @@ class PeakRatingView(discord.ui.View):
             return False
         return True
 
+    def action(self, label, callback, *, style=discord.ButtonStyle.secondary, disabled=False):
+        button = discord.ui.Button(label=label, style=style, disabled=disabled)
+
+        async def clicked(interaction):
+            async with self.lock:
+                if disabled or self.is_finished() or button not in self.children or interaction.user.id != self.actor_id:
+                    await interaction.response.send_message("Reopen the current staff preview.", ephemeral=True)
+                    return
+                await callback(interaction, button)
+
+        button.callback = clicked
+        self.add_item(button)
+
+    async def manual(self, interaction, button):
+        if await self.validate(interaction, button):
+            self.proposal = PeakProposal(self.target, "", 0, None, None, None, 0, (),
+                                         ("No qualifying Solo/Duo peak. Enter all five ratings and document review.",))
+            self.ratings = {}
+            self.review = None
+            self.refresh_controls()
+            await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def adjust(self, interaction, button):
+        if await self.validate(interaction, button):
+            await interaction.response.send_modal(AdjustRatings(self, button))
+
+    async def review_exception(self, interaction, button):
+        if await self.validate(interaction, button):
+            await interaction.response.send_modal(ReviewException(self, button))
+
+    async def apply(self, interaction, button):
+        await interaction.response.defer()
+        verify = (self.context[0].get("pending_verify") if self.proposal is None
+                  else button.label == "Apply & Verify")
+        try:
+            message = await self.service.apply(interaction, self.ticket, self.context, self.proposal,
+                                               self.ratings, self.review, verify)
+        except (TicketError, ValueError, discord.HTTPException, psycopg.Error) as exc:
+            message = str(exc) if isinstance(exc, ValueError) else self.service.error_message(exc)
+            await interaction.followup.send(message + " Reopen Set Peak Rank to check current status.", ephemeral=True)
+            return
+        self.stop()
+        await interaction.edit_original_response(content=message, embed=None, view=None)
+
     def refresh_controls(self):
         self.clear_items()
-        if self.proposal is None:
+        player = self.context[0] or {}
+        if player.get("retry"):
+            self.action("Retry Discord Sync", self.apply, style=discord.ButtonStyle.success)
+        elif self.proposal is None:
             tier_select = discord.ui.Select(placeholder="Select tier", options=[
                 discord.SelectOption(label=tier, default=tier == self.tier) for tier in (*STANDARD_TIERS, *MASTER_TIERS)
             ])
@@ -442,6 +549,8 @@ class PeakRatingView(discord.ui.View):
 
                 lp_button.callback = open_lp
                 self.add_item(lp_button)
+            if player and hasattr(self.service, "apply"):
+                self.action("No Qualifying Peak", self.manual)
         else:
             change = discord.ui.Button(label="Change Peak", style=discord.ButtonStyle.secondary)
 
@@ -449,12 +558,25 @@ class PeakRatingView(discord.ui.View):
                 async with self.lock:
                     if not await self.validate(interaction, change):
                         return
-                    self.tier = self.proposal = None
+                    self.tier = self.proposal = self.review = None
+                    self.ratings = {}
                     self.refresh_controls()
                     await interaction.response.edit_message(embed=self.embed(), view=self)
 
             change.callback = change_peak
             self.add_item(change)
+            if player and hasattr(self.service, "apply"):
+                self.action("Adjust Ratings", self.adjust)
+                if requires_review(self.context, self.proposal) and not self.review:
+                    self.action("Resolve Review", self.review_exception, disabled=not self.ratings)
+                try:
+                    validate_review(self.context, self.target, self.proposal, self.ratings, self.review)
+                except ValueError:
+                    disabled = True
+                else:
+                    disabled = False
+                self.action("Apply Ratings", self.apply, disabled=disabled, style=discord.ButtonStyle.primary)
+                self.action("Apply & Verify", self.apply, disabled=disabled, style=discord.ButtonStyle.success)
         cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
 
         async def cancel_selection(interaction):
@@ -474,7 +596,9 @@ class PeakRatingView(discord.ui.View):
                 return
             player, _, _, _ = self.context
             try:
-                self.proposal = calculate_peak_proposal(self.ticket.owner_id, player, self.tier, **peak)
+                self.proposal = calculate_peak_proposal(self.target, player, self.tier, **peak)
+                self.ratings = {lane.role: lane.rating for lane in self.proposal.lanes}
+                self.review = None
             except ValueError as exc:
                 await interaction.response.send_message(str(exc), ephemeral=True)
                 return
@@ -483,32 +607,56 @@ class PeakRatingView(discord.ui.View):
 
     def embed(self):
         player, profiles, reasons, _ = self.context
-        embed = discord.Embed(title="Calculated Player Ratings" if self.proposal else "Select Peak Rank",
-                              description=f"Player: <@{self.ticket.owner_id}>\nUse their highest qualifying Solo/Duo peak from the previous 12 months.",
+        embed = discord.Embed(title="Peak Rank Rating Preview" if self.proposal else "Select Peak Rank",
+                              description=f"Player: <@{self.target}>\nUse their highest qualifying Solo/Duo peak from the previous 12 months.",
                               color=discord.Color.blue())
         if self.test:
             embed.title = "TEST MODE — " + embed.title
             embed.description = "Player: TestPlayer (fictional). Enter a peak to exercise the live calculator."
         label = lambda role: "Bot (ADC)" if role == "ADC" else role or "Not recorded"
-        embed.add_field(name="Submitted OP.GG", inline=False,
-                        value=(profile_links(profiles[:1]) + "\nUse View Profiles on the ticket to see the full evidence." if profiles
-                               else "No OP.GG profile submitted."))
+        if profiles:
+            evidence = profile_links(profiles[:1])[:920]
+            if len(profiles) > 1:
+                evidence += "\nReview every submitted account and use the highest qualifying peak."
+            embed.add_field(name="Submitted OP.GG", value=evidence, inline=False)
         if player is not None:
             embed.add_field(name="Queue Preferences", inline=False, value="\n".join(
                 f"{title} — {label(player.get(key))}" for title, key in
                 (("Primary", "primary_role"), ("Secondary", "secondary_role"), ("Avoid", "avoided_role"))
             ))
+        player = player or {}
+        if "approved" in player:
+            embed.add_field(name="Approved OP.GG", value=player["approved"] or "Not linked", inline=False)
+        previous = player.get("role_ratings", {})
         if self.proposal:
-            embed.add_field(name="Solo/Duo Peak", value=self.proposal.peak_rank, inline=False)
-            if self.proposal.lanes:
-                embed.add_field(name="Proposed Role Ratings", inline=False, value="\n".join(
-                    f"{label(lane.role)} — {lane.rank} ({lane.rating})" for lane in self.proposal.lanes
-                ))
+            embed.add_field(name="Solo/Duo Peak", value=self.proposal.peak_rank or "Manual • no qualifying peak", inline=False)
             if self.proposal.review_reasons:
                 embed.add_field(name="Manual Rating Review", inline=False, value="\n".join(self.proposal.review_reasons))
+        if self.ratings:
+            embed.add_field(name="Proposed Role Ratings", inline=False, value=changes(previous, self.ratings))
+            try:
+                total = overall(player, self.ratings)
+                old = rating_label(player["rating"]) + " → " if "rating" in player else ""
+                embed.add_field(name="Overall PCL", value=old + rating_label(total), inline=False)
+            except KeyError:
+                embed.add_field(name="Registration incomplete", value="Correct queue roles before applying.")
+        elif previous:
+            embed.add_field(name="Current Role Ratings", value=changes({}, previous), inline=False)
         if reasons:
             embed.add_field(name="Ticket Review", inline=False, value="\n".join(reasons)[:1024])
-        embed.set_footer(text="Calculation only. Player ratings and verification are unchanged.")
+        if self.review:
+            embed.add_field(name="Staff resolution", value=self.review, inline=False)
+        if player.get("retry"):
+            action = "rank roles and Verified" if player["pending_verify"] else "rank roles only"
+            embed.description = f"Ratings saved for <@{self.target}>. Retry {action} without rewriting ratings."
+        elif player.get("pending"):
+            embed.add_field(name="Previous sync interrupted", value="Data changed. Review again to replace the pending action.")
+        if not player:
+            embed.add_field(name="Registration required", value="Complete Sign Up before assigning ratings.")
+        if player.get("needs_evidence", True) and not any(row[2] for row in profiles):
+            embed.add_field(name="Submission required", value="Have the player submit an identifiable OP.GG profile.")
+        if not player.get("retry"):
+            embed.set_footer(text="Apply replaces all five ratings. Confirm ownership and the highest qualifying peak across all accounts. For Flex-only or unranked history, use No Qualifying Peak.")
         return embed
 
 
@@ -544,6 +692,7 @@ class TicketService:
         self.panel_view = PanelView(self)
         self.ticket_view = TicketView(self)
         self.sandbox = None
+        self.rating_factory = None
 
     def start(self):
         self.store.setup()
@@ -591,9 +740,15 @@ class TicketService:
             raise TicketError("This ticket is pending departure cleanup.")
         return matches[0]
 
-    def signup_is_open(self, interaction):
+    def signup_is_open(self, interaction, ticket=None):
         try:
-            return self.current(interaction).status == "open"
+            ticket = ticket or self.current(interaction)
+            if ticket.status != "open" or ticket.owner_id != interaction.user.id:
+                return False
+            with connect() as conn:
+                verified = conn.execute("""SELECT 1 FROM ticket_intake
+                    WHERE ticket_id = %s AND verified_by IS NOT NULL""", (ticket.id,)).fetchone()
+            return not verified
         except (TicketError, psycopg.Error):
             return False
 
@@ -738,8 +893,17 @@ class TicketService:
         rendered = replace(ticket, status="closed" if render_closed else ("open" if ticket.status == "creating" else ticket.status))
         player = get_player(ticket.owner_id)
         profiles, reasons, verified = intake_display(ticket, player)
-        embed = welcome_embed(rendered, player is not None, profiles, reasons, verified)
+        with connect() as conn:
+            row = conn.execute("""SELECT r.peak, r.ratings FROM ticket_ratings r
+                JOIN ticket_intake i ON i.ticket_id=r.ticket_id
+                WHERE r.ticket_id=%s AND (r.revision=i.revision OR i.verified_by IS NOT NULL)""",
+                (ticket.id,)).fetchone()
+        result = (row[0], json.loads(row[1])) if row else None
+        embed = welcome_embed(rendered, player is not None, profiles, reasons, verified, result)
         view = None if rendered.status == "closed" else self.ticket_view
+        if verified and view:
+            view = TicketView(self)
+            view.peak.disabled = view.signup.disabled = True
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None
@@ -974,8 +1138,7 @@ class TicketService:
             for ticket in self.store.active(guild_id, owner_id):
                 if ticket.status == "open" and self.store.departure_state(ticket) != "pending":
                     with connect() as conn:
-                        ensure_intake(conn, ticket.id)
-                        conn.execute("UPDATE ticket_intake SET verified_by = %s WHERE ticket_id = %s", (actor_id, ticket.id))
+                        mark_verified(conn, ticket, actor_id)
                         ticket_event(conn, ticket, "verified", "Verification completed", {"Moderator": f"<@{actor_id}>"})
             await self.signup_saved(owner_id)
         except psycopg.Error as exc:

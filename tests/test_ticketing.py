@@ -290,6 +290,38 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles WHERE profile_url IS NOT NULL").fetchone(), (1,))
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_review_reasons").fetchone(), (0,))
 
+    async def test_verified_ticket_rejects_previously_open_and_persistent_signup_controls(self):
+        ticket = await self.create_ticket()
+        click = self.ticket_click(ticket, self.guild.owner)
+        await self.service.ticket_view.signup.callback(click)
+        can_continue = self.signup.call_args.kwargs["can_continue"]
+        self.assertTrue(can_continue())
+        await self.service.verification_completed(ticket.guild_id, ticket.owner_id, self.guild.staff.id)
+        self.assertFalse(can_continue())
+        await self.service.ticket_view.signup.callback(click)
+        self.signup.assert_called_once()
+        click.response.send_message.assert_awaited_once()
+
+    async def test_verified_checklist_survives_refresh_and_preserves_management(self):
+        self.player.return_value = {"primary_role": "Mid", "secondary_role": "ADC", "avoided_role": "Jungle"}
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        await self.service.submit_message(self.player_message(ticket, 31, "https://op.gg/lol/summoners/na/Fixture-NA1"))
+        with self.connect() as conn:
+            conn.execute("UPDATE ticket_intake SET verified_by=9 WHERE ticket_id=%s", (ticket.id,))
+            conn.execute("""INSERT INTO ticket_ratings (ticket_id, peak, ratings, revision) SELECT ticket_id, 'Platinum I',
+                '{"Top":1500,"Mid":1900,"Jungle":1500,"ADC":1700,"Support":1500}',revision
+                FROM ticket_intake WHERE ticket_id=%s""", (ticket.id,))
+        await self.service.refresh(self.guild, channel, ticket)
+        message = channel.messages[ticket.welcome_id]
+        embed = str(message.embeds[0].to_dict())
+        for text in ("Verification Complete", "✅ Verified", "✅ Ratings assigned", "Platinum I (1900)"):
+            self.assertIn(text, embed)
+        self.assertTrue(message.view.peak.disabled)
+        self.assertFalse(message.view.close.disabled)
+        self.assertFalse(message.view.claim.disabled)
+        self.assertFalse(self.service.ticket_view.peak.disabled)
+
     async def test_ticket_peak_calculation_is_staff_only_read_only_and_refreshable(self):
         player = {"primary_role": "Mid", "secondary_role": "ADC", "avoided_role": "Jungle",
                   "rating": 800, "season_rating_change": 210}

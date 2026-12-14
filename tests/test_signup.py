@@ -48,6 +48,15 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
             control._values = [value]
             await control.callback(interaction)
 
+    async def test_ticket_verification_while_signup_defers_prevents_write(self):
+        current = Mock(side_effect=[True, False])
+        view = self.namespace['SignupView'](42, current, initial={'primary_role': 'Top'})
+        self.addCleanup(view.stop)
+        click = self.interaction(42)
+        await self.select(view, 1, 'Mid', click)
+        self.namespace['save_player'].assert_not_called()
+        self.assertIn('no longer active', click.followup.send.await_args.args[0])
+
     async def test_slash_and_button_launch_the_same_private_signup(self):
         slash = self.interaction(42)
         await self.namespace['signup'](SimpleNamespace(interaction=slash))

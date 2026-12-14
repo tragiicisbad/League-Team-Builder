@@ -147,6 +147,77 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("Multiple distinct accounts", self.sandbox.context(self.session())[2])
                 await self.sandbox.clear(self.guild, self.admin.id)
 
+    async def test_adjust_apply_verify_reset_and_isolation(self):
+        channel = await self.open()
+        welcome = channel.messages[self.session().welcome_id]
+        click = self.interaction(channel, welcome)
+        await welcome.view.peak.callback(click)
+        view = click.followup.send.call_args.kwargs["view"]
+        self.addCleanup(view.stop)
+
+        async def press(name):
+            click = self.interaction(channel)
+            click.edit_original_response = AsyncMock()
+            await next(item for item in view.children if getattr(item, "label", "") == name).callback(click)
+            return click
+
+        for index, value in enumerate(("Platinum", "I")):
+            select = view.children[index]
+            select._values = [value]
+            await select.callback(self.interaction(channel))
+        self.assertIn("1800", str(view.embed().to_dict()))
+        modal = (await press("Adjust Ratings")).response.send_modal.call_args.args[0]
+        for index, item in enumerate(modal.children):
+            item._value = "1600" if index == 0 else item.default
+        await modal.on_submit(self.interaction(channel))
+        self.assertNotIn("ratings", self.session().state)
+        self.assertEqual(view.ratings["Top"], 1600)
+        applied = await press("Apply & Verify")
+        applied.edit_original_response.assert_awaited_once()
+        self.assertTrue(self.session().state["verified"])
+        self.assertEqual(self.session().state["ratings"]["Top"], 1600)
+        self.assertIn("✅ Verified", str(self.sandbox.embed(self.session()).to_dict()))
+        self.assertTrue(welcome.view.peak.disabled)
+        await welcome.view.signup.callback(self.interaction(channel, welcome))
+        self.signup.assert_not_awaited()
+        with self.connect() as conn:
+            for table in ("ticket_activity", "ticket_intake", "ticket_ratings", "native_tickets"):
+                self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))
+        welcome.delete = AsyncMock()
+        await welcome.view.reset.callback(self.interaction(channel, welcome))
+        self.assertNotIn("verified", self.session().state)
+
+    async def test_manual_unranked_review(self):
+        channel = await self.open("unranked")
+        welcome = channel.messages[self.session().welcome_id]
+        click = self.interaction(channel, welcome)
+        await welcome.view.peak.callback(click)
+        view = click.followup.send.call_args.kwargs["view"]
+        self.addCleanup(view.stop)
+
+        def button(name):
+            return next(i for i in view.children if getattr(i, "label", "") == name)
+
+        await button("No Qualifying Peak").callback(self.interaction(channel))
+        self.assertTrue(button("Apply & Verify").disabled)
+        click = self.interaction(channel)
+        await button("Adjust Ratings").callback(click)
+        modal = click.response.send_modal.call_args.args[0]
+        for field in modal.children:
+            field._value = "900"
+        await modal.on_submit(self.interaction(channel))
+        self.assertTrue(button("Apply & Verify").disabled)
+        await button("Resolve Review").callback(click)
+        modal = click.response.send_modal.call_args.args[0]
+        modal.note._value = "Reviewed unranked fixture"
+        await modal.on_submit(self.interaction(channel))
+        self.assertFalse(button("Apply & Verify").disabled)
+        click.edit_original_response = AsyncMock()
+        await button("Apply & Verify").callback(click)
+        embed = str(self.sandbox.embed(self.session()).to_dict())
+        self.assertIn("no qualifying peak", embed)
+        self.assertNotIn("✅ Peak rank confirmed", embed)
+
     async def test_shared_peak_ui_platinum_master_change_and_cancel(self):
         channel = await self.open()
         welcome = channel.messages[self.session().welcome_id]
