@@ -16,5 +16,6 @@ All three teammates and their AI assistants can edit these Markdown files. For a
 
 - Discord commands and queues live in `bot.py`. Storage lives in `database.py`.
 - Ratings, standings and Riot integration have separate Python modules at the repo root.
+- For native ticket configuration and deployment diagnosis, use the [Railway ticket handoff](../docs/railway-ticket-handoff.md).
 - Check `website/README.md` before changing the site. Include relevant files under `frontend/` and `website/` in your claim.
 - Run relevant tests from `tests/`. For frontend changes run `npm run build` in `frontend/`. Record skipped checks and why.
