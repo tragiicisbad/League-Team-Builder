@@ -13,6 +13,8 @@ from weakref import WeakValueDictionary
 import discord
 import psycopg
 import riot_integration as riot
+from membership import MembershipMonitor
+from ticket_activity import setup_activity
 from ticketing import TicketConfig, TicketError, TicketService
 from season_standings import SeasonStandings
 from discord.ext import commands
@@ -20,6 +22,8 @@ from dotenv import load_dotenv
 
 from database import (
     connect,
+    ACTIVE_LEADERBOARD_PLAYER,
+    membership_guild_id,
     setup_database,
     save_player,
     calculate_overall_from_selected_roles,
@@ -3170,9 +3174,10 @@ async def on_ready():
     global season_standings_board
 
     setup_database()
-    start_native_tickets()
     mayram_ratings.setup()
     riot.setup()
+    start_native_tickets()
+    start_membership_monitor()
     await restore_queue_snapshot()
     if season_standings_board is None:
         season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
@@ -3673,6 +3678,12 @@ async def record_tournament_result(ctx, winner, game, match_id=None):
 async def on_message(message):
     if message.author == bot.user:
         return
+
+    if native_tickets is not None:
+        try:
+            await native_tickets.submit_message(message)
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            native_tickets.error_message(exc)
 
     lowered_content = message.content.lower()
 
@@ -5370,6 +5381,7 @@ class EditRatingsView(discord.ui.View):
             )
             return
 
+        bot.dispatch("ticket_verified", interaction.guild.id, self.target_member.id, interaction.user.id)
         await interaction.response.send_message(
             f"Assigned `{VERIFIED_ROLE_NAME}` to **{self.target_member.display_name}**.",
             ephemeral=True
@@ -6416,16 +6428,16 @@ def get_winrate_page(limit=10, offset=0):
     conn = connect()
     cursor = conn.cursor()
 
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change
-        FROM players
-        WHERE (wins + losses) >= %s
+        FROM players p
+        WHERE {ACTIVE_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
         ORDER BY
             (wins::float / NULLIF((wins + losses), 0)) DESC,
             (wins + losses) DESC,
             rating DESC
         LIMIT %s OFFSET %s
-    """, (MIN_WINRATE_GAMES, limit, offset))
+    """, (membership_guild_id(), MIN_WINRATE_GAMES, limit, offset))
 
     rows = cursor.fetchall()
     conn.close()
@@ -6577,8 +6589,10 @@ async def update_winrate_channel(guild):
 
     except discord.Forbidden:
         print(f"Could not update #{WINRATE_CHANNEL_NAME}: missing permissions.")
+        return False
     except Exception as e:
         print(f"Could not update winrate channel: {e}")
+        return False
 
 
 @bot.command()
@@ -6590,13 +6604,13 @@ def get_leaderboard_page(limit=10, offset=0):
     conn = connect()
     cursor = conn.cursor()
 
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses
-        FROM players
-        WHERE (wins + losses) >= %s
+        FROM players p
+        WHERE {ACTIVE_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
         ORDER BY rating DESC
         LIMIT %s OFFSET %s
-    """, (MIN_LEADERBOARD_GAMES, limit, offset))
+    """, (membership_guild_id(), MIN_LEADERBOARD_GAMES, limit, offset))
 
     rows = cursor.fetchall()
     conn.close()
@@ -6710,6 +6724,72 @@ async def standingspost(ctx):
 
 
 native_tickets = None
+membership_monitor = None
+
+
+async def refresh_membership_boards(guild):
+    winrates_updated = await update_winrate_channel(guild)
+    if season_standings_board is not None:
+        await season_standings_board.update()
+    return winrates_updated
+
+
+def start_membership_monitor():
+    global membership_monitor
+    guild_id = membership_guild_id()
+    if guild_id and membership_monitor is None:
+        with connect() as conn:
+            setup_activity(conn)
+        membership_monitor = MembershipMonitor(bot, guild_id, lambda: native_tickets, refresh_membership_boards)
+        membership_monitor.task = asyncio.create_task(membership_monitor.run())
+
+
+@bot.listen("on_raw_member_remove")
+async def check_departed_member(payload):
+    if membership_monitor is not None and payload.guild_id == membership_monitor.guild_id:
+        guild = bot.get_guild(payload.guild_id)
+        await membership_monitor.check(guild, payload.user.id)
+        if guild is not None and not guild.unavailable:
+            await membership_monitor.flush(guild)
+
+
+@bot.listen("on_member_join")
+async def check_returning_member(member):
+    if membership_monitor is not None and member.guild.id == membership_monitor.guild_id:
+        await membership_monitor.check(member.guild, member.id)
+        await membership_monitor.flush(member.guild)
+
+
+@bot.listen("on_raw_message_edit")
+async def check_ticket_submission_edit(payload):
+    if native_tickets is None or "content" not in payload.data:
+        return
+    try:
+        if not native_tickets.open_ticket_for_channel(payload.guild_id, payload.channel_id):
+            return
+        channel = await bot.fetch_channel(payload.channel_id)
+        message = await channel.fetch_message(payload.message_id)
+        await native_tickets.submit_message(message, edited=True)
+    except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        native_tickets.error_message(exc)
+
+
+@bot.listen("on_raw_message_delete")
+@bot.listen("on_raw_bulk_message_delete")
+async def check_ticket_submission_delete(payload):
+    if native_tickets is None:
+        return
+    try:
+        ids = payload.message_ids if hasattr(payload, "message_ids") else (payload.message_id,)
+        await native_tickets.submission_deleted(payload.guild_id, payload.channel_id, ids)
+    except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        native_tickets.error_message(exc)
+
+
+@bot.listen("on_ticket_verified")
+async def update_ticket_verified(guild_id, owner_id, actor_id):
+    if native_tickets is not None:
+        await native_tickets.verification_completed(guild_id, owner_id, actor_id)
 
 
 def start_native_tickets():

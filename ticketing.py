@@ -8,11 +8,16 @@ import io
 import logging
 import os
 import re
+from secrets import token_hex
 
 import discord
 import psycopg
 
-from database import connect, get_player
+from database import connect, get_player, membership_guild_id
+from membership import is_present
+from ticket_activity import restrict_staff_channel, setup_activity
+from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, save_submission,
+                           setup_intake, ticket_event)
 
 
 logger = logging.getLogger(__name__)
@@ -46,6 +51,8 @@ class TicketConfig:
             raise TicketError("Native Tickets requires valid guild, panel, category, archive and support role IDs.") from exc
         if min(guild, panel, category, archive, *roles) <= 0 or panel == archive or guild in roles:
             raise TicketError("Native Tickets requires distinct panel and archive channels and explicit support roles.")
+        if membership_guild_id() != guild:
+            raise TicketError("The configured ticket and membership guilds must match.")
         return cls(guild, panel, category, archive, roles)
 
 
@@ -105,6 +112,15 @@ class TicketStore:
                     contents BYTEA NOT NULL, PRIMARY KEY (ticket_id, part)
                 )
             """)
+            setup_activity(conn)
+            setup_intake(conn)
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_departures (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), status TEXT NOT NULL,
+                requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TIMESTAMPTZ
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_channel_tokens (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), token TEXT NOT NULL UNIQUE
+            )""")
 
     @contextmanager
     def guard(self, guild_id):
@@ -164,13 +180,46 @@ class TicketStore:
         with connect() as conn:
             row = conn.execute(f"INSERT INTO native_tickets (guild_id, owner_id) VALUES (%s, %s) RETURNING {self.columns}",
                                (guild_id, owner_id)).fetchone()
-            return Ticket(*row)
+            ticket = Ticket(*row)
+            conn.execute("INSERT INTO native_ticket_channel_tokens VALUES (%s, %s)", (ticket.id, token_hex(16)))
+            return ticket
 
-    def update(self, ticket, assignments, *params):
+    def channel_token(self, ticket, *, create=False):
+        with connect() as conn:
+            if create:
+                conn.execute("INSERT INTO native_ticket_channel_tokens VALUES (%s, %s) ON CONFLICT (ticket_id) DO NOTHING",
+                             (ticket.id, token_hex(16)))
+            row = conn.execute("SELECT token FROM native_ticket_channel_tokens WHERE ticket_id = %s", (ticket.id,)).fetchone()
+            return row[0] if row else None
+
+    def update(self, ticket, assignments, *params, event=None):
         with connect() as conn:
             row = conn.execute(f"UPDATE native_tickets SET {assignments} WHERE id = %s RETURNING {self.columns}",
                                (*params, ticket.id)).fetchone()
-            return Ticket(*row)
+            updated = Ticket(*row)
+            if event:
+                ticket_event(conn, updated, *event)
+            return updated
+
+    def log(self, ticket, key, title, details, *, notify=False):
+        with connect() as conn:
+            ticket_event(conn, ticket, key, title, details, notify=notify)
+
+    def departure_state(self, ticket):
+        with connect() as conn:
+            row = conn.execute("SELECT status FROM native_ticket_departures WHERE ticket_id = %s", (ticket.id,)).fetchone()
+            return row[0] if row else None
+
+    def set_departure(self, ticket, state):
+        with connect() as conn:
+            conn.execute("""INSERT INTO native_ticket_departures (ticket_id, status, deleted_at)
+                VALUES (%s, %s, CASE WHEN %s = 'deleted' THEN CURRENT_TIMESTAMP END)
+                ON CONFLICT (ticket_id) DO UPDATE SET status = EXCLUDED.status, deleted_at = EXCLUDED.deleted_at""",
+                         (ticket.id, state, state))
+            if state == "pending":
+                ticket_event(conn, ticket, "departure", "Member departure cleanup queued", {"Action": "Automatic"})
+            elif state == "deleted":
+                ticket_event(conn, ticket, "deleted", "Ticket deleted", {"Reason": "Member left; transcript archived"})
 
 
 def ticket_overwrites(guild, owner, support_roles):
@@ -181,28 +230,55 @@ def ticket_overwrites(guild, owner, support_roles):
     return overwrites
 
 
-def welcome_embed(ticket, signed_up):
+def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False):
+    valid = [profile for profile in profiles if profile[0] and profile[2]]
+    links = [profile for profile in profiles if profile[0]]
     embed = discord.Embed(title="Welcome to the PCL!", color=discord.Color.blue(), description=(
         f"Welcome <@{ticket.owner_id}>! Complete these steps to get verified for custom games.\n\n"
         "**Step 1 — Register Your Roles**\nClick **Sign Up** and select your preferred roles.\n\n"
-        "**Step 2 — Submit Your OP.GG**\nPaste your OP.GG profile link into this ticket for staff.\n\n"
-        "**Step 3 — Verification**\nStaff will review your highest ranked Solo/Duo peak within the previous 12 months."
+        "**Step 2 — Submit Your OP.GG**\nPaste **one profile only**: the account with your highest Solo/Duo peak "
+        "within the past 12 months. Additional alternate accounts are unnecessary.\n\n"
+        "**⚠️ Competitive Integrity Warning**\nKnowingly submitting a lower-rated account to obtain a lower "
+        "PCL rating is considered smurfing and may result in moderation action.\n\n"
+        "**Step 3 — Verification**\nStaff will use your qualifying peak and role preferences to determine ratings."
     ))
     embed.add_field(name="Verification Progress", inline=False, value=(
-        f"{'✅' if signed_up else '⬜'} Signup completed\n⬜ OP.GG received\n"
-        "⬜ Peak rank confirmed\n⬜ Ratings assigned\n⬜ Verified"
+        f"{'✅' if signed_up else '⬜'} Signup completed\n{'✅' if valid else '⬜'} OP.GG received\n"
+        f"⬜ Peak rank confirmed\n⬜ Ratings assigned\n{'✅' if verified else '⬜'} Verified"
     ))
     if ticket.status == "open":
-        embed.add_field(name="Next step", inline=False, value=(
-            "Please paste your OP.GG profile link into this ticket." if signed_up else
-            "Click **Sign Up** below to register your preferred roles."
-        ))
+        if not signed_up:
+            next_step = "Click **Sign Up** below to register your preferred roles."
+        elif valid:
+            next_step = "Profile received. Staff will review the submitted account."
+        else:
+            next_step = "Please paste your highest-rated OP.GG profile link into this ticket."
+            if profiles:
+                next_step += " Use a League of Legends profile showing your Riot ID and tagline."
+        embed.add_field(name="Next step", inline=False, value=next_step)
+    if links:
+        embed.add_field(name="Submitted profile", inline=False, value=profile_links(links[:1]))
+    if len(links) > 1:
+        embed.add_field(name="More profiles", value="Use **View Profiles** to see every submission.", inline=False)
+    if reasons:
+        title = "⚠️ Multiple Accounts Detected" if "Multiple distinct accounts" in reasons else "⚠️ Manual Verification Required"
+        embed.add_field(name=title, inline=False, value=("Staff review is required. For multiple accounts, staff use the highest "
+                        "qualifying Solo/Duo peak across the submissions. Submission alone does not establish smurfing."))
     if ticket.claimed_by:
         embed.add_field(name="Claimed by", value=f"<@{ticket.claimed_by}>")
     if ticket.status in ("closing", "closed"):
-        embed.add_field(name="Status", value=f"{'Closed' if ticket.status == 'closed' else 'Archival pending'} • <@{ticket.closed_by}>")
+        actor = f"<@{ticket.closed_by}>" if ticket.closed_by else "Member departure"
+        embed.add_field(name="Status", value=f"{'Closed' if ticket.status == 'closed' else 'Archival pending'} • {actor}")
     embed.set_footer(text=ticket.marker)
     return embed
+
+
+def profile_links(profiles):
+    rows = []
+    for url, region, name, tag in profiles:
+        label = discord.utils.escape_markdown(f"{name}#{tag}" if name else "Unresolved profile")
+        rows.append(f"[{label} ({region.upper()})]({url})")
+    return "\n".join(rows)
 
 
 class PanelView(discord.ui.View):
@@ -245,6 +321,11 @@ class TicketView(discord.ui.View):
                        custom_id="pcl:tickets:signup:close")
     async def close(self, interaction, button):
         await self.service.run_action(interaction, self.service.confirm_close)
+
+    @discord.ui.button(label="View Profiles", style=discord.ButtonStyle.secondary,
+                       custom_id="pcl:tickets:signup:profiles")
+    async def profiles(self, interaction, button):
+        await self.service.run_action(interaction, self.service.view_profiles)
 
 
 class CloseConfirmation(discord.ui.View):
@@ -313,7 +394,7 @@ class TicketService:
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             content, view = self.error_message(exc), None
         options = {"view": view} if view is not None else {}
-        await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, **options)
+        await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True, **options)
 
     def current(self, interaction):
         guild = self.guild_for(interaction)
@@ -321,6 +402,8 @@ class TicketService:
                                   guild.id, interaction.channel_id, interaction.message.id)
         if not matches or matches[0].status not in ("open", "closing"):
             raise TicketError("This ticket control is no longer active.")
+        if self.store.departure_state(matches[0]) == "pending":
+            raise TicketError("This ticket is pending departure cleanup.")
         return matches[0]
 
     def signup_is_open(self, interaction):
@@ -337,16 +420,10 @@ class TicketService:
 
     async def archive_channel(self, guild):
         archive = await self.channel(guild, self.config.archive_id, discord.TextChannel)
-        if (any(archive.permissions_for(role).view_channel for role in guild.roles
-                if role.id not in self.config.support_ids and not role.permissions.administrator
-                and not (role.is_bot_managed() and role.tags.bot_id == guild.me.id))
-                or any(not isinstance(target, discord.Role) and target.id != guild.me.id and overwrite.view_channel
-                       and (not isinstance(target, discord.Member) or not self.is_staff(target))
-                       for target, overwrite in archive.overwrites.items())):
-            raise TicketError("The transcript archive must be visible only to configured support staff and the bot.")
-        perms = archive.permissions_for(guild.me)
-        if not all((perms.view_channel, perms.read_message_history, perms.send_messages, perms.attach_files)):
-            raise TicketError("The bot needs view, history, send and attachment permissions in the archive.")
+        try:
+            restrict_staff_channel(archive, guild, self.config.support_ids, attachments=True)
+        except ValueError as exc:
+            raise TicketError(str(exc)) from exc
         return archive
 
     async def find_message(self, channel, message_id, marker, *, after=None):
@@ -399,6 +476,10 @@ class TicketService:
                 raise TicketError("Use the current signup ticket panel.")
             existing = self.store.active(guild.id, interaction.user.id)
             if existing:
+                if self.store.departure_state(existing[0]) == "pending":
+                    if not await is_present(guild, interaction.user.id):
+                        raise TicketError("Your previous ticket is pending departure cleanup.")
+                    self.store.set_departure(existing[0], "cancelled")
                 ticket = await self.restore(guild, existing[0])
                 if ticket.status in ("open", "closing"):
                     return f"You already have a signup ticket: <#{ticket.channel_id}>.", None
@@ -408,6 +489,10 @@ class TicketService:
             ticket = await self.restore(guild, ticket)
             if ticket.status != "open":
                 raise TicketError("The ticket could not be opened. Please try again.")
+            if any(role.name == "Verified" for role in interaction.user.roles):
+                with connect() as conn:
+                    add_review(conn, ticket, "Player already has the Verified role")
+                await self.restore(guild, ticket)
             return f"Your signup ticket is ready: <#{ticket.channel_id}>.", None
 
     async def restore(self, guild, ticket):
@@ -418,9 +503,7 @@ class TicketService:
                 return self.store.update(ticket, "status = 'missing'")
         else:
             # Recover a channel created immediately before a crash or database failure.
-            channels = await guild.fetch_channels()
-            channel = next((item for item in channels if isinstance(item, discord.TextChannel)
-                            and item.topic == ticket.marker), None)
+            channel = await self.find_managed_channel(guild, ticket)
             if channel is None:
                 try:
                     owner = await guild.fetch_member(ticket.owner_id)
@@ -429,8 +512,9 @@ class TicketService:
                 category = await self.channel(guild, self.config.category_id, discord.CategoryChannel)
                 roles = self.support_roles(guild)
                 name = re.sub(r"[^a-z0-9_-]+", "-", owner.name.lower()).strip("-") or str(owner.id)
+                token = self.store.channel_token(ticket, create=True)
                 channel = await guild.create_text_channel(
-                    f"signup-ticket-{name}"[:100], category=category, topic=ticket.marker,
+                    f"signup-ticket-{name}"[:100], category=category, topic=f"{ticket.marker} • {token}",
                     overwrites=ticket_overwrites(guild, owner, roles), reason=ticket.marker,
                 )
             ticket = self.store.update(ticket, "channel_id = %s", channel.id)
@@ -438,10 +522,21 @@ class TicketService:
             return await self.archive(guild, channel, ticket)
         return await self.refresh(guild, channel, ticket)
 
+    async def find_managed_channel(self, guild, ticket):
+        token = self.store.channel_token(ticket)
+        marker = f"{ticket.marker} • {token}" if token else ticket.marker
+        matches = [channel for channel in await guild.fetch_channels()
+                   if isinstance(channel, discord.TextChannel) and channel.topic == marker]
+        if len(matches) > 1 or (matches and token is None):
+            raise TicketError("An unconfirmed ticket channel needs staff review before it can be recovered.")
+        return matches[0] if matches else None
+
     async def refresh(self, guild, channel, ticket, *, render_closed=False):
         message = await self.find_message(channel, ticket.welcome_id, ticket.marker, after=ticket.created_at)
         rendered = replace(ticket, status="closed" if render_closed else ("open" if ticket.status == "creating" else ticket.status))
-        embed = welcome_embed(rendered, get_player(ticket.owner_id) is not None)
+        player = get_player(ticket.owner_id)
+        profiles, reasons, verified = intake_display(ticket, player)
+        embed = welcome_embed(rendered, player is not None, profiles, reasons, verified)
         view = None if rendered.status == "closed" else self.ticket_view
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
@@ -454,7 +549,9 @@ class TicketService:
             await message.pin(reason=ticket.marker)
         if ticket.status == "creating" or ticket.welcome_id != message.id:
             status = "open" if ticket.status == "creating" else ticket.status
-            ticket = self.store.update(ticket, "welcome_id = %s, status = %s", message.id, status)
+            event = ("created", "Ticket created", {"Channel name": channel.name,
+                       "Action": "Player opened a signup ticket"}) if ticket.status == "creating" else None
+            ticket = self.store.update(ticket, "welcome_id = %s, status = %s", message.id, status, event=event)
         return ticket
 
     async def claim(self, interaction):
@@ -469,7 +566,8 @@ class TicketService:
             if ticket.claimed_by is not None and ticket.claimed_by != actor.id:
                 raise TicketError(f"This ticket is already claimed by <@{ticket.claimed_by}>.")
             if ticket.claimed_by is None:
-                ticket = self.store.update(ticket, "claimed_by = %s", actor.id)
+                ticket = self.store.update(ticket, "claimed_by = %s", actor.id,
+                                           event=("claimed", "Ticket claimed", {"Moderator": f"<@{actor.id}>"}))
             await self.restore(guild, ticket)
             return "Ticket claimed.", None
 
@@ -494,6 +592,8 @@ class TicketService:
             await self.authorize_close(guild, interaction.user.id, ticket)
             if ticket.status not in ("open", "closing"):
                 raise TicketError("This ticket is no longer open.")
+            if self.store.departure_state(ticket) == "pending":
+                raise TicketError("This ticket is pending departure cleanup.")
             if ticket.status == "open":
                 ticket = self.store.update(ticket, "status = 'closing', closed_by = %s, close_requested_at = CURRENT_TIMESTAMP",
                                            interaction.user.id)
@@ -514,12 +614,22 @@ class TicketService:
         if overwrites != channel.overwrites:
             await channel.edit(overwrites=overwrites, reason=f"Closing {ticket.marker}")
         if not ticket.archive_message_id:
-            ticket = await self.refresh(guild, channel, ticket)
-            archive = await self.archive_channel(guild)
-            archived_id = await self.save_transcript(channel, archive, ticket)
-            ticket = self.store.record_archive(ticket, archived_id)
+            try:
+                ticket = await self.refresh(guild, channel, ticket)
+                archive = await self.archive_channel(guild)
+                archived_id = await self.save_transcript(channel, archive, ticket)
+                ticket = self.store.record_archive(ticket, archived_id)
+            except (TicketError, discord.HTTPException, psycopg.Error):
+                self.store.log(ticket, "archive-failure", "Transcript archival failure",
+                               {"Status": "Pending retry; ticket channel retained"}, notify=True)
+                raise
         ticket = await self.refresh(guild, channel, ticket, render_closed=True)
-        return self.store.update(ticket, "status = 'closed', closed_at = CURRENT_TIMESTAMP")
+        details = {"Closed by": f"<@{ticket.closed_by}>" if ticket.closed_by else "Automatic • Member departure"}
+        if hasattr(ticket.created_at, "timestamp"):
+            minutes = max(0, int((discord.utils.utcnow() - ticket.created_at).total_seconds() / 60))
+            details["Duration"] = f"{minutes} min"
+        return self.store.update(ticket, "status = 'closed', closed_at = CURRENT_TIMESTAMP",
+                                 event=("closed", "Ticket closed", details))
 
     async def save_transcript(self, channel, archive, ticket):
         snapshot = self.store.transcript_parts(ticket)
@@ -570,6 +680,181 @@ class TicketService:
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             self.error_message(exc)  # Periodic recovery refreshes the checklist on failure.
 
+    async def view_profiles(self, interaction):
+        ticket = self.current(interaction)
+        actor = await interaction.guild.fetch_member(interaction.user.id)
+        if actor.id != ticket.owner_id and not self.is_staff(actor):
+            raise TicketError("Only the owner or configured support staff can view these profiles.")
+        rows, reasons, _ = intake_display(ticket, get_player(ticket.owner_id))
+        links = [row for row in rows if row[0]]
+        if not links:
+            return "No supported OP.GG profiles have been recorded.", None
+        lines = profile_links(links).splitlines()
+        chunk = ""
+        for line in lines:
+            if len(chunk) + len(line) >= 1600:
+                await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
+                chunk = ""
+            chunk += f"{line}\n"
+        summary = "Review reasons: " + "; ".join(reasons) if reasons else "URLs received; ownership and historical peak are unconfirmed."
+        return f"{chunk}\n{summary}", None
+
+    def open_ticket_for_channel(self, guild_id, channel_id):
+        if guild_id != self.config.guild_id:
+            return None
+        tickets = self.store.find("guild_id = %s AND channel_id = %s AND status = 'open'", guild_id, channel_id)
+        return tickets[0] if tickets else None
+
+    async def submit_message(self, message, *, edited=False):
+        if message.guild is None or message.author.bot:
+            return
+        if not (getattr(message.channel, "topic", None) or "").startswith("PCL signup ticket #"):
+            return
+        ticket = self.open_ticket_for_channel(message.guild.id, message.channel.id)
+        if ticket is None or message.author.id != ticket.owner_id:
+            return
+        if save_submission(ticket, message, edited=edited,
+                           existing_verified=any(role.name == "Verified" for role in getattr(message.author, "roles", ()))):
+            await self.signup_saved(ticket.owner_id)
+
+    async def submission_deleted(self, guild_id, channel_id, message_ids):
+        ticket = self.open_ticket_for_channel(guild_id, channel_id)
+        if ticket is None:
+            return
+        changed = False
+        with connect() as conn:
+            for message_id in message_ids:
+                changed |= mark_source(conn, ticket, message_id, deleted=True)
+        if changed:
+            await self.signup_saved(ticket.owner_id)
+
+    async def scan_submissions(self, guild, ticket):
+        if not ticket.channel_id or ticket.status != "open":
+            return
+        channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
+        with connect() as conn:
+            ensure_intake(conn, ticket.id)
+            cursor = conn.execute("SELECT scan_cursor FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()[0]
+        after = discord.Object(cursor) if cursor else ticket.created_at
+        async for message in channel.history(limit=40, oldest_first=True, after=after):
+            if message.author.id == ticket.owner_id and not message.author.bot:
+                save_submission(ticket, message, existing_verified=any(
+                    role.name == "Verified" for role in getattr(message.author, "roles", ())
+                ))
+            cursor = message.id
+        if cursor:
+            with connect() as conn:
+                conn.execute("UPDATE ticket_intake SET scan_cursor = %s WHERE ticket_id = %s", (cursor, ticket.id))
+        # Also revisit known sources in small batches to catch offline edits/deletions.
+        with connect() as conn:
+            sources = conn.execute("""SELECT message_id, edited FROM ticket_profile_sources
+                WHERE ticket_id = %s AND NOT deleted ORDER BY checked_at NULLS FIRST, message_id LIMIT 3""",
+                                   (ticket.id,)).fetchall()
+        for message_id, edited in sources:
+            try:
+                message = await channel.fetch_message(message_id)
+            except discord.NotFound as exc:
+                if exc.code != 10008:  # Unknown Message, not missing access or channel.
+                    raise
+                with connect() as conn:
+                    mark_source(conn, ticket, message_id, deleted=True)
+            else:
+                if message.author.id == ticket.owner_id and message.edited_at is not None:
+                    save_submission(ticket, message, edited=not edited)
+            with connect() as conn:
+                conn.execute("UPDATE ticket_profile_sources SET checked_at = CURRENT_TIMESTAMP WHERE ticket_id = %s AND message_id = %s",
+                             (ticket.id, message_id))
+
+    async def verification_completed(self, guild_id, owner_id, actor_id):
+        if guild_id != self.config.guild_id:
+            return
+        try:
+            for ticket in self.store.active(guild_id, owner_id):
+                if ticket.status == "open" and self.store.departure_state(ticket) != "pending":
+                    with connect() as conn:
+                        ensure_intake(conn, ticket.id)
+                        conn.execute("UPDATE ticket_intake SET verified_by = %s WHERE ticket_id = %s", (actor_id, ticket.id))
+                        ticket_event(conn, ticket, "verified", "Verification completed", {"Moderator": f"<@{actor_id}>"})
+            await self.signup_saved(owner_id)
+        except psycopg.Error as exc:
+            self.error_message(exc)
+
+    def departure_tickets(self, guild_id, owner_id):
+        return self.store.find("guild_id = %s AND owner_id = %s AND status <> 'missing' AND "
+                               "NOT EXISTS (SELECT 1 FROM native_ticket_departures d WHERE d.ticket_id = native_tickets.id "
+                               "AND d.status IN ('deleted', 'missing'))", guild_id, owner_id)
+
+    def departure_owners(self, guild_id):
+        with connect() as conn:
+            return [row[0] for row in conn.execute("""SELECT DISTINCT owner_id FROM native_tickets t
+                WHERE t.guild_id = %s AND t.kind = 'signup' AND t.status <> 'missing' AND NOT EXISTS (
+                    SELECT 1 FROM native_ticket_departures d WHERE d.ticket_id = t.id AND d.status IN ('deleted', 'missing')
+                )""", (guild_id,)).fetchall()]
+
+    async def handle_membership(self, guild, tickets, present):
+        for ticket in tickets:
+            try:
+                with self.store.guard(guild.id):
+                    current = self.departure_tickets(guild.id, ticket.owner_id)
+                    ticket = next((item for item in current if item.id == ticket.id), None)
+                    if ticket is None:
+                        continue
+                    if present:
+                        if self.store.departure_state(ticket) in ("pending", "deleting"):
+                            self.store.set_departure(ticket, "cancelled")
+                    else:
+                        if self.store.departure_state(ticket) != "deleting":
+                            self.store.set_departure(ticket, "pending")
+                        await self.cleanup_departure(guild, ticket)
+            except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+                self.error_message(exc)
+
+    async def cleanup_departure(self, guild, ticket):
+        try:
+            if await is_present(guild, ticket.owner_id):
+                self.store.set_departure(ticket, "cancelled")
+                return
+            if ticket.channel_id:
+                try:
+                    channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
+                except discord.NotFound:
+                    channel = None
+            else:
+                channel = await self.find_managed_channel(guild, ticket)
+                if channel:
+                    ticket = self.store.update(ticket, "channel_id = %s", channel.id)
+            if channel is None:
+                requested = self.store.departure_state(ticket) == "deleting"
+                self.store.set_departure(ticket, "deleted" if requested else "missing")
+                if ticket.status != "closed":
+                    self.store.update(ticket, "status = 'missing'")
+                self.store.log(ticket, "departure-missing", "Departure cleanup completed",
+                               {"Channel": "Already missing", "Transcript": "Previously archived" if ticket.archive_message_id else "Unavailable"})
+                return
+            token = self.store.channel_token(ticket)
+            marker = f"{ticket.marker} • {token}" if token else ticket.marker
+            if channel.topic != marker:
+                raise TicketError("Ticket channel marker changed. Staff must review before deletion.")
+            if ticket.status in ("creating", "open"):
+                ticket = self.store.update(ticket, "status = 'closing', closed_by = NULL, close_requested_at = CURRENT_TIMESTAMP")
+            if ticket.status == "closing":
+                ticket = await self.archive(guild, channel, ticket)
+            if not ticket.archive_message_id:
+                raise TicketError("A saved transcript is required before deleting a retained ticket.")
+            archive = await self.archive_channel(guild)
+            await archive.fetch_message(ticket.archive_message_id)
+            # Recheck after potentially slow archival, immediately before deletion.
+            if await is_present(guild, ticket.owner_id):
+                self.store.set_departure(ticket, "cancelled")
+                return
+            self.store.set_departure(ticket, "deleting")
+            await channel.delete(reason=f"{ticket.marker}: member departed; transcript archived")
+            self.store.set_departure(ticket, "deleted")
+        except (TicketError, discord.HTTPException, psycopg.Error):
+            self.store.log(ticket, "departure-failure", "Ticket cleanup failure",
+                           {"Status": "Pending retry or staff intervention; no unarchived channel intentionally deleted"}, notify=True)
+            raise
+
     async def recover(self):
         await self.bot.wait_until_ready()
         while not self.bot.is_closed():
@@ -581,7 +866,10 @@ class TicketService:
                             with self.store.guard(guild.id):
                                 current = self.store.active(guild.id, candidate.owner_id)
                                 if current and current[0].id == candidate.id:
-                                    await self.restore(guild, current[0])
+                                    ticket = current[0]
+                                    if self.store.departure_state(ticket) != "pending":
+                                        ticket = await self.restore(guild, ticket)
+                                        await self.scan_submissions(guild, ticket)
                         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
                             self.error_message(exc)
                 except psycopg.Error as exc:

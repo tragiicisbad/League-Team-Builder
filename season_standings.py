@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import discord
 
-from database import connect
+from database import ACTIVE_LEADERBOARD_PLAYER, connect, membership_guild_id
 
 
 def season_leaders(rows, minimum_games=5):
@@ -69,7 +69,7 @@ class SeasonStandings:
 
     async def update(self):
         async with self.lock:
-            guild = self.bot.get_guild(1515283503657259108)
+            guild = self.bot.get_guild(membership_guild_id() or 1515283503657259108)
             if guild is None:
                 return
             channel = discord.utils.get(guild.text_channels, name='standings')
@@ -80,7 +80,8 @@ class SeasonStandings:
             with connect() as conn:
                 conn.execute('CREATE TABLE IF NOT EXISTS season_standings_posts (channel_id BIGINT PRIMARY KEY, message_id BIGINT NOT NULL)')
                 previous = conn.execute('SELECT message_id FROM season_standings_posts WHERE channel_id=%s', (channel.id,)).fetchone()
-                rows = conn.execute('SELECT discord_id, rating, wins, losses, season_rating_change FROM players').fetchall()
+                rows = conn.execute(f'''SELECT discord_id, rating, wins, losses, season_rating_change
+                    FROM players p WHERE {ACTIVE_LEADERBOARD_PLAYER}''', (membership_guild_id(),)).fetchall()
             embed = build_standings_embed(rows, self.minimum_games)
             if previous:
                 try:
