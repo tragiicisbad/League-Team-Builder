@@ -132,3 +132,14 @@ def intake_display(ticket, player):
                                (ticket.id,)).fetchall()
         verified = conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()[0]
         return profiles, [reason[0] for reason in reasons], bool(verified)
+
+
+def peak_evidence(ticket):
+    """Read calculator evidence without creating or changing onboarding state."""
+    with connect() as conn:
+        revision = conn.execute("SELECT revision FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()
+        profiles = conn.execute("""SELECT profile_url, region, game_name, tag_line FROM ticket_profiles
+            WHERE ticket_id = %s AND profile_url IS NOT NULL ORDER BY submitted_at, identity""", (ticket.id,)).fetchall()
+        reasons = conn.execute("SELECT reason FROM ticket_review_reasons WHERE ticket_id = %s ORDER BY reason",
+                               (ticket.id,)).fetchall()
+        return tuple(profiles), tuple(reason[0] for reason in reasons), revision[0] if revision else 0

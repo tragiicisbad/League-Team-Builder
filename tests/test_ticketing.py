@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
-from ticketing import TicketConfig, TicketError, TicketService, TicketStore
+from ticketing import PeakRatingView, TicketConfig, TicketError, TicketService, TicketStore
 from opgg_profiles import parse_profile, profiles_from_message
 
 
@@ -286,6 +286,75 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles WHERE profile_url IS NOT NULL").fetchone(), (1,))
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_review_reasons").fetchone(), (0,))
+
+    async def test_ticket_peak_calculation_is_staff_only_read_only_and_refreshable(self):
+        player = {"primary_role": "Mid", "secondary_role": "ADC", "avoided_role": "Jungle",
+                  "rating": 800, "season_rating_change": 210}
+        self.player.return_value = player
+        ticket = await self.create_ticket()
+        await self.service.submit_message(self.player_message(ticket, 31, "https://op.gg/lol/summoners/na/Player-NA1"))
+        button = next(button for button in self.service.ticket_view.children if button.label == 'Set Peak Rank')
+        rejected = self.ticket_click(ticket, self.guild.owner)
+        await button.callback(rejected)
+        self.assertIn('Only support staff', rejected.followup.send.call_args.args[0])
+
+        staff = self.ticket_click(ticket, self.guild.staff)
+        staff.response.edit_message = AsyncMock()
+        await button.callback(staff)
+        view = staff.followup.send.call_args.kwargs['view']
+        self.assertIsInstance(view, PeakRatingView)
+        self.addCleanup(view.stop)
+        self.assertIn('Player-NA1', view.embed().fields[0].value)
+        tier = view.children[0]
+        tier._values = ['Platinum']
+        await tier.callback(staff)
+        division = view.children[1]
+        division._values = ['I']
+        await asyncio.gather(division.callback(staff), division.callback(staff))
+        self.assertEqual(view.proposal.player_id, ticket.owner_id)
+        self.assertEqual([lane.rating for lane in view.proposal.lanes], [1500, 1500, 1900, 1700, 1500])
+        self.assertEqual((player['rating'], player['season_rating_change']), (800, 210))
+        staff.response.send_message.assert_awaited_once()
+
+        await view.children[0].callback(staff)  # Change Peak
+        self.assertIsNone(view.proposal)
+        await view.children[-1].callback(staff)
+        self.assertTrue(view.is_finished())
+
+    async def test_peak_session_invalidates_on_changed_preferences_or_closed_ticket(self):
+        self.player.return_value = {'primary_role': 'Mid', 'secondary_role': 'ADC'}
+        ticket = await self.create_ticket()
+        staff = self.ticket_click(ticket, self.guild.staff)
+        original = await self.service.peak_context(staff, ticket)
+        view = PeakRatingView(self.service, ticket, self.guild.staff.id, original)
+        self.addCleanup(view.stop)
+        self.player.return_value['primary_role'] = 'Top'
+        await view.children[0].callback(staff)
+        self.assertIn('preferences or ticket evidence changed', staff.response.send_message.call_args.args[0])
+        self.store.update(ticket, "status = 'closed'")
+        with self.assertRaises(TicketError):
+            await self.service.peak_context(staff, ticket)
+
+    async def test_master_modal_and_permission_revocation(self):
+        self.player.return_value = {'primary_role': 'Mid', 'secondary_role': 'ADC'}
+        ticket = await self.create_ticket()
+        staff = self.ticket_click(ticket, self.guild.staff)
+        staff.response.edit_message = AsyncMock()
+        staff.response.send_modal = AsyncMock()
+        view = PeakRatingView(self.service, ticket, self.guild.staff.id, await self.service.peak_context(staff, ticket))
+        self.addCleanup(view.stop)
+        tier = view.children[0]
+        tier._values = ['Master']
+        await tier.callback(staff)
+        await view.children[1].callback(staff)
+        modal = staff.response.send_modal.call_args.args[0]
+        modal.lp._value = '201'
+        await modal.on_submit(staff)
+        self.assertIn('201–400 LP', view.proposal.peak_rank)
+        self.assertEqual(view.proposal.lanes, ())
+        self.guild.staff.roles = ()
+        await view.children[0].callback(staff)
+        self.assertIn('Only support staff', staff.response.send_message.call_args.args[0])
 
     async def test_recovery_finds_profiles_posted_and_deleted_while_offline(self):
         ticket = await self.create_ticket()

@@ -15,8 +15,9 @@ import psycopg
 
 from database import connect, get_player, membership_guild_id
 from membership import is_present
+from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
 from ticket_activity import restrict_staff_channel, setup_activity
-from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, save_submission,
+from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, peak_evidence, save_submission,
                            setup_intake, ticket_event)
 
 
@@ -327,6 +328,163 @@ class TicketView(discord.ui.View):
     async def profiles(self, interaction, button):
         await self.service.run_action(interaction, self.service.view_profiles)
 
+    @discord.ui.button(label="Set Peak Rank", emoji="📊", style=discord.ButtonStyle.secondary,
+                       custom_id="pcl:tickets:signup:peak")
+    async def peak(self, interaction, button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            ticket = self.service.current(interaction)
+            context = await self.service.peak_context(interaction, ticket)
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            await interaction.followup.send(self.service.error_message(exc), ephemeral=True)
+            return
+        view = PeakRatingView(self.service, ticket, interaction.user.id, context)
+        await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
+
+
+class PeakLPModal(discord.ui.Modal, title="Master+ peak LP"):
+    lp = discord.ui.TextInput(label="Peak LP", placeholder="Enter whole LP, for example 201", max_length=7)
+
+    def __init__(self, view, control):
+        super().__init__(timeout=120)
+        self.view = view
+        self.control = control
+
+    async def on_submit(self, interaction):
+        value = self.lp.value.strip()
+        if not value.isascii() or not value.isdecimal():
+            await interaction.response.send_message("Enter a nonnegative whole-number peak LP value.", ephemeral=True)
+            return
+        await self.view.calculate(interaction, self.control, lp=int(value))
+
+
+class PeakRatingView(discord.ui.View):
+    def __init__(self, service, ticket, actor_id, context):
+        super().__init__(timeout=300)
+        self.service = service
+        self.ticket = ticket
+        self.actor_id = actor_id
+        self.context = context
+        self.tier = None
+        self.proposal = None
+        self.lock = asyncio.Lock()
+        self.refresh_controls()
+
+    async def validate(self, interaction, control):
+        try:
+            if interaction.user.id != self.actor_id or self.is_finished() or control not in self.children:
+                raise TicketError("This peak selection is no longer active for you.")
+            if await self.service.peak_context(interaction, self.ticket) != self.context:
+                self.stop()
+                raise TicketError("Signup preferences or ticket evidence changed. Open Set Peak Rank again.")
+        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+            await interaction.response.send_message(self.service.error_message(exc), ephemeral=True)
+            return False
+        return True
+
+    def refresh_controls(self):
+        self.clear_items()
+        if self.proposal is None:
+            tier_select = discord.ui.Select(placeholder="Select tier", options=[
+                discord.SelectOption(label=tier, default=tier == self.tier) for tier in (*STANDARD_TIERS, *MASTER_TIERS)
+            ])
+
+            async def choose_tier(interaction):
+                async with self.lock:
+                    if not await self.validate(interaction, tier_select):
+                        return
+                    self.tier = tier_select.values[0]
+                    self.refresh_controls()
+                    await interaction.response.edit_message(embed=self.embed(), view=self)
+
+            tier_select.callback = choose_tier
+            self.add_item(tier_select)
+            if self.tier in STANDARD_TIERS:
+                division = discord.ui.Select(placeholder="Select division", options=[
+                    discord.SelectOption(label=value) for value in DIVISIONS
+                ])
+
+                async def choose_division(interaction):
+                    await self.calculate(interaction, division, division=division.values[0])
+
+                division.callback = choose_division
+                self.add_item(division)
+            elif self.tier in MASTER_TIERS:
+                lp_button = discord.ui.Button(label="Enter Peak LP", style=discord.ButtonStyle.primary)
+
+                async def open_lp(interaction):
+                    async with self.lock:
+                        if await self.validate(interaction, lp_button):
+                            await interaction.response.send_modal(PeakLPModal(self, lp_button))
+
+                lp_button.callback = open_lp
+                self.add_item(lp_button)
+        else:
+            change = discord.ui.Button(label="Change Peak", style=discord.ButtonStyle.secondary)
+
+            async def change_peak(interaction):
+                async with self.lock:
+                    if not await self.validate(interaction, change):
+                        return
+                    self.tier = self.proposal = None
+                    self.refresh_controls()
+                    await interaction.response.edit_message(embed=self.embed(), view=self)
+
+            change.callback = change_peak
+            self.add_item(change)
+        cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
+
+        async def cancel_selection(interaction):
+            async with self.lock:
+                if interaction.user.id != self.actor_id or self.is_finished() or cancel not in self.children:
+                    await interaction.response.send_message("This peak selection is no longer active for you.", ephemeral=True)
+                    return
+                self.stop()
+                await interaction.response.edit_message(content="Peak calculation canceled.", embed=None, view=None)
+
+        cancel.callback = cancel_selection
+        self.add_item(cancel)
+
+    async def calculate(self, interaction, control, **peak):
+        async with self.lock:
+            if not await self.validate(interaction, control):
+                return
+            player, _, _, _ = self.context
+            try:
+                self.proposal = calculate_peak_proposal(self.ticket.owner_id, player, self.tier, **peak)
+            except ValueError as exc:
+                await interaction.response.send_message(str(exc), ephemeral=True)
+                return
+            self.refresh_controls()
+            await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    def embed(self):
+        player, profiles, reasons, _ = self.context
+        embed = discord.Embed(title="Calculated Player Ratings" if self.proposal else "Select Peak Rank",
+                              description=f"Player: <@{self.ticket.owner_id}>\nUse their highest qualifying Solo/Duo peak from the previous 12 months.",
+                              color=discord.Color.blue())
+        label = lambda role: "Bot (ADC)" if role == "ADC" else role or "Not recorded"
+        embed.add_field(name="Submitted OP.GG", inline=False,
+                        value=(profile_links(profiles[:1]) + "\nUse View Profiles on the ticket to see the full evidence." if profiles
+                               else "No OP.GG profile submitted."))
+        if player is not None:
+            embed.add_field(name="Queue Preferences", inline=False, value="\n".join(
+                f"{title} — {label(player.get(key))}" for title, key in
+                (("Primary", "primary_role"), ("Secondary", "secondary_role"), ("Avoid", "avoided_role"))
+            ))
+        if self.proposal:
+            embed.add_field(name="Solo/Duo Peak", value=self.proposal.peak_rank, inline=False)
+            if self.proposal.lanes:
+                embed.add_field(name="Proposed Role Ratings", inline=False, value="\n".join(
+                    f"{label(lane.role)} — {lane.rank} ({lane.rating})" for lane in self.proposal.lanes
+                ))
+            if self.proposal.review_reasons:
+                embed.add_field(name="Manual Rating Review", inline=False, value="\n".join(self.proposal.review_reasons))
+        if reasons:
+            embed.add_field(name="Ticket Review", inline=False, value="\n".join(reasons)[:1024])
+        embed.set_footer(text="Calculation only. Player ratings and verification are unchanged.")
+        return embed
+
 
 class CloseConfirmation(discord.ui.View):
     def __init__(self, service, ticket, actor_id):
@@ -411,6 +569,24 @@ class TicketService:
             return self.current(interaction).status == "open"
         except (TicketError, psycopg.Error):
             return False
+
+    async def peak_context(self, interaction, ticket):
+        guild = self.guild_for(interaction)
+        actor = await guild.fetch_member(interaction.user.id)
+        if actor.id == ticket.owner_id or not self.is_staff(actor):
+            raise TicketError("Only support staff can calculate another player's onboarding ratings.")
+        if interaction.channel_id != ticket.channel_id:
+            raise TicketError("Open Set Peak Rank inside the player's ticket.")
+        await self.channel(guild, ticket.channel_id, discord.TextChannel)
+        matches = self.store.find("id = %s AND guild_id = %s AND channel_id = %s AND welcome_id = %s AND status = 'open'",
+                                  ticket.id, guild.id, ticket.channel_id, ticket.welcome_id)
+        if not matches or self.store.departure_state(matches[0]) == "pending":
+            raise TicketError("The open ticket is no longer available for peak selection.")
+        player = get_player(ticket.owner_id)
+        preferences = (None if player is None else
+                       {key: player.get(key) for key in ("primary_role", "secondary_role", "avoided_role")})
+        profiles, reasons, revision = peak_evidence(ticket)
+        return preferences, profiles, reasons, revision
 
     async def channel(self, guild, channel_id, channel_type):
         channel = await guild.fetch_channel(channel_id)
