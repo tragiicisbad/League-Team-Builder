@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-roadmap-02 — Development priorities and approved Tickety retirement
+- By — @70xrightt • Documentation claim #96
+- Changed — Ordered eight roadmap projects, consolidated existing proposals and removed rejected ideas. Tickety retirement awaits operational verification. All feature work remains unclaimed.
+- Verified — Checked task IDs, priority order, retained acceptance and research entries, links, Markdown scope and whitespace. No runtime tests or live operations for this documentation-only edit.
+- Follow-up — See [development priorities](FUTURE.md#development-priorities).
+
 ## 2026-12-15 — 70xrightt-admin-self-01 — Administrator account self-management
 - By — @70xrightt • Claim #91
 - Changed — Guild owners, Discord Administrators and Admin role members may manage their own registration, tickets, ratings, return and OP.GG reviews. Private activity marks self-actions. Confirmed owner closures have a durable recovery checkpoint. See [policy and recovery](../docs/admin-self-management.md).
