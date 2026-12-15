@@ -71,6 +71,8 @@ async def overview(service, guild, prefs):
         if app.ready_check:
             state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
         queue = f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting\n{state}"
+    if getattr(getattr(service.bot, "command_directory", None), "failure", None):
+        data["Directory"] = {"failures": 1}
     if voice := getattr(service.bot, "voice_service", None):
         status, failures = voice.summary()
         if status and queue:

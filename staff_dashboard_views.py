@@ -177,7 +177,8 @@ class Page(discord.ui.View):
         for item in self.children:
             rows.setdefault(item._rendered_row or 0, []).append(item)
         for row, items in sorted(rows.items()):
-            if row == 4:
+            # Preserve all alert actions at Discord's 40-component limit.
+            if row == 4 and box._total_count + 2 + len(items) <= 40:
                 box.add_item(ui.Separator())
             if (row != 4 and len(items) == 1 and isinstance(items[0], ui.Button)
                     and len(box.children) == 2 and isinstance(box.children[1], ui.TextDisplay)):
