@@ -13,8 +13,14 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## 2026-12-14 — 70xrightt-profile-embed-links-01 — Embed approved player profile links
 - By — @70xrightt • 70xrightt-profile-embed-links-01
 - Changed — Show approved OP.GG and League of Graphs links beneath the Overview title. Keep the three navigation buttons and the existing unlinked fallback.
-- Verified — 224 Python tests, frontend regression, compilation and diff checks passed. Coverage includes single-link and unapproved cases, navigation and timeout.
+- Verified — 233 Python tests after syncing #51, frontend regression, compilation and diff checks passed. Coverage includes single-link and unapproved cases, navigation and timeout.
 - Follow-up — Check link rendering and destinations in an isolated Discord guild. Live Discord remains unverified.
+
+## 2026-12-14 — 70xrightt-opgg-channel-discovery-01 — Recover OP.GG discovery from unknown channel types
+- By — @70xrightt • 70xrightt-opgg-channel-discovery-01
+- Changed — On discord.py InvalidData, inspect the authenticated guild inventory and fetch OP.GG matches individually. Count all channels, stop on unsafe or incomplete results and report fallback outcomes privately.
+- Verified — 231 Python tests, frontend regression, compilation and diff checks passed. Used discord.py 2.7.1 with simulated HTTP for unknown types, missing and duplicate destinations, incomplete responses, capacity, privacy and repeated setup.
+- Follow-up — 70xrightt-opgg-setup-acceptance-01. Confirm discovery and resource reuse in Discord after deployment approval.
 
 ## 2026-12-14 — 70xrightt-tickets-reminders-01 — Player inactivity reminders
 - By — @70xrightt • 70xrightt-tickets-reminders-01

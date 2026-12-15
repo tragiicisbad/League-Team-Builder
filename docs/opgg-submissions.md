@@ -34,6 +34,7 @@ Leave **Verified** without an explicit view grant. Unrelated role and member all
 | ⚠️ Warning or ❔ unable to verify | Check the indicated dependency. A failed lookup does not prove absence. |
 | ❌ Blocked | Correct the specific condition, then rerun diagnosis. |
 | Worker stopped, member list unavailable or stale cache | Check startup, the Server Members privileged intent and bot membership. Wait for gateway updates and retry. |
+| Channel compatibility fallback | **Succeeded** means the bulk parser failed and the bot checked a fresh inventory, including unsupported types in the channel count. Normal permission and duplicate checks still apply. **Failed** means discovery stopped before creation. Retry diagnosis and check for an unsupported destination, an incomplete list or a channel that changed during inspection. Leave unrelated channels alone. |
 | Duplicate, renamed or unsafe resources | Review identity, channel type and the overwrite table above. Resolve ambiguity manually without exposing the staff channel. |
 | HTTP 403 or Discord 50013 | Check channel rights and bot hierarchy even with Administrator. For capacity errors, review role or channel limits. |
 | Lock busy | Let the current setup or synchronization finish. Retry once. Persistent failures need the stage and reference. |
