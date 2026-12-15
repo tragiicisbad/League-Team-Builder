@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-onboarding-history-01 — Link ranked accounts and evaluate sample history
+- By — @70xrightt • [PR #24](https://github.com/tragiicisbad/League-Team-Builder/pull/24)
+- Changed — Added League of Graphs links, private account review, and fictional ranked history scenarios. Real peaks remain staff-confirmed.
+- Verified — 151 Python tests, frontend regression, compilation, Git diff checks, and isolated PostgreSQL 17 rating and closure smoke checks passed. Live Discord acceptance remains pending.
+- Follow-up — Qualify an authorized ranked history source under `70xrightt-onboarding-history-provider-01`.
+
 ## 2026-12-14 — 70xrightt-verification-override-01 — Allow staff verification overrides
 - By — @70xrightt • [PR #22](https://github.com/tragiicisbad/League-Team-Builder/pull/22)
 - Changed — Staff can save ratings without OP.GG, confirm a logged manual verification override, and submit private OP.GG evidence without publishing it. Added the noopgg sandbox scenario.
