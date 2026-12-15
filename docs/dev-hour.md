@@ -1,0 +1,26 @@
+# Dev Hour
+
+Dev Hour starts disabled. Deploy the reviewed bot with its existing Railway PostgreSQL DATABASE_URL and updated requirements (tzdata supplies IANA time zones). No new secrets, slash sync, GitHub token or webhook are required. On startup the bot creates dev_hour_settings and dev_hour_posts. Its database user needs table creation, select, insert and update access as well as read access to the existing Community Suggestions tables. Use the existing PCL guild and staff dashboard configuration.
+
+## Discord setup
+
+1. Use an existing text channel named **#dev-hour**. Grant the bot View Channel, Read Message History, Send Messages and Embed Links. Grant intended readers View Channel and Read Message History. Deny Send Messages to readers if the channel should be read-only. The bot never creates channels or changes permissions.
+2. Notifications are optional. For opt-in, create a dedicated role such as Dev Hour Alerts with no permissions or channel overrides. Make it mentionable by the bot. In Discord Server Settings → Onboarding, add an optional notification question with that role as an answer. Members can select or remove it in Channels & Roles. Leave the role ID blank for silent posts. The bot does not assign roles, require Manage Roles, or ping members on edits.
+3. Configure Community Suggestions separately for automatic poll reports. This integration reads only that system's finalized public results. It does not count reactions, private ballots or unrelated Discord polls.
+4. Use the existing private staff panel. If absent, a Discord administrator can run `!staffpanel setup`. If needed run `!staffpanel refresh`. In **Administration & Settings → Dev Hour · Patch notes and polls**, an administrator chooses **Configure and enable**. Enter the existing channel ID, weekday, HH:MM in 24-hour time, IANA zone and optional opt-in role ID. Discord Developer Mode enables Copy ID. The defaults are Sunday, 18:00, America/New_York. Choose **Disable** to pause drafts and deliveries. Existing work is retained. Polls closed before first activation or while paused do not start new announcements.
+5. Dashboard-authorized staff can review notes privately. Use **Add verified live change** only after checking the change is deployed and enabled for players. Enter Overhaul, Feature, Balance or Fix, a concise public description and developer credit. Omit private details, commits, unverified merges and minor internal changes. Use the edit menu to correct or exclude entries, including anything rolled back or disabled. The bot has no deployment feed. Staff confirmation supplies release evidence.
+
+## Publication
+
+Each weekly cutoff groups up to ten queued entries into one private draft visible in Dev Hour. Times follow local daylight saving changes. Missed windows catch up in order on restart. Empty weeks produce nothing. An unapproved draft stays private and blocks the next draft until reviewed. Later entries wait in the queue. Reopen or refresh the dashboard to see the latest preview.
+
+Check the channel, role, credits, release status and preview, then choose **Approve and publish**. Approval queues a frozen copy. A stale preview cannot approve another revision. Versions start at 0.0.0. Overhauls increment major, features and balance changes increment minor, and substantial fixes increment patch. The highest category wins. Retries reuse the exact approved copy and version.
+
+A finalized Yes majority queues a separate post immediately, with the public title, counts, poll link and **Awaiting Admin review**. The existing Admin decision updates that post. If the decision arrives before first delivery, the current status is shown. No, ties and incomplete ballots generate nothing. Polls never become patch notes automatically.
+
+Delivery runs on wake and checks every ten seconds. The dashboard flags failed deliveries. Restore access to the original channel and let the worker retry. An interrupted send is reconciled against bot-authored history by guild and delivery marker before another send. If a known post is deleted or the marker changes, delivery fails closed. Inspect the original post before intervening. A message already in flight may finish when paused.
+
+## Isolated acceptance
+
+Use a test guild and separate database. Verify staff-only access, no backfill, a near-term cutoff, a missed cutoff after restart, the private draft hold, edit and exclusion, stale approval rejection, stable versions and one public post. Test both native and button polls, including wins, ties, incomplete counts, negative outcomes, deferral and a later decision. Compare message IDs. Remove and restore Send Messages and Read Message History. Confirm only the opt-in role is notified once, even with mentions in titles. Verify desktop and mobile presentation. Production release requires independent verification.
+
