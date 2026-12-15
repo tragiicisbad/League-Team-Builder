@@ -166,12 +166,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Players can select two profiles, understand shared filters, and compare available data without exposing private records or implying confidence from too few games.
 - Notes — Depends on stable profile and statistic definitions; optional role statistics depend on `70xrightt-stats-roles-01`. Decide surfaces, visibility, and minimum sample guidance.
 
-#### 70xrightt-stats-season-01 — Produce end-of-season summaries
-- Status — Proposed.
-- Goal — Build player and server summaries from final standings, rating gains, participation, improvement, and supported role statistics.
-- Done when — A completed season can be summarized from preserved records with clear rules for ties, minimum games, and missing metrics.
-- Notes — [Seasonal titles](../docs/seasonal-titles.md) already cover server records, the Hall of Fame and optional ceremonies. Scope further proposals to opt-in personal summaries.
-
 #### 70xrightt-stats-boards-01 — Scope leaderboard filters and snapshots
 - Status — Proposed investigation.
 - Goal — Identify useful additions to current rating, win-rate and seasonal boards, such as per-role rankings, season filters, configurable minimums, progression indicators, historical snapshots or sorting.

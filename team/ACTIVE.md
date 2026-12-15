@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — Native ticket presentation and existing staff verification entry point in ticketing.py, ticket tests and docs.
 - Handoff — Preserve verification rules, returning reviews, durable message identity and staff dashboard.
+
+## 70xrightt-stats-season-01 — PCL Wrapped
+- Owner and branch — @70xrightt • 70xrightt-stats-season-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Private season recaps, prospective observations, release controls, graphics, minimal registration, season and dashboard hooks, documentation and tests.
+- Handoff — Preserve official standings and title rules, command directory and private UI. No live publication or rollover.
