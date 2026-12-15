@@ -2,8 +2,6 @@
 import asyncio
 import seasonal_title_discord as seasonal
 import datetime as dt
-import hashlib
-import json
 import time
 from uuid import uuid4
 
@@ -12,7 +10,8 @@ import opgg_submissions
 from ticket_activity import restrict_staff_channel
 import staff_dashboard_storage as store
 from staff_dashboard_health import InteractionHealth
-from staff_dashboard_views import Denied, Page, Panel, card, private
+from staff_dashboard_views import Dashboard, Denied, Page, Panel, card, private
+import staff_dashboard_layout as ui
 
 MARK = "PCL staff dashboard · "
 
@@ -57,41 +56,38 @@ async def overview(service, guild, prefs):
     data = await asyncio.to_thread(store.summary, guild.id, prefs.get("offset", 0), seasonal.scope(guild))
     try:
         if service.progress_cache is None or time.monotonic() >= service.progress_cache[0]:
-            progress = opgg_submissions.progress(await accounts(app, guild))
+            progress = ui.registration(await accounts(app, guild))
             service.progress_cache = (time.monotonic()+30, progress)
         else:
             progress = service.progress_cache[1]
     except Exception:
-        progress = "⚪ Verified membership unavailable"
-    attention = []
-    for area, key in (("Tickets", "staff"), ("Tickets", "exceptions"), ("Returns", "rank"),
-                      ("Accounts", "pending"), ("Moderation", "reviews"),
-                      ("Recovery", "archival"), ("Recovery", "cleanup")):
-        value = (data.get(area) or {}).get(key)
-        if value:
-            attention.append(f"{area} · {key} **{value}**")
-    check = app.ready_check
-    ready = f"{len(check['confirmed'])}/10" if check else "Inactive"
-    active = bool(app.last_blue_team and app.last_red_team and app.queue_locked)
-    partial = any(v is None for v in data.values()) or progress.startswith("⚪")
-    status = "🟡 Partial data" if partial else "🟢 Gateway ready" if service.bot.is_ready() else "🔴 Reconnecting"
-    embed = card("PCL | STAFF DASHBOARD", f"Prim Customs League  •  {status}")
-    queue_ready = getattr(app, "queue_snapshot_restored", False)
-    embed.add_field(name="🎮 Queue & matches", inline=False, value="⚪ Snapshot unavailable" if not queue_ready else (
-        f"{app.QUEUE_TYPES[app.active_queue_type] if app.queue_message_id else 'No signup'} · "
-        f"**{len(app.player_queue)}/10** · Waiting **{len(app.waitlist_queue)}**\n"
-        f"Ready check · {ready}   |   Active match · {int(active)}"))
-    embed.add_field(name="🎫 Tickets & verification", value=fields(data, "Tickets", "Returns"), inline=False)
-    embed.add_field(name="🔗 OP.GG registration", value=progress + "\n" + fields(data, "Accounts"))
-    embed.add_field(name="🛡️ Operations", value=fields(data, "Moderation", "Season", "Games"))
-    if attention and prefs.get("notifications", True):
-        level = "🔴" if len(attention) >= prefs.get("threshold", 4) else "🟡"
-        embed.add_field(name=level + " Attention required", value="\n".join(attention), inline=False)
+        progress = None
+    queue = None
+    if getattr(app, "queue_snapshot_restored", False):
+        active = app.last_blue_team and app.last_red_team and app.queue_locked
+        state = "Match active" if active else "No active match"
+        if getattr(app, "captain_draft", None):
+            state = "Draft in progress"
+        if app.ready_check:
+            state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
+        queue = f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting\n{state}"
     from staff_dashboard_diagnostics import workers
-    running = list(workers(service).values())
-    embed.add_field(name="⚙️ System", inline=False, value=f"Database responded · Workers {running.count(True)} running "
-                    f"· {running.count(False)} stopped · {running.count(None)} unavailable")
-    return embed
+    return ui.snapshot(data, queue, progress, service.bot.is_ready(), list(workers(service).values()), prefs)
+
+
+async def attention(page, i):
+    cfg = await asyncio.to_thread(store.config, page.guild.id)
+    prefs = cfg["preferences"]
+    model = await overview(page.service, page.guild, prefs)
+    page.embed = card("Attention center")
+    if not model.alerts:
+        page.embed.description = ("No outstanding items." if prefs.get("notifications", True)
+                                  else "Attention summary disabled in Settings.")
+    else:
+        for label, count, route in model.alerts:
+            page.section(f"**{label}** · {count:,}", "Review",
+                         lambda j, route=route: page.service.open(j, page.guild, route, parent=page.refresh))
+    await page.show(i)
 
 
 class Service:
@@ -101,7 +97,7 @@ class Service:
         self.progress_cache = None
         self.wake = asyncio.Event()
         self.sync = asyncio.Lock()
-        self.routes = {}
+        self.routes = {"Attention": attention}
         self.health = InteractionHealth()
         self._view = None
 
@@ -124,10 +120,18 @@ class Service:
             return False
         return True
 
-    def controls_current(self, message):
-        actual = [(item.type, item.custom_id) for row in message.components
-                  for item in row.children if not getattr(item, "disabled", False)]
-        return actual == [(item.type, item.custom_id) for item in self.view.children]
+    def controls_current(self, message, expected):
+        if not ui.managed(message):
+            return False
+        try:
+            actual = discord.ui.LayoutView.from_message(message)
+            return ui.digest(actual.to_components()) == expected
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return False
+
+    def marked(self, msg, guild):
+        return msg.author.id == self.bot.user.id and (
+            msg.content == MARK + str(guild.id) or ui.managed(msg))
 
     async def authorize(self, guild, uid, admin=False, interaction=None, shared=False):
         if not guild or guild.id != self.app.membership_guild_id():
@@ -159,9 +163,9 @@ class Service:
         await asyncio.to_thread(store.finish, i.id, "success", result)
         self.progress_cache = None
         self.wake.set()
-        await i.edit_original_response(content=f"{result} · Ref {i.id}", embed=None, view=None)
+        await i.edit_original_response(view=ui.note(str(result)), allowed_mentions=discord.AllowedMentions.none())
 
-    async def open(self, i, guild, name):
+    async def open(self, i, guild, name, *, parent=None):
         if name in ("Queue", "Matches", "Open queue") and not self.app.queue_snapshot_restored:
             raise Denied("Queue recovery has not completed.")
         if name == "Refresh":
@@ -170,10 +174,11 @@ class Service:
             name = "Home"
         if name == "Home":
             cfg = await asyncio.to_thread(store.config, guild.id)
-            await i.edit_original_response(embed=await overview(self, guild, cfg["preferences"]),
-                                           view=Panel(self, actor=i.user.id))
+            model = await overview(self, guild, cfg["preferences"])
+            await i.edit_original_response(view=Dashboard(self, model, actor=i.user.id),
+                                           allowed_mentions=discord.AllowedMentions.none())
         elif name in self.routes:
-            await self.routes[name](Page(self, guild, i.user.id, name), i)
+            await self.routes[name](Page(self, guild, i.user.id, name, parent=parent), i)
         else:
             raise Denied("Module unavailable in this release.")
 
@@ -183,9 +188,18 @@ class Service:
                 msg = await channel.fetch_message(mid)
             except discord.NotFound:
                 return None
-            if msg.author.id != self.bot.user.id or msg.content != MARK + str(channel.guild.id):
+            if not self.marked(msg, channel.guild) or msg.id != mid:
                 raise Denied("Message ownership mismatch. Inspect the channel.")
             return msg
+
+    async def replace_layout(self, message, view):
+        # Legacy content must be cleared atomically with the V2 flag. Once
+        # migrated, the post can only receive component updates.
+        legacy = {} if ui.managed(message) else dict(content=None, embeds=[], attachments=[])
+        updated = await message.edit(view=view, allowed_mentions=discord.AllowedMentions.none(), **legacy)
+        if (updated.id != message.id or not ui.managed(updated)
+                or not self.controls_current(updated, ui.digest(view.to_components()))):
+            raise Denied("Dashboard edit could not be verified. Check status before retrying.")
 
     async def redact(self, guild, cfg):
         if not cfg["message"]:
@@ -193,8 +207,8 @@ class Service:
         try:
             channel = await guild.fetch_channel(cfg["channel"])
             old = await self.owned(channel, cfg["message"])
-            if old and (old.embeds or old.components):
-                await old.edit(embed=None, view=None)
+            if old:
+                await self.replace_layout(old, ui.note("Staff dashboard inactive.", managed=True))
         except discord.NotFound:
             pass
 
@@ -227,8 +241,8 @@ class Service:
             channel = await checked()
             if actor:
                 self.progress_cache = None
-            embed = await overview(self, guild, prefs)
-            digest = hashlib.sha256(json.dumps(embed.to_dict(), sort_keys=True).encode()).hexdigest()
+            layout = Dashboard(self, await overview(self, guild, prefs))
+            digest = ui.digest(layout.to_components())
             replacing = cfg["channel"] != cid
             msg = None if replacing else await self.owned(channel, cfg["message"])
             if not msg:
@@ -236,12 +250,12 @@ class Service:
                     msg = await self.owned(channel, cfg["placeholder"])
                     if not msg and not cfg["placeholder"]:
                         async for prior in channel.history(limit=None, after=cfg["attempted"]):
-                            if prior.author.id == self.bot.user.id and prior.content == MARK + str(guild.id):
+                            if self.marked(prior, guild):
                                 msg = prior
                                 break
                 if not msg:
                     await save(candidate=cid, placeholder=None, attempted=discord.utils.utcnow()-dt.timedelta(minutes=1))
-                    msg = await channel.send(MARK + str(guild.id))
+                    msg = await channel.send(view=ui.note("Preparing staff dashboard…", managed=True))
                     await save(placeholder=msg.id)
             if actor:
                 await self.authorize(guild, actor, True)
@@ -253,15 +267,8 @@ class Service:
                 # Commit the validated new identity before any sensitive edit.
                 await save(channel=cid, message=msg.id, enabled=True, digest=None, candidate=None, placeholder=None,
                            revision=revision)
-            if digest != cfg["digest"] or not msg.embeds or not self.controls_current(msg):
-                embed.set_footer(text="Last change • PCL operations")
-                embed.description += f"\nLast change <t:{int(discord.utils.utcnow().timestamp())}:R>"
-                # Only the process-wide persistent handler owns these IDs.
-                # A stopped render copy serializes normally without adding a
-                # message-specific listener that could shadow it on refresh.
-                layout = Panel(self)
-                layout.stop()
-                await msg.edit(embed=embed, view=layout)
+            if digest != cfg["digest"] or not self.controls_current(msg, digest):
+                await self.replace_layout(msg, layout)
             await save(channel=cid, message=msg.id, enabled=True, preferences=prefs,
                        revision=revision,
                        refreshed=discord.utils.utcnow(), digest=digest, failure=None,
@@ -319,8 +326,10 @@ class Service:
         async def preview(j, cid):
             dest = validate(self.app, guild, await guild.fetch_channel(cid))
             confirm = Page(self, guild, actor.id, "Setup", admin=True, setup=True)
-            confirm.embed = await overview(self, guild, (cfg or {}).get("preferences", {}))
-            confirm.embed.set_footer(text=f"Publish in #{dest.name} · {cid} · Category synced {dest.permissions_synced}")
+            model = await overview(self, guild, (cfg or {}).get("preferences", {}))
+            confirm.embed = card("PCL | STAFF DASHBOARD", model.preview())
+            confirm.embed.set_footer(text=f"Publish in #{dest.name} • " + (
+                "Inherits category permissions" if dest.permissions_synced else "Custom permissions"))
 
             async def apply(k):
                 await self.mutate(k, confirm, "Publish", lambda _: self.publish(
@@ -352,8 +361,8 @@ class Service:
         if i:
             await page.show(i)
         else:
-            page.button("Cancel", lambda j: j.edit_original_response(content="Cancelled", embed=None, view=None), 4)
-            await actor.send(embed=page.embed, view=page)
+            page.button("Cancel", lambda j: j.edit_original_response(view=ui.note("Cancelled")), 4)
+            await actor.send(view=page.render())
 
     async def command(self, ctx, action=""):
         guild = ctx.guild

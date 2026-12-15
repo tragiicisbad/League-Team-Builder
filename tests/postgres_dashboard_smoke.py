@@ -64,6 +64,17 @@ async def exercise():
     assert all(totals.values()), totals
     assert totals["Tickets"]["open"] == 200 and totals["Season"]["registered"] == 5000
     assert totals["Games"]["completed"] == 10000
+    assert totals["Attention"]["unclaimed"] == 200
+    with panel.connection() as db:
+        db.execute("""INSERT INTO ticket_review_reasons(ticket_id,reason)
+            VALUES (1,'fixture A'),(1,'fixture B')""")
+        db.execute("UPDATE native_tickets SET claimed_by=9 WHERE id=2")
+    buckets = panel.summary(1, verified=[1])["Attention"]
+    assert sum(buckets.values()) == 200 and buckets["exceptions"] == 1, buckets
+    assert buckets["unclaimed"] == 198 and buckets["verification"] == 1
+    with panel.connection() as db:
+        db.execute("DELETE FROM ticket_review_reasons WHERE ticket_id=1")
+    assert panel.summary(1, verified=[1])["Attention"]["exceptions"] == 0
     for category in tickets.FILTERS:
         tickets.listing(1, category, "Oldest", None, None, 0)
     assert tickets.listing(1, "All", "Newest", None, None, 0)[0]["total"] == 200

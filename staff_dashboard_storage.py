@@ -94,9 +94,35 @@ TICKET_JOINS = """FROM native_tickets t LEFT JOIN ticket_intake i ON i.ticket_id
 TICKETS = TICKET_JOINS + " WHERE t.guild_id=%s AND t.status IN ('open','closing','creating')"
 
 
+# Count a ticket once, at its most actionable stage. Include cleanup jobs
+# for closed tickets, but never count a resolved failure from event history.
+ATTENTION = """WITH cases AS (
+ SELECT CASE
+    WHEN j.ticket_id IS NOT NULL AND EXISTS(
+        SELECT FROM ticket_activity e WHERE e.guild_id=t.guild_id AND
+        ((t.archive_message_id IS NULL AND e.event_key='ticket:'||t.id||':archive-failure')
+        OR (t.archive_message_id IS NOT NULL AND
+            e.event_key LIKE 'ticket:'||t.id||':close-cleanup-failure:%%'))) THEN 'cleanup'
+    WHEN t.status<>'open' THEN NULL
+    WHEN EXISTS(SELECT FROM ticket_review_reasons WHERE ticket_id=t.id) THEN 'exceptions'
+    WHEN r.status IN ('pending','hold','syncing') THEN 'returns'
+    WHEN w.state IN ('player','hold') OR i.verified_by IS NOT NULL THEN NULL
+    WHEN t.claimed_by IS NULL THEN 'unclaimed'
+    WHEN w.state='staff' THEN 'staff'
+    ELSE 'verification' END bucket
+ """ + TICKET_JOINS + """
+ LEFT JOIN native_ticket_close_cleanup j ON j.ticket_id=t.id AND j.status IN ('pending','deleting')
+ WHERE t.guild_id=%s AND t.kind='signup' AND (t.status='open' OR j.ticket_id IS NOT NULL)
+) SELECT """ + ", ".join(
+    f"count(*) FILTER(WHERE bucket='{key}') AS {key}"
+    for key in ("cleanup", "exceptions", "returns", "unclaimed", "staff", "verification")
+) + " FROM cases"
+
+
 def summary(guild, offset=0, verified=None):
     today, week = bounds(offset)
     queries = {
+        "Attention": (ATTENTION, guild),
         "Season": (f"""SELECT count(*) registered, count(*) FILTER (WHERE
             {database.SEASONAL_PLAYER} AND wins+losses>0) eligible FROM players p""", guild, guild, verified),
         "Games": ("""SELECT count(*) completed,count(*) FILTER(WHERE date_played >= %s) today,

@@ -81,7 +81,7 @@ async def tickets(page, i, category=None, order="Oldest", owner=None, assigned=N
         page.embed.description += f"\n{'Owner' if owner else 'Assigned to'} <@{owner or assigned}>"
 
     async def browse(j, cat=category, sort=order, who=owner, staff=assigned, pos=0):
-        await tickets(Page(page.service, guild, page.actor, page.module), j, cat, sort, who, staff, pos)
+        await tickets(Page(page.service, guild, page.actor, page.module, parent=page.parent), j, cat, sort, who, staff, pos)
 
     page.refresh = lambda j: browse(j, pos=start)
     page.select("Filter or see totals", {k: k for k in FILTERS}, lambda j, k: browse(j, k, order, None, None), 0)

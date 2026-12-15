@@ -1,11 +1,14 @@
 """Personal navigation. Shared messages only dispatch, never receive private edits."""
 import asyncio
+from uuid import uuid4
+from discord import ui
+from staff_dashboard_layout import ACTIONS, ROOT, TEAL, note
 
 import discord
 from staff_dashboard_health import PREFIX
 
 MODULES = ("Queue", "Matches", "Players", "Tickets", "Verification", "OP.GG",
-           "Moderation", "Statistics", "Activity", "Health", "Settings", "Refresh")
+           "Moderation", "Statistics", "Activity", "Health", "Settings", "Refresh", "Attention")
 
 
 class Denied(Exception):
@@ -79,9 +82,12 @@ class Page(discord.ui.View):
         self.embed = card("PCL · " + module)
         self.refresh = lambda i: service.open(i, guild, module)
         self.spent = False
+        self.layout = None
+        self.context = []
 
     async def guard(self, i):
-        if i.user.id != self.actor or self.is_finished() or i.is_expired():
+        if i.user.id != self.actor or self.is_finished() or i.is_expired() or (
+                self.layout is not None and self.layout.is_finished()):
             raise Denied("Session expired or owned by another user.")
         return await self.service.authorize(self.guild, self.actor, self.admin, None if self.setup else i)
 
@@ -94,6 +100,11 @@ class Page(discord.ui.View):
                               discord.ButtonStyle.secondary)
         b.callback = lambda i: self.run(i, callback, immediate=immediate)
         self.add_item(b)
+
+    def section(self, text, label, callback):
+        button = ui.Button(label=label)
+        button.callback = lambda i: self.run(i, callback)
+        self.context.append(ui.Section(text, accessory=button))
 
     def form(self, title, fields, submit, row=None):
         async def show(i):
@@ -122,13 +133,61 @@ class Page(discord.ui.View):
 
         async def close(j):
             self.stop()
-            await j.edit_original_response(content="Session closed.", embed=None, view=None)
+            await j.edit_original_response(view=note("Session closed."))
 
         self.button("Close", close, 4)
+        layout = self.render()
         if new:
-            return await private(i, embed=self.embed, view=self)
-        return await i.edit_original_response(content=None, embed=self.embed, view=self,
-                                              allowed_mentions=discord.AllowedMentions.none())
+            return await private(i, view=layout)
+        return await i.edit_original_response(view=layout, allowed_mentions=discord.AllowedMentions.none())
+
+    def render(self):
+        # Existing feature builders author a card and use View's row packing.
+        # Only this LayoutView goes on the wire. Keep the original callbacks,
+        # including select state and the live Page.guard authorization.
+        self.layout = ui.LayoutView(timeout=self.timeout)
+        e = self.embed
+        blocks = [e.description or ""]
+        blocks.extend(f"**{f.name}**\n{f.value}" for f in e.fields)
+        if e.footer.text:
+            blocks.append("-# " + e.footer.text)
+        body = "\n\n".join(filter(None, blocks))
+        title = f"## {e.title or self.module}"
+        box = ui.Container(ui.TextDisplay(title), accent_colour=TEAL)
+        if body:
+            if len(body) > 3600:
+                # Keep the full data available privately, including long team
+                # cards. Never truncate the preview of a destructive operation.
+                if title.startswith("## Confirm"):
+                    raise Denied("Preview too long. Use the dedicated workflow.")
+                async def details(j):
+                    for start in range(0, len(body), 3500):
+                        await private(j, view=note(body[start:start+3500]))
+                box.add_item(ui.Section(body[:3350] + "…", accessory=self.detail_button(details)))
+            else:
+                box.add_item(ui.TextDisplay(body))
+        for section in self.context:
+            box.add_item(section)
+        rows = {}
+        for item in self.children:
+            rows.setdefault(item._rendered_row or 0, []).append(item)
+        for row, items in sorted(rows.items()):
+            if row == 4:
+                box.add_item(ui.Separator())
+            if (row != 4 and len(items) == 1 and isinstance(items[0], ui.Button)
+                    and len(box.children) == 2 and isinstance(box.children[1], ui.TextDisplay)):
+                text = box.children[1]
+                box.remove_item(text)
+                box.add_item(ui.Section(text, accessory=items[0]))
+            else:
+                box.add_item(ui.ActionRow(*items))
+        self.layout.add_item(box)
+        return self.layout
+
+    def detail_button(self, callback):
+        button = ui.Button(label="Full details")
+        button.callback = lambda i: self.run(i, callback)
+        return button
 
     async def confirm(self, i, action, preview, execute, target="", previous="", reason=None):
         page = Page(self.service, self.guild, self.actor, self.module, admin=self.admin,
@@ -146,44 +205,68 @@ class Page(discord.ui.View):
         await page.show(i)
 
 
-class Panel(discord.ui.View):
-    def __init__(self, service, *, actor=None):
-        persistent = actor is None
-        self.actor = actor
-        prefix = PREFIX if persistent else "pcl:personal:" + str(actor) + ":"
-        super().__init__(timeout=None if persistent else 450)
-        self.service = service
-        for n, name in enumerate(MODULES):
-            b = discord.ui.Button(label=name, row=n // 3, custom_id=prefix + name,
-                                  style=discord.ButtonStyle.primary if n < 6 else discord.ButtonStyle.secondary)
-            b.callback = lambda i, name=name: self.dispatch(i, name)
-            self.add_item(b)
-        quick = discord.ui.Select(row=4, custom_id=prefix + "quick", placeholder="Quick actions & attention",
-            options=[discord.SelectOption(label=x) for x in ("Open queue", "Find player", "Unclaimed tickets",
-                     "Review OP.GG", "Returning players", "Queue penalties", "Diagnostics", "History", "Action log",
-                     "Awaiting staff", "Exceptions", "Cleanup", "Rank review")])
-        quick.callback = lambda i: self.dispatch(i, None)
-        self.add_item(quick)
-        if not persistent:
-            b = discord.ui.Button(label="Close", row=3)
-            b.callback = lambda i: self.dispatch(i, "Close")
-            self.add_item(b)
-
+class Dispatch:
     async def dispatch(self, i, name):
         shared = self.actor is None
 
         async def guard():
-            if not shared and (self.actor != i.user.id or self.is_finished()):
+            if not shared and (self.actor != i.user.id or self.is_finished() or i.is_expired()):
                 raise Denied("Session expired or owned by another user.")
             await self.service.authorize(i.guild, i.user.id, False, i, shared=shared)
 
         async def open_page():
-            if name == "Close" and not shared:
-                self.stop()
-                return await i.edit_original_response(content="Session closed.", embed=None, view=None)
-            # Read the per-interaction selection after ACK. Select.values is
-            # mutable on the single shared view during concurrent clicks.
+            # Read the per-interaction selection after ACK, never shared Select.values.
             target = name if name is not None else i.data["values"][0]
+            if target == "Close" and not shared:
+                self.stop()
+                return await i.edit_original_response(view=note("Session closed."))
             await self.service.open(i, i.guild, target)
 
         await handle(self.service, i, "shared" if shared else "private", guard, open_page)
+
+
+def menu(prefix, callback, *, personal=False):
+    choices = dict(ACTIONS)
+    if personal:
+        choices["Close"] = "Close session"
+    item = ui.Select(custom_id=prefix + "quick", placeholder="Administration & Settings",
+                     options=[discord.SelectOption(label=label, value=route) for route, label in choices.items()])
+    item.callback = lambda i: callback(i, None)
+    return item
+
+
+class Panel(Dispatch, ui.View):
+    """Never sent. One global ID registry covers both legacy and nested controls."""
+    def __init__(self, service):
+        super().__init__(timeout=None)
+        self.service, self.actor = service, None
+        for n, name in enumerate(MODULES):
+            b = ui.Button(label=name, row=n // 4, custom_id=PREFIX + name)
+            b.callback = lambda i, name=name: self.dispatch(i, name)
+            self.add_item(b)
+        quick = menu(PREFIX, self.dispatch)
+        quick.row = 4
+        self.add_item(quick)
+
+
+class Dashboard(Dispatch, ui.LayoutView):
+    def __init__(self, service, model, *, actor=None):
+        personal = actor is not None
+        super().__init__(timeout=450 if personal else None)
+        self.service, self.actor = service, actor
+        prefix = f"pcl:personal:{uuid4().hex}:" if personal else PREFIX
+        now = int(discord.utils.utcnow().timestamp())
+        box = ui.Container(ui.TextDisplay(f"## PCL | STAFF DASHBOARD\n{model.status} • Updated <t:{now}:R>"),
+                           accent_colour=TEAL, id=None if personal else ROOT)
+        for name, title, text, label in model.sections():
+            if name == "Queue":
+                box.add_item(ui.Separator())
+            button = ui.Button(label=label, custom_id=prefix + name,
+                               style=discord.ButtonStyle.primary if name == "Attention" else discord.ButtonStyle.secondary)
+            button.callback = lambda i, key=name: self.dispatch(i, key)
+            box.add_item(ui.Section(f"**{title}**\n{text}", accessory=button))
+        box.add_item(ui.ActionRow(menu(prefix, self.dispatch, personal=personal)))
+        self.add_item(box)
+        if not personal:
+            # Never shadow the global registry with a per-message listener.
+            self.stop()

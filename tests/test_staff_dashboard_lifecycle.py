@@ -7,8 +7,16 @@ from unittest.mock import AsyncMock, Mock, patch
 import discord
 from test_staff_dashboard import fixture
 import staff_dashboard as sd
-from staff_dashboard_views import Page, Denied, Panel, report
+from staff_dashboard_views import Page, Denied, Dashboard, report
 import staff_dashboard_queue as games
+
+
+def model(value, alerts=None):
+    return sd.ui.Snapshot("Operational", {key: value for key, *_ in sd.ui.SECTIONS}, alerts or [], False)
+
+
+def confirm_button(view):
+    return next(b for b in view.walk_children() if isinstance(b, discord.ui.Button) and b.label.startswith("Confirm"))
 
 
 def interaction(actor=6):
@@ -31,13 +39,17 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
                 self.cfg.update(kwargs)
             yield self.cfg, save
 
-        async def send(content):
+        async def send(content="", view=None):
             mid = len(self.posts)+9
             msg = NS(author=self.g.me, id=mid, content=content, embeds=[], components=[])
 
-            async def edit(embed, view):
-                msg.embeds = [embed] if embed else []
-                msg.components = [view] if view else []
+            async def edit(view, **kwargs):
+                msg.content, msg.embeds = "", []
+                msg.flags = discord.MessageFlags(components_v2=True)
+                msg.components = [discord.components._component_factory(c) for c in view.to_components()]
+                return msg
+            if view:
+                await edit(view)
             msg.edit = AsyncMock(side_effect=edit)
             self.posts[mid] = msg
             return msg
@@ -48,7 +60,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             return self.posts[mid]
 
         async def overview(*args):
-            return sd.card("PCL", self.data)
+            return model(self.data)
 
         self.ch.send.side_effect = send
         self.ch.fetch_message.side_effect = fetch
@@ -70,18 +82,53 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(post.edit.await_count, 2)
         self.assertEqual(len(self.posts), 1)
 
+    async def test_failed_legacy_upgrade_is_retried_in_place(self):
+        legacy = await self.ch.send(sd.MARK + str(self.g.id))
+        legacy.embeds = [sd.card("Legacy")]
+        self.cfg.update(enabled=True, channel=8, message=legacy.id, preferences={"interval": 75})
+        with patch.object(legacy, "edit", AsyncMock(side_effect=discord.RateLimited(2))):
+            with self.assertRaises(discord.RateLimited):
+                await self.s.publish(self.g)
+        self.assertEqual(legacy.embeds[0].title, "Legacy")
+        await self.s.publish(self.g)
+        self.assertEqual(self.cfg["message"], legacy.id)
+        self.assertEqual(self.cfg["preferences"], {"interval": 75})
+        self.assertTrue(sd.ui.managed(legacy))
+        self.assertFalse(legacy.content or legacy.embeds)
+        self.ch.send.assert_awaited_once()
+
+    async def test_v2_marker_and_author_required(self):
+        await self.s.publish(self.g, 8)
+        msg = self.posts[9]
+        for obj, key, value in ((msg, "author", NS(id=300)), (msg.components[0], "id", 99)):
+            with patch.object(obj, key, value), self.assertRaises(Denied):
+                await self.s.publish(self.g)
+        msg.edit.assert_awaited_once()
+        self.ch.send.assert_awaited_once()
+
+    async def test_automatic_alert_appearance_and_removal(self):
+        await self.s.publish(self.g, 8)
+        msg = self.posts[9]
+        with patch.object(sd, "overview", AsyncMock(return_value=model(self.data, [("Exceptions", 3, "Exceptions")]))):
+            await self.s.publish(self.g)
+            self.assertIn("Review (3)", str(msg.components[0].to_dict()))
+        await self.s.publish(self.g)
+        self.assertNotIn("Review (", str(msg.components[0].to_dict()))
+        self.assertEqual(msg.edit.await_count, 3)
+        self.ch.send.assert_awaited_once()
+
     async def test_deleted_post_recovery(self):
         await self.s.publish(self.g, 8)
         self.posts[9] = None
         await self.s.publish(self.g)
         self.assertEqual(self.cfg["message"], 10)
-        self.assertTrue(self.posts[10].embeds)
+        self.assertTrue(sd.ui.managed(self.posts[10]))
 
     async def test_disabled_does_not_reappear(self):
         await self.s.publish(self.g, 8)
         await self.s.publish(self.g, disable=True)
         await self.s.publish(self.g)
-        self.assertFalse(self.posts[9].components)
+        self.assertIn("inactive", str(self.posts[9].components[0].to_dict()))
         self.assertFalse(self.posts[9].embeds)
         self.assertFalse(self.cfg["enabled"])
         self.ch.send.assert_awaited_once()
@@ -105,7 +152,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.ch.history = history
         await self.s.publish(self.g, 8)
         self.ch.send.assert_awaited_once()
-        self.assertTrue(msg.embeds)
+        self.assertTrue(sd.ui.managed(msg))
 
     async def test_destination_becomes_unsafe_during_refresh(self):
         await self.s.publish(self.g, 8)
@@ -146,7 +193,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             await self.s.publish(self.g)
         post.edit = old
         await self.s.publish(self.g)
-        self.assertIn("Changed", post.embeds[0].description)
+        self.assertIn("Changed", str(post.components[0].to_dict()))
         self.ch.send.assert_awaited_once()
 
     async def test_public_after_publication_redacts_only_owned_message(self):
@@ -163,7 +210,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(discord.NotFound):
             await self.s.publish(self.g, 17)
         self.assertEqual(self.cfg["channel"], 8)
-        self.assertTrue(self.posts[9].embeds)
+        self.assertIn("Initial", str(self.posts[9].components[0].to_dict()))
 
     async def test_stale_setting_confirmation(self):
         await self.s.publish(self.g, 8)
@@ -186,7 +233,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         await p.confirm(i, "Clear", "10 active", execute)
         confirm = i.edit_original_response.await_args.kwargs["view"]
         self.s.app.is_admin_member.return_value = False
-        await confirm.children[0].callback(i)
+        await confirm_button(confirm).callback(i)
         execute.assert_not_awaited()
         i.followup.send.assert_awaited_once()
 
@@ -203,9 +250,9 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.g.fetch_member.return_value = NS(id=7)
         await second.guard(interaction(7))
         self.assertFalse(second.is_finished())
-        home = Panel(self.s, actor=7)
+        home = Dashboard(self.s, model("A"), actor=7)
         self.assertTrue(set(b.custom_id for b in self.s.view.children).isdisjoint(
-            b.custom_id for b in home.children))
+            b.custom_id for b in home.walk_children() if b.is_dispatchable()))
 
     async def test_error_redaction(self):
         i = interaction()
@@ -290,19 +337,19 @@ class GameActions(unittest.IsolatedAsyncioTestCase):
             await games.matches(p, i)
             await next(b for b in p.children if getattr(b, "label", None) == label).callback(i)
             confirm = i.edit_original_response.await_args.kwargs["view"]
-            self.assertIn("Blue", confirm.embed.description)
-            self.assertIn("Red", confirm.embed.description)
+            self.assertIn("Blue", str(confirm.to_components()))
+            self.assertIn("Red", str(confirm.to_components()))
             confirmations.append((confirm, i))
         a.record_result.assert_not_awaited()
-        await asyncio.gather(*(v.children[0].callback(i) for v,i in confirmations))
+        await asyncio.gather(*(confirm_button(v).callback(i) for v,i in confirmations))
         a.record_result.assert_awaited_once()
 
     async def test_clear_rejects_changed_waitlist(self):
         confirm = await self.button("Clear")
-        self.assertIn("10 active", confirm.embed.description)
-        self.assertIn("1 waiting", confirm.embed.description)
+        self.assertIn("10 active", str(confirm.to_components()))
+        self.assertIn("1 waiting", str(confirm.to_components()))
         self.a.waitlist_queue[12] = {}
-        await confirm.children[0].callback(interaction())
+        await confirm_button(confirm).callback(interaction())
         self.a.clear_5v5_queue_state_unlocked.assert_not_awaited()
 
     async def test_lock_and_unlock(self):
@@ -311,7 +358,7 @@ class GameActions(unittest.IsolatedAsyncioTestCase):
         a.queue_locked = False
         for label, result in (("Lock", True), ("Unlock", False)):
             confirm = await self.button(label)
-            await confirm.children[0].callback(interaction())
+            await confirm_button(confirm).callback(interaction())
             self.assertEqual(a.queue_locked, result)
         a.refill_active_queue_from_waitlist.assert_called_once()
 

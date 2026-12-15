@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-staff-dashboard-v2-01 — Integrated staff dashboard
+- By — @70xrightt
+- Changed — Upgrade the managed message in place to Components V2. Group controls inside the panel, add private attention review and preserve existing dispatch, permissions and administrative routes. Added the [PCL UI standard](../docs/discord-ui.md).
+- Verified — 369 Python tests, frontend regressions, compilation, diff validation and disposable PostgreSQL checks passed. Discord HTTP and restart behavior simulated.
+- Follow-up — 70xrightt-staff-dashboard-acceptance-01. Run the [isolated walkthrough](../docs/staff-dashboard-testing.md#interaction-recovery-regression-and-smoke-test) before production rollout.
+
 ## 2026-12-15 — 70xrightt-staff-dashboard-fix-01 — Restore dashboard interaction delivery
 - By — @70xrightt
 - Changed — Construct the persistent handler only on the running loop. Preserve existing component IDs, keep edits independent of registration, repair stale controls and report receipt, dispatch, acknowledgement and completion separately.
