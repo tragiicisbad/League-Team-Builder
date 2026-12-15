@@ -133,6 +133,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
+#### 70xrightt-opgg-setup-acceptance-01 — Verify setup recovery in an isolated guild
+- Status — Live acceptance pending for 70xrightt-opgg-setup-fix-01.
+- Goal — Verify private diagnostics, partial setup recovery and member access in Discord with a disposable database.
+- Done when — Complete the [isolated walkthrough](../docs/opgg-submissions.md#isolated-acceptance-walkthrough), including denied access, closed DMs, restart and repeated setup. Record sanitized evidence for any remaining live blocker.
+
 #### 70xrightt-stats-progression-01 — Chart rating progression
 - Status — Proposed.
 - Goal — Visualize available overall, lane and seasonal rating changes over time or per match.
