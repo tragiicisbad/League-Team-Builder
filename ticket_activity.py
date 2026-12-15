@@ -13,6 +13,9 @@ from database import connect
 COLORS = {"Ticket created": 0x57F287, "Verification completed": 0x57F287,
           "Ticket claimed": 0x3498DB, "OP.GG submission received": 0x3498DB,
           "Manual review required": 0xE67E22, "Multiple distinct accounts detected": 0xE67E22,
+          "Waiting for player": 0x3498DB, "Waiting for staff": 0x3498DB, "Ticket on hold": 0xE67E22,
+          "Inactivity reminder issued": 0x3498DB, "Player reminders stopped": 0x95A5A6,
+          "Inactive ticket closure started": 0xE67E22, "Inactive ticket closed": 0x95A5A6,
           "Ticket unclaimed": 0x95A5A6, "Ticket reassigned": 0x3498DB,
           "Ticket rename requested": 0x3498DB, "Ticket renamed": 0x3498DB,
           "Staff confirmed closure": 0x95A5A6, "Ticket deleted": 0x95A5A6}

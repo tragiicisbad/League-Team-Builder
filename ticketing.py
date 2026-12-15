@@ -16,6 +16,7 @@ import discord
 import psycopg
 
 import ticket_completion as completion
+import ticket_reminders as reminders
 from ticket_completion import TicketError
 from database import connect, get_player, membership_guild_id
 from membership import is_present
@@ -146,6 +147,7 @@ class TicketStore:
             setup_activity(conn)
             setup_intake(conn)
             completion.setup(conn)
+            reminders.setup(conn)
             conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_management (
                 ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
                 last_action BIGINT NOT NULL, moderator BIGINT NOT NULL,
@@ -203,11 +205,15 @@ class TicketStore:
             cursor.executemany("INSERT INTO native_ticket_transcript_parts VALUES (%s, %s, %s)",
                                [(ticket.id, number, data) for number, data in parts])
 
-    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None, reason=None):
+    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None, reason=None, inactive=None):
         with connect() as conn:
+            if inactive:
+                reminders.commit_due(conn, ticket, inactive)
+            else:
+                reminders.stop(conn, ticket, "Closure committed")
             if automatic:
                 completion.commit_due(conn, ticket, automatic)
-            else:
+            elif not inactive:
                 completion.supersede(conn, ticket, "Staff confirmed closure", actor_id)
                 ticket_event(conn, ticket, "staff-close", "Staff confirmed closure",
                              {"Moderator": f"<@{actor_id}>", "Reason": reason or "No reason provided"})
@@ -246,13 +252,20 @@ class TicketStore:
             automatic = conn.execute("""UPDATE native_ticket_completion SET state=%s
                 WHERE ticket_id=%s AND state='closing' AND %s IN ('deleted','missing')""",
                 (status, ticket.id, status)).rowcount
+            inactive = conn.execute("""UPDATE native_ticket_waits SET state=%s
+                WHERE ticket_id=%s AND state='closing' AND %s IN ('deleted','missing')""",
+                (status, ticket.id, status)).rowcount
             if status == "deleted":
+                if inactive:
+                    ticket_event(conn, ticket, "inactive-closed", "Inactive ticket closed",
+                                 {"Actor": "System", "Reason": "No response after two reminders"})
                 if automatic:
                     ticket_event(conn, ticket, "auto-complete", "Automatic closure completed",
                                  {"Actor": "System", "Reason": "Verification complete"})
                 ticket_event(conn, ticket, "deleted", "Ticket deleted",
                              {"Closed by": f"<@{ticket.closed_by}>",
-                              "Reason": "Verified signup archived" if automatic else "Staff confirmed closure and transcript archived"})
+                              "Reason": "Inactive ticket archived" if inactive else
+                              "Verified signup archived" if automatic else "Staff confirmed closure and transcript archived"})
             elif status == "missing":
                 if ticket.status != "closed":
                     conn.execute("UPDATE native_tickets SET status='missing' WHERE id=%s", (ticket.id,))
@@ -339,6 +352,7 @@ class TicketStore:
             if not row:
                 raise TicketError("The assignment changed. Reopen staff controls.")
             updated = Ticket(*row)
+            reminders.stop(conn, ticket, "Assignment changed")
             details["Previous assignment"] = f"<@{ticket.claimed_by}>" if ticket.claimed_by else "Unclaimed"
             details["New assignment"] = f"<@{assignee}>" if assignee else "Unclaimed"
             title = "Ticket unclaimed" if not assignee else "Ticket reassigned" if ticket.claimed_by else "Ticket claimed"
@@ -377,6 +391,7 @@ class TicketStore:
                 ON CONFLICT (ticket_id) DO UPDATE SET status = EXCLUDED.status, deleted_at = EXCLUDED.deleted_at""",
                          (ticket.id, state, state))
             if state == "pending":
+                reminders.stop(conn, ticket, "Member departure")
                 completion.supersede(conn, ticket, "Member departure")
                 ticket_event(conn, ticket, "departure", "Member departure cleanup queued", {"Action": "Automatic"})
             elif state == "deleted":
@@ -1016,6 +1031,19 @@ class ManageTicket(discord.ui.View):
         await interaction.response.send_modal(RenameTicket(self))
 
 
+    @discord.ui.button(label="Await Player", style=discord.ButtonStyle.primary, row=2)
+    async def wait_player(self, interaction, button):
+        await self.service.run_action(interaction, self.service.manage_ticket, self, "player")
+
+    @discord.ui.button(label="Await Staff", row=2)
+    async def wait_staff(self, interaction, button):
+        await self.service.run_action(interaction, self.service.manage_ticket, self, "staff")
+
+    @discord.ui.button(label="Hold", row=2)
+    async def hold(self, interaction, button):
+        await self.service.run_action(interaction, self.service.manage_ticket, self, "hold")
+
+
 class RenameTicket(discord.ui.Modal, title="Rename Ticket"):
     name_field = discord.ui.TextInput(label="Channel name (visible to the player)", max_length=100,
                                       placeholder="signup-ticket-review")
@@ -1384,7 +1412,11 @@ class TicketService:
             channel = await self.management_channel(guild, interaction.user.id, ticket)
             self.store.reconcile_rename(ticket, channel)
             view = ManageTicket(self, ticket, self.store.management_version(ticket), channel.name)
-            return "Choose a staff member to take over, release your claim or rename the channel.", view
+            with connect() as conn:
+                row = conn.execute("SELECT state FROM native_ticket_waits WHERE ticket_id=%s", (ticket.id,)).fetchone()
+            status = {"player": "Waiting for player", "hold": "On hold"}.get(row[0] if row else None, "Waiting for staff")
+            return (f"**{status}** · Post a request before selecting Await Player. "
+                    "Await Staff and Hold stop player reminders.", view)
 
     async def manage_ticket(self, interaction, menu, action, value=None):
         guild = self.guild_for(interaction)
@@ -1397,6 +1429,10 @@ class TicketService:
                     or self.store.management_version(original) != menu.version):
                 raise TicketError("These controls are out of date. Reopen Manage Ticket.")
             channel = await self.management_channel(guild, actor, original)
+            if action in ("player", "staff", "hold"):
+                result = await reminders.set_wait(self, original, channel, interaction, action)
+                menu.stop()
+                return result
             if action == "rename":
                 name = value.strip().lower()
                 if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", name):
@@ -1618,6 +1654,8 @@ class TicketService:
             with self.store.guard(guild.id):
                 for ticket in self.store.active(guild.id, owner_id):
                     if ticket.status == "open":
+                        with connect() as conn:
+                            reminders.stop(conn, ticket, "Signup or evidence changed")
                         await self.restore(guild, ticket)
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             self.error_message(exc)  # Periodic recovery refreshes the checklist on failure.
@@ -1649,7 +1687,13 @@ class TicketService:
         if not (getattr(message.channel, "topic", None) or "").startswith("PCL signup ticket #"):
             return
         ticket = self.open_ticket_for_channel(message.guild.id, message.channel.id)
-        if ticket is None or message.author.id != ticket.owner_id:
+        if ticket is None:
+            return
+        with connect() as conn:
+            job = reminders.waiting(conn, ticket)
+            if job and (edited or message.id > job.prompt):
+                reminders.stop(conn, ticket, "Player replied" if message.author.id == ticket.owner_id else "Conversation resumed")
+        if message.author.id != ticket.owner_id:
             return
         if save_submission(ticket, message, edited=edited,
                            existing_verified=any(role.name == "Verified" for role in getattr(message.author, "roles", ()))):
@@ -1814,6 +1858,17 @@ class TicketService:
                                     if self.store.departure_state(ticket) != "pending":
                                         ticket = await self.restore(guild, ticket)
                                         await self.scan_submissions(guild, ticket)
+                                        try:
+                                            await reminders.process(self, guild, ticket)
+                                        except (TicketError, discord.HTTPException, OSError, psycopg.Error) as exc:
+                                            with connect() as conn:
+                                                job = reminders.waiting(conn, ticket)
+                                                if job:
+                                                    if isinstance(exc, (TicketError, discord.Forbidden, discord.NotFound)):
+                                                        reminders.stop(conn, ticket, "Staff review required before restarting")
+                                                    ticket_event(conn, ticket, f"wait-blocked:{job.cycle}:{job.stage}",
+                                                                 "Ticket reminders blocked", {"Actor": "System",
+                                                                 "Check": self.error_message(exc)}, notify=True)
                         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
                             self.error_message(exc)
                 except psycopg.Error as exc:

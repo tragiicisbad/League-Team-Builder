@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import discord
 
 import ticket_completion as completion
+import ticket_reminders as reminders
 
 from ticketing import PeakRatingView, TicketConfig, TicketError, TicketService, TicketStore
 from opgg_profiles import parse_profile, profiles_from_message
@@ -140,10 +141,18 @@ class Channel:
     def permissions_for(self, target):
         if target == self.bot or self.exposed:
             return discord.Permissions.all()
+        if target in self._overwrites:
+            overwrite = self._overwrites[target]
+            return discord.Permissions(view_channel=bool(overwrite.view_channel),
+                                       send_messages=bool(overwrite.send_messages),
+                                       read_message_history=bool(overwrite.read_message_history))
         return discord.Permissions.none()
 
     async def history(self, **kwargs):
-        for message in list(self.messages.values()):
+        messages = list(self.messages.values())
+        if kwargs.get("oldest_first") is False:
+            messages.reverse()
+        for message in messages:
             yield message
 
     async def fetch_message(self, uid):
@@ -231,7 +240,8 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temp.cleanup)
         path = Path(temp.name) / "tickets.db"
         self.connect = lambda: sqlite3.connect(path, factory=SQLiteConnection)
-        for target, value in (("ticketing.connect", self.connect), ("ticket_completion.connect", self.connect), ("ticket_intake.connect", self.connect),
+        for target, value in (("ticketing.connect", self.connect), ("ticket_completion.connect", self.connect),
+                              ("ticket_reminders.connect", self.connect), ("ticket_intake.connect", self.connect),
                               ("ticketing.discord.TextChannel", Channel),
                               ("ticketing.discord.CategoryChannel", Category)):
             patcher = patch(target, value)
@@ -245,6 +255,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.store.setup()
         with self.connect() as conn:
             conn.execute("CREATE TABLE players (discord_id BIGINT PRIMARY KEY)")
+            conn.execute("CREATE TABLE pending_rating_sync (discord_id BIGINT PRIMARY KEY)")
             setup_approved_profiles(conn)
             conn.execute("CREATE TABLE riot_accounts (discord_id BIGINT, game_name TEXT, tag_line TEXT)")
         self.bot = SimpleNamespace(user=self.guild.me, get_guild=lambda uid: self.guild, add_view=Mock())
@@ -731,6 +742,176 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         await self.service.claim(staff)
         _, menu = await self.service.open_management(staff)
         return ticket, menu
+
+    async def wait_fixture(self, *, close=False):
+        clock = patch.object(reminders, "time", return_value=1800000000)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+        config = patch.dict(os.environ, {"NATIVE_TICKETS_INACTIVE_CLOSE_ENABLED": str(close),
+                                        "NATIVE_TICKETS_REMINDER_FIRST_HOURS": "24",
+                                        "NATIVE_TICKETS_REMINDER_SECOND_HOURS": "48",
+                                        "NATIVE_TICKETS_INACTIVE_CLOSE_HOURS": "72"})
+        config.start()
+        self.addCleanup(config.stop)
+        ticket, menu = await self.claimed_ticket()
+        self.player_message(ticket, 500, "Please respond", self.guild.staff)
+        await self.service.manage_ticket(self.ticket_click(ticket, self.guild.staff), menu, "player")
+        return self.store.active(10)[0]
+
+    def wait_state(self, ticket):
+        with self.connect() as conn:
+            return reminders.waiting(conn, ticket)
+
+    async def test_durable_reminders_disabled_closure_and_no_retroactive_enable(self):
+        ticket = await self.wait_fixture()
+        self.assertEqual(self.wait_state(ticket).due, self.clock.return_value + 86400)
+        self.clock.return_value += 86399
+        await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 0)
+        self.clock.return_value += 1
+        await self.recover_once()
+        await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 1)
+        self.clock.return_value += 86400
+        await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 2)
+        self.clock.return_value += 86400
+        with patch.dict(os.environ, {"NATIVE_TICKETS_INACTIVE_CLOSE_ENABLED": "true"}):
+            await self.recover_once()
+        self.assertIsNone(self.wait_state(ticket))
+        self.assertIn(ticket.channel_id, self.guild.channels)
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Inactivity reminder issued'").fetchone(), (2,))
+
+    async def test_reminders_require_explicit_wait_and_stop_after_online_or_offline_reply(self):
+        ticket = await self.wait_fixture(close=True)
+        await self.service.submit_message(self.player_message(ticket, 501, "I need help"))
+        self.assertIsNone(self.wait_state(ticket))
+        staff = self.ticket_click(ticket, self.guild.staff)
+        _, menu = await self.service.open_management(staff)
+        self.player_message(ticket, 502, "Can you reply?", self.guild.staff)
+        await self.service.manage_ticket(staff, menu, "player")
+        self.player_message(ticket, 503, "Yes")
+        self.clock.return_value += 999999
+        await self.recover_once()
+        self.assertIsNone(self.wait_state(ticket))
+        self.assertIsNone(self.store.close_job(ticket))
+
+    async def test_reminders_hold_staff_wait_and_moderator_permissions(self):
+        ticket = await self.wait_fixture(close=True)
+        for state in ("hold", "staff"):
+            staff = self.ticket_click(ticket, self.guild.staff)
+            _, menu = await self.service.open_management(staff)
+            with self.assertRaises(TicketError):
+                await self.service.manage_ticket(self.ticket_click(ticket, self.guild.owner), menu, state)
+            await self.service.manage_ticket(staff, menu, state)
+            self.clock.return_value += 999999
+            await self.recover_once()
+            self.assertIsNone(self.wait_state(ticket))
+            self.assertIsNone(self.store.close_job(ticket))
+
+    async def test_reminders_lost_ack_restart_no_burst_and_guarded_closure(self):
+        ticket = await self.wait_fixture(close=True)
+        channel = self.guild.channels[ticket.channel_id]
+        send = channel.send
+
+        async def interrupted(*args, **kwargs):
+            await send(*args, **kwargs)
+            raise OSError("acknowledgement lost")
+
+        self.clock.return_value += 999999
+        with patch.object(channel, "send", side_effect=interrupted):
+            await self.recover_once()
+        await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 1)
+        self.assertEqual(sum(m.content == "<@30>" for m in channel.messages.values()), 1)
+        self.clock.return_value += 86400
+        await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 2)
+        self.clock.return_value += 86400
+        archive = self.guild.channels[13]
+        archive.exposed = True
+        await self.recover_once()
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertFalse(archive.uploads)
+        archive.exposed = False
+        channel.delete_failure = True
+        await self.recover_once()
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertEqual(len(archive.uploads), 1)
+        channel.delete_failure = False
+        await self.recover_once()
+        self.assertNotIn(channel.id, self.guild.channels)
+        self.assertEqual(len(archive.uploads), 1)
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Inactive ticket closed'").fetchone(), (1,))
+
+    async def test_reminders_review_exception_or_pending_sync_excluded(self):
+        ticket = await self.wait_fixture(close=True)
+        with self.connect() as conn:
+            conn.execute("INSERT INTO ticket_review_reasons VALUES (%s,'manual review')", (ticket.id,))
+        self.clock.return_value += 86400
+        await self.recover_once()
+        self.assertIsNone(self.wait_state(ticket))
+        with self.connect() as conn:
+            conn.execute("DELETE FROM ticket_review_reasons")
+            conn.execute("INSERT INTO pending_rating_sync VALUES (%s)", (ticket.owner_id,))
+        staff = self.ticket_click(ticket, self.guild.staff)
+        _, menu = await self.service.open_management(staff)
+        with self.assertRaises(TicketError):
+            await self.service.manage_ticket(staff, menu, "player")
+
+    async def test_reminders_legacy_claim_and_no_reuse_of_previous_request(self):
+        ticket = await self.create_ticket()
+        ticket = self.store.update(ticket, "claimed_by=%s", self.guild.staff.id)
+        self.player_message(ticket, 501, "Can you confirm?", self.guild.staff)
+        for action in ("player", "hold", "player"):
+            click = self.ticket_click(ticket, self.guild.staff)
+            _, menu = await self.service.open_management(click)
+            if action == "player" and menu.version:
+                with self.assertRaisesRegex(TicketError, "new staff request"):
+                    await self.service.manage_ticket(click, menu, action)
+            else:
+                await self.service.manage_ticket(click, menu, action)
+        self.assertIsNone(self.wait_state(ticket))
+
+    async def test_reminders_conflicting_profile_blocks(self):
+        ticket = await self.wait_fixture(close=True)
+        with self.connect() as conn:
+            conn.execute("""INSERT INTO ticket_profiles VALUES
+                (%s,'fixture','fixture','fixture','na','Fixture','NA1',61,CURRENT_TIMESTAMP)""", (ticket.id,))
+            conn.execute("INSERT INTO riot_accounts VALUES (999,'Fixture','NA1')")
+        self.clock.return_value += 86400
+        await self.recover_once()
+        self.assertIsNone(self.wait_state(ticket))
+        self.assertIsNone(self.store.close_job(ticket))
+
+    async def test_reminders_transfer_ends_wait(self):
+        ticket = await self.wait_fixture(close=True)
+        click = self.ticket_click(ticket, self.guild.staff)
+        _, menu = await self.service.open_management(click)
+        await self.service.manage_ticket(click, menu, "assign", self.guild.other_staff.id)
+        self.assertIsNone(self.wait_state(ticket))
+
+    async def test_reminders_no_closure_if_player_loses_reply_permission(self):
+        ticket = await self.wait_fixture(close=True)
+        for _ in range(2):
+            self.clock.return_value += 86400
+            await self.recover_once()
+        self.assertEqual(self.wait_state(ticket).stage, 2)
+        channel = self.guild.channels[ticket.channel_id]
+        channel._overwrites[self.guild.owner] = discord.PermissionOverwrite(view_channel=True, send_messages=False)
+        self.clock.return_value += 86400
+        await self.recover_once()
+        self.assertIsNone(self.store.close_job(ticket))
+        self.assertIn(channel.id, self.guild.channels)
+        self.assertIsNone(self.wait_state(ticket))
+
+    async def test_reminder_intervals_fail_closed(self):
+        with patch.dict(os.environ, {"NATIVE_TICKETS_REMINDER_FIRST_HOURS": "30",
+                                     "NATIVE_TICKETS_REMINDER_SECOND_HOURS": "29"}):
+            with self.assertRaises(TicketError):
+                reminders.policy()
 
     async def test_assignment_ownership_stale_menus_and_activity(self):
         ticket, menu = await self.claimed_ticket()

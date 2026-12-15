@@ -71,6 +71,33 @@ Native ticket startup creates `native_ticket_management` with the latest staff a
 
 No reopening control is enabled. A deleted channel cannot be restored. If approved, staff would select the original ticket ID, verify the private archive and member identity, and record a private reason. Under the existing guild lock, check pending cleanup and the unique active ticket constraint. Use any existing active ticket or create one new private channel with a fresh ID and managed marker. Link the old and new ticket IDs in staff activity only. Never copy private evidence into the new channel or alter the old transcript. Decide who may authorize a linked case and how to handle abandoned claims before implementing recovery.
 
+## Player inactivity reminders
+
+Tickets default to **Waiting for staff**. A silent ticket alone never starts reminders. The current claimant must post an unedited request in the private channel, then choose **Manage Ticket → Await Player**. The latest human message must be theirs. Reusing a previous request is rejected. The clock starts when staff choose the control.
+
+- **Await Staff** and **Hold** stop reminders and inactivity closure. Starting again requires a new staff request. A player reply, another human message, signup update, reassignment, release or departure also stops the wait.
+- At 24 and 48 hours the bot mentions only the owner in the ticket. Recovery checks roughly every two minutes, matches bot-authored reminder markers after interrupted sends and scans for replies during downtime. Delayed notices keep the full configured gap before the next step.
+- **Inactivity closure is off by default.** If the team approves it later, both the original request and the expiry check must allow it. An enabled wait requires two confirmed notices and at least the final response interval before guarded closure. Enabling the flag cannot enroll a wait that started with it off.
+- Staff review, account conflicts, pending sync, saved ratings awaiting verification, verification countdowns and cleanup take precedence. Missing member access, a changed request or an uncertain ticket identity requires staff review. Check private activity for **Ticket reminders blocked**. Post a fresh request only after resolving the issue.
+- Closure uses the same private transcript and deletion checkpoints as manual closure. Once closure commits, changing reminder settings does not reverse archival or cleanup.
+
+### Optional settings
+
+| Worker variable | Default | Meaning |
+| --- | --- | --- |
+| `NATIVE_TICKETS_REMINDER_FIRST_HOURS` | 24 | Delay before the first reminder |
+| `NATIVE_TICKETS_REMINDER_SECOND_HOURS` | 48 | Target age of the second reminder |
+| `NATIVE_TICKETS_INACTIVE_CLOSE_HOURS` | 72 | Earliest eligible closure age |
+| `NATIVE_TICKETS_INACTIVE_CLOSE_ENABLED` | false | Leave disabled pending team approval |
+
+Use strictly increasing whole hours from 1 to 8760. Invalid thresholds block scheduling. Before changing thresholds, put current waits on hold. Each due time is persisted when its stage starts. A delay in delivery extends the later deadlines.
+
+### Isolated reminder acceptance
+
+1. In an isolated guild and disposable database use 1, 2 and 3 hours. Keep closure off. Confirm an unanswered player message never starts reminders. Have the claimant ask for information and explicitly select **Await Player**. Check two notices, two distinct private events and no deletion after three hours. Restart between notices.
+2. In separate waits, test a reply while offline, a review flag, a missing role, lost player send access, staff reassignment and **Hold**. Verify no inappropriate notice or closure. Check duplicate or stale actions as the owner and another moderator.
+3. Only in an authorized isolated test, enable inactivity closure for a new wait. Verify the final response window, two previous notices, private archive and original-channel deletion. Repeat with archive permissions denied and with a replacement ticket. Restore the disabled setting.
+
 ## Five-minute verification closure
 
 A new **Apply & Verify**, approved missing-profile override or **Assign Verified** following a matching ticket rating save starts one five-minute countdown after successful synchronization. Applying ratings alone, a role observed on startup, older verified tickets, non-ticket actions and administrator simulations never start one. Missing or stale ticket rating evidence leaves the ticket for staff. An unresolved ownership conflict blocks automation.

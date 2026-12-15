@@ -1,6 +1,7 @@
 """Explicit localhost-only acceptance check. Run with the repo root and tests/ on sys.path."""
 
 import asyncio
+import os
 from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -11,6 +12,7 @@ import psycopg
 
 import database
 import riot_integration
+import ticket_reminders as reminders
 from test_ticketing import Category, Channel, Guild, Message
 from ticketing import TicketConfig, TicketError, TicketService, TicketStore
 
@@ -85,7 +87,51 @@ async def exercise():
         for title in ("Ticket claimed", "Ticket reassigned", "Ticket renamed", "Ticket unclaimed", "Staff confirmed closure"):
             assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title=%s", (title,)).fetchone() == (1,)
     assert "Private fixture reason" not in guild.channels[13].uploads[0]
-    print("PostgreSQL staff management, closure and restart checks passed")
+    await check_inactivity(restarted, guild, replacement)
+    print("PostgreSQL staff management, inactivity reminders, closure and restart checks passed")
+
+
+async def check_inactivity(service, guild, ticket):
+    channel = guild.channels[ticket.channel_id]
+    staff = NS(id=201, guild=guild, guild_id=guild.id, user=guild.staff,
+               channel_id=channel.id, message=channel.messages[ticket.welcome_id])
+    await service.claim(staff)
+    ticket, = service.store.active(guild.id)
+    _, menu = await service.open_management(staff)
+    prompt = Message(202, guild.staff, "Please respond")
+    channel.messages[prompt.id] = prompt
+    staff.id = 203
+    with (patch.dict(os.environ, {"NATIVE_TICKETS_INACTIVE_CLOSE_ENABLED": "true",
+                                  "NATIVE_TICKETS_REMINDER_FIRST_HOURS": "1",
+                                  "NATIVE_TICKETS_REMINDER_SECOND_HOURS": "2",
+                                  "NATIVE_TICKETS_INACTIVE_CLOSE_HOURS": "3"}),
+          patch.object(reminders, "time", return_value=1800000000) as clock):
+        await service.manage_ticket(staff, menu, "player")
+        for stage in (1, 2):
+            clock.return_value += 3600
+            service = TicketService(service.bot, service.config, Mock())
+            service.store.setup()
+            with service.store.guard(guild.id):
+                await reminders.process(service, guild, ticket)
+                await reminders.process(service, guild, ticket)
+            with database.connect() as conn:
+                job = reminders.waiting(conn, ticket)
+                assert job.stage == stage
+        clock.return_value += 3600
+        with service.store.guard(guild.id):
+            with database.connect() as conn:
+                conn.execute("INSERT INTO ticket_review_reasons VALUES (%s,'fixture review')", (ticket.id,))
+            with TestCase().assertRaises(TicketError):
+                service.store.begin_close(ticket, guild.me.id, service.config.archive_id, inactive=job)
+            assert not service.store.close_job(ticket)
+            with database.connect() as conn:
+                conn.execute("DELETE FROM ticket_review_reasons WHERE ticket_id=%s", (ticket.id,))
+            await reminders.process(service, guild, ticket)
+        assert channel.id not in guild.channels
+        assert service.store.close_job(ticket).status == "deleted"
+        with database.connect() as conn:
+            for title, count in (("Inactivity reminder issued", 2), ("Inactive ticket closed", 1)):
+                assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title=%s", (title,)).fetchone() == (count,)
 
 
 if __name__ == "__main__":
