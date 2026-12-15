@@ -14,6 +14,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-captains-07 — Show ranks without raw ratings in Captains Draft
 - Owner and branch — @70xrightt • 70xrightt-captains-07
-- Status and last update — In progress • 2026-12-14
+- Status and last update — In review • 2026-12-14
 - Scope — Captains Draft presentation in bot.py and display tests in tests/test_captains.py.
-- Handoff — Preserve approved OP.GG links and numerical rating snapshots.
+- Handoff — 161 Python tests, frontend regression, compilation and diff checks passed. Live Discord display review is pending.
