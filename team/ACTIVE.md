@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-voice-test-01 — Voice lobbies for test-filled queues
+- Owner and branch — @70xrightt • 70xrightt-voice-test-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Voice seed, permissions, recovery, test-result recall in bot.py, lifecycle regression tests and voice docs. No competitive data changes.
+- Handoff — Verify mixed and synthetic-only games including countdown, recall and cleanup.
