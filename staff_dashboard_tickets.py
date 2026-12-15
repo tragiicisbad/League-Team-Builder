@@ -31,11 +31,11 @@ BASE = """WITH active AS (
     EXISTS(SELECT FROM ticket_ratings WHERE ticket_id=t.id) rated,
     EXISTS(SELECT FROM ticket_profiles WHERE ticket_id=t.id) evidence,
     events.archive_failure,events.cleanup_failure,events.archive_failure OR events.cleanup_failure failure
-    """ + store.TICKETS.replace(" WHERE t.guild_id", """ LEFT JOIN LATERAL (
-        SELECT max(created_at) activity,bool_or(title='Transcript archival failure') archive_failure,
+    """ + store.TICKETS.replace(" WHERE t.guild_id", """ LEFT JOIN (
+        SELECT guild_id,split_part(event_key,':',2) tid,max(created_at) activity,bool_or(title='Transcript archival failure') archive_failure,
         bool_or(title='Ticket cleanup failure') cleanup_failure FROM ticket_activity
-        WHERE guild_id=t.guild_id AND event_key LIKE 'ticket:'||t.id||':%%'
-    ) events ON TRUE WHERE t.guild_id""") + " AND t.kind='signup') "
+        WHERE event_key LIKE 'ticket:%%' GROUP BY guild_id,tid
+    ) events ON events.guild_id=t.guild_id AND events.tid=t.id::text WHERE t.guild_id""") + " AND t.kind='signup') "
 
 
 def listing(gid, category, order, owner, assigned, start):

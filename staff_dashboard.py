@@ -342,6 +342,8 @@ class Service:
 
 def register(bot, app):
     service = Service(bot, app)
+    import staff_dashboard_analytics
+    staff_dashboard_analytics.install(service)
     import staff_dashboard_queue
     import staff_dashboard_players
     import staff_dashboard_tickets
