@@ -29,6 +29,7 @@ ACTIONS = {
     "Cleanup": "Recovery & cleanup", "Rank review": "Rank review",
 }
 CATEGORIES = (
+    ("Voice", "failures", "Voice lobbies", "Voice Management"),
     ("Attention", "cleanup", "Recovery & cleanup", "Cleanup"),
     ("Attention", "exceptions", "Ticket exceptions", "Exceptions"),
     ("Attention", "returns", "Returning players", "Returning players"),

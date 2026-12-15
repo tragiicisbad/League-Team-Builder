@@ -5,6 +5,9 @@ import queue_recovery as recovery
 import queue_enforcement as penalties
 import queue_commands
 import staff_dashboard
+import voice_access
+import voice_lobbies
+import voice_controls
 import sys
 import itertools
 import json
@@ -1088,6 +1091,7 @@ ready_retry = 0
 READY_CHECK_SECONDS = 300
 last_blue_team = []
 last_red_team = []
+voice_game = None
 last_teams_message_id = None
 match_revision = 0
 last_teams_channel_id = None
@@ -3520,6 +3524,7 @@ async def on_ready():
     if riot.enabled() or os.getenv("WEBSITE_ENABLED", "false").lower() == "true":
         await start_tournament_service()
 
+    bot.voice_service.start()
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView())
         bot.add_view(QueueRestartView())
@@ -3652,6 +3657,7 @@ def queue_snapshot():
         "locked": queue_locked,
         "blue": last_blue_team, "red": last_red_team,
         "teams_channel": last_teams_channel_id, "teams_message": last_teams_message_id,
+        "voice": globals().get("voice_game") if last_teams_message_id else None,
         "started": queue_started_at.isoformat() if queue_started_at else None,
         "activity": queue_last_activity_at.isoformat() if queue_last_activity_at else None,
         "expires": queue_expire_at.isoformat() if queue_expire_at else None
@@ -3669,6 +3675,8 @@ def save_queue_snapshot():
         conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
                      "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
     last_queue_snapshot = payload
+    if voice := getattr(bot, "voice_service", None):
+        voice.request()
     if panel := getattr(bot, "staff_dashboard", None):
         panel.wake.set()
 
@@ -3725,6 +3733,7 @@ async def retire_interrupted(check):
 
 
 async def restore_queue_snapshot():
+    global voice_game
     global active_queue_type, queue_test_mode
     global queue_snapshot_restored, queue_snapshot_task
     global player_queue, waitlist_queue, queue_message_id, queue_channel_id
@@ -3755,6 +3764,7 @@ async def restore_queue_snapshot():
         last_red_team = state.get("red", [])
         last_teams_channel_id = state.get("teams_channel")
         last_teams_message_id = state.get("teams_message")
+        voice_game = state.get("voice")
         queue_started_at = datetime.fromisoformat(state["started"]) if state["started"] else None
         queue_last_activity_at = datetime.fromisoformat(state["activity"]) if state["activity"] else None
         queue_expire_at = datetime.fromisoformat(state["expires"]) if state["expires"] else None
@@ -4019,7 +4029,10 @@ def website_voice_channels():
         return None
     verified = discord.utils.get(guild.roles, name="Verified")
     channels = []
+    managed = bot.voice_service.managed
     for channel in guild.voice_channels:
+        if voice_access.private_voice(channel, managed):
+            continue
         permissions = channel.permissions_for(verified or guild.default_role)
         if not permissions.view_channel:
             continue
@@ -6013,6 +6026,7 @@ async def teams(ctx):
 
 
 async def generate_teams(ctx, drafted=None):
+    global voice_game
     """
     Builds teams from the active queue, locks the queue, posts result buttons,
     and opens betting on the same teams embed.
@@ -6095,6 +6109,13 @@ async def generate_teams(ctx, drafted=None):
     msg = await ctx.send(embed=embed,view=MatchResultView())
     last_teams_message_id = msg.id
     last_teams_channel_id = ctx.channel.id
+    voice_game = None
+    if "voice_lobbies" in globals():
+        try:
+            voice_game = voice_lobbies.seed(ctx.guild.id, msg.id, active_queue_type, best_blue,
+                                            best_red, queue_test_mode, drafted)
+        except Exception as exc:
+            voice_lobbies.failure("finalize", exc)
     save_queue_snapshot()
 
     if active_queue_type != "mayram":
@@ -6210,6 +6231,8 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
         last_teams_message_id = msg.id
         last_teams_channel_id = ctx.channel.id
 
+    if globals().get("voice_game"):
+        bot.voice_service.swapped(voice_game)
     await open_betting_for_current_match(ctx.guild)
     return True
 
@@ -6257,6 +6280,7 @@ async def result(ctx, winner: str):
 
 
 async def record_result(ctx, winner: str):
+    global voice_game
     """
     Records the winner, updates ratings and streaks, settles betting,
     awards coins, clears played users from queue, and prepares rollback data.
@@ -6396,6 +6420,14 @@ async def record_result(ctx, winner: str):
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
         return
+    # Only after the official result transaction commits. No voice I/O on this path.
+    recall_at = None
+    if globals().get("voice_game"):
+        try:
+            recall_at = bot.voice_service.result(voice_game)
+        except Exception as exc:
+            voice_lobbies.failure("result", exc)
+        voice_game = None
     pending_rollback["match_id"] = saved_match_id
     last_result_rollback = pending_rollback
     for uid, overall in sync:
@@ -6501,6 +6533,8 @@ async def record_result(ctx, winner: str):
 
     active_betting_id = None
 
+    if recall_at:
+        embed.add_field(name="🔊 Voice lobbies", value=f"Returning everyone to General <t:{recall_at}:R>", inline=False)
     await ctx.send(embed=embed)
 
     await update_winrate_channel(ctx.guild)
@@ -6573,6 +6607,8 @@ async def rollback_latest(ctx):
     waitlist_queue = copy.deepcopy(rollback_data["waitlist_queue"])
     queue_locked = True
 
+    global voice_game
+    voice_game = None
     last_teams_message_id = rollback_data.get("last_teams_message_id")
     last_teams_channel_id = rollback_data.get("last_teams_channel_id")
     last_match_history_message_id = rollback_data.get("last_match_history_message_id")
@@ -7251,6 +7287,7 @@ register_history(bot)
 bot.seasonal_standings_service = lambda: season_standings_board
 seasonal_title_discord.register(bot, open_player_card)
 staff_dashboard.register(bot, sys.modules[__name__])
+voice_controls.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
