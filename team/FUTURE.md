@@ -177,3 +177,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Preserved — [70xrightt-devhub-sync-01](https://github.com/tragiicisbad/League-Team-Builder/tree/70xrightt-devhub-sync-01) at `ba687fe1a34a543e6a296144210fa60b346f611c` includes the reporter, schema, tests and agent instructions. Private Site v6 at `0e292d8b77e0a16743733167b85b2a7d860916f3` was published separately. Retain the independent `devhub-reports-v1` history.
 - Evidence — 580 Python tests, frontend, compilation, diff checks and eight Site tests passed. An isolated Worker imported seven signed reports and PR #131 directly. Production previously accepted five reports and showed 90% using cached PR evidence. The shared GitHub quota blocked the latest production refresh.
 - Done when — Confirm a fresh production sync reads current reports, main, PRs, checks and branch pages without cached PR evidence. Verify independent signed updates by tragiicisbad and cxal-dev, correct attribution, no duplicate cards and catch-up after idle. Preserve human decisions. Obtain final approval before merging and remove this handoff when integrated.
+
+## Ticket verification follow-up
+
+#### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
+- Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
+- Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.

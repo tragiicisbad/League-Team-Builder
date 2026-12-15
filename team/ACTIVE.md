@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-ticket-peak-01 — Master+ peak LP autofill
-- Owner and branch — @cxal-dev • cxal-dev/cxal-ticket-peak-01
-- Status and last update — In progress • 2026-12-15
-- Scope — pcl_ratings.py Master+ lane proposals, related tests and docs. Preserve staff review and rating limits.
-- Handoff — Regression checks and PR pending.
