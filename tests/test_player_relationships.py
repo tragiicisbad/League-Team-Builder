@@ -56,6 +56,24 @@ class RelationshipTests(unittest.TestCase):
         self.assertEqual(stats.summarize(games, 1, CURRENT, "Top").games, 0)
         self.assertEqual(stats.pair_stats(games, 1, 2, False, PAST).record.games, 0)
 
+    def test_direct_opponents_for_every_role_on_both_sides(self):
+        games = stats.unique_games([row(roles=tuple("Bot" if x == "ADC" else x for x in LANES))])
+        for i, role in enumerate(LANES):
+            summary = stats.summarize(games, IDS[i], role=role)
+            self.assertEqual(summary.opponents, {IDS[(i+5) % 10]: stats.Record(1, int(i < 5))})
+            self.assertEqual(len(summary.teammates), 4)
+            self.assertEqual(len(stats.summarize(games, IDS[i]).opponents), 5)
+
+    def test_swaps_seasons_missing_and_ambiguous_lanes(self):
+        games = stats.unique_games([
+            row(1, season=PAST), row(2, "red", ids=IDS[:5] + (7, 6) + IDS[7:]),
+            row(3, roles=LANES[:5] + (None,) + LANES[6:]),
+            row(4, roles=LANES[:6] + ("Top",) + LANES[7:])])
+        current = stats.summarize(games, 1, CURRENT, "Top")
+        self.assertEqual(current.opponents, {7: stats.Record(1, 0)})
+        self.assertEqual(current.teammates[2].games, 3)
+        self.assertEqual(stats.summarize(games, 1, PAST, "Top").opponents, {6: stats.Record(1, 1)})
+
     def test_unknown_roles_count_only_unfiltered(self):
         games = stats.unique_games([row(roles=None), row(2, roles=("unknown",) + LANES[1:])])
         self.assertEqual(stats.summarize(games, 1).games, 2)
@@ -217,6 +235,31 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         await self.button(view, "Overview").callback(expired)
         expired.response.send_message.assert_awaited_once()
         self.assertTrue(all(c.disabled for c in view.children))
+
+    async def test_profile_lane_rival_and_frequency_follow_direct_opponents(self):
+        self.games = fixture(11) + stats.unique_games([
+            row(i, "red", ids=IDS[:5] + (11,) + IDS[6:]) for i in range(12, 22)])
+        view = self.view()
+        await self.button(view, ui.TAB).callback(self.click())
+        embed = await self.choose(view, "Selected player's assigned role", "Top")
+        fields = {f.name: f.value for f in embed.fields}
+        self.assertIn("Member11", fields["⚔️ Lane Rival · Top"])
+        self.assertIn("Member6", fields["🔁 Most Frequent Lane Opponent"])
+        for board in ("Rivals", "Frequent Opponents"):
+            listing = await self.choose(view, "Relationship statistics", board)
+            self.assertEqual(len(listing.fields), 2)
+            self.assertNotIn("Member7", str(listing.fields))
+        self.games = fixture(3)
+        small = await self.choose(view, "Relationship statistics", "Overview")
+        rival = next(f for f in small.fields if "Lane Rival" in f.name)
+        self.assertIn("3/10", rival.value)
+        self.registered.remove(6)
+        hidden = await self.choose(view, "Selected player's assigned role", "Top")
+        self.assertIn("No visible Top vs Top", hidden.description)
+        self.assertNotIn("Lane Rival", str(hidden.fields))
+        all_roles = await self.choose(view, "Selected player's assigned role", "All Roles")
+        self.assertNotIn("Lane Rival", str(all_roles.fields))
+        self.assertIn("Most Frequent Opponent", str(all_roles.fields))
 
     async def test_pagination_filters_and_many_archives(self):
         self.games += stats.unique_games([row(n, ids=tuple(range(1, 6)) + tuple(range(11, 16))) for n in range(11, 21)])
