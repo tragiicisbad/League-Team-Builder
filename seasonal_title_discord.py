@@ -1,5 +1,6 @@
 """PCL public title boards, profile integration and requester-bound controls."""
 
+import pcl_ui
 import asyncio
 from collections import Counter
 import logging
@@ -171,7 +172,7 @@ async def collection(view):
         )
 
 
-class BoardView(AnalyticsView):
+class BoardView(pcl_ui.Integrated, AnalyticsView):
     def __init__(self, ctx, mode, target=None):
         super().__init__(ctx.author.id, records=[])
         self.guild = ctx.guild
@@ -184,7 +185,10 @@ class BoardView(AnalyticsView):
 
     async def update(self, i):
         await i.response.defer()
-        await i.edit_original_response(embed=await self.show(), view=self, allowed_mentions=NO_MENTIONS)
+        await i.edit_original_response(**pcl_ui.card(embed=await self.show(),
+            view=self,
+            allowed_mentions=NO_MENTIONS,
+            edit=True))
 
     async def show(self):
         try:
@@ -285,13 +289,17 @@ def register(bot, open_card=None):
             view.message = await ctx.send(view=view, allowed_mentions=NO_MENTIONS)
             return
         view = BoardView(ctx, "live")
-        view.message = await ctx.send(embed=await view.show(), view=view, allowed_mentions=NO_MENTIONS)
+        view.message = await ctx.send(**pcl_ui.card(embed=await view.show(),
+            view=view,
+            allowed_mentions=NO_MENTIONS))
 
     @bot.command(name="halloffame", aliases=["hof"])
     @commands.guild_only()
     async def halloffame(ctx):
         view = BoardView(ctx, "hall")
-        view.message = await ctx.send(embed=await view.show(), view=view, allowed_mentions=NO_MENTIONS)
+        view.message = await ctx.send(**pcl_ui.card(embed=await view.show(),
+            view=view,
+            allowed_mentions=NO_MENTIONS))
 
     import seasonal_title_admin
 

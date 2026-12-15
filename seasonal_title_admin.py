@@ -1,5 +1,6 @@
 """Private explicit administration. No interface accepts a winner or an arbitrary score."""
 
+import pcl_ui
 import asyncio
 import logging
 import time
@@ -26,14 +27,17 @@ async def publish(ctx, board):
         post = await channel.fetch_message(mid)
         if post.author.id != ctx.bot.user.id:
             raise store.Changed()
-        await post.edit(embed=embed, allowed_mentions=NO_MENTIONS)
+        await post.edit(**pcl_ui.card(embed=embed,
+            allowed_mentions=NO_MENTIONS,
+            edit=True))
     else:
-        post = await channel.send(embed=embed, allowed_mentions=NO_MENTIONS)
+        post = await channel.send(**pcl_ui.card(embed=embed,
+            allowed_mentions=NO_MENTIONS))
         await asyncio.to_thread(store.delivered, board["id"], post.id)
     return "Ceremony published."
 
 
-class Private(AnalyticsView):
+class Private(pcl_ui.Integrated, AnalyticsView):
     def __init__(self, ctx, pages):
         super().__init__(ctx.author.id, records=[])
         self.ctx = ctx
@@ -72,9 +76,9 @@ class Private(AnalyticsView):
                     except Exception as exc:
                         logging.error("Seasonal action failed (%s)", type(exc).__name__)
                         text = "Could not verify completion. Check seasonal status and the archive before retrying."
-                    await i.edit_original_response(
-                        content=text, embed=None, view=None, allowed_mentions=NO_MENTIONS
-                    )
+                    await i.edit_original_response(**pcl_ui.card(content=text,
+                        allowed_mentions=NO_MENTIONS,
+                        edit=True))
 
             button.callback = confirm
             self.add_item(button)
@@ -89,8 +93,12 @@ class Private(AnalyticsView):
             or not await authorized(self.ctx.guild, i.user.id)
         ):
             self.stop()
-            return await i.edit_original_response(content="Closed", embed=None, view=None)
-        await i.edit_original_response(embed=self.render(), view=self, allowed_mentions=NO_MENTIONS)
+            return await i.edit_original_response(**pcl_ui.card(content='Closed',
+                edit=True))
+        await i.edit_original_response(**pcl_ui.card(embed=self.render(),
+            view=self,
+            allowed_mentions=NO_MENTIONS,
+            edit=True))
 
 
 async def private(ctx, pages):
@@ -100,7 +108,9 @@ async def private(ctx, pages):
         return
     view = Private(ctx, pages)
     try:
-        view.message = await ctx.author.send(embed=view.render(), view=view, allowed_mentions=NO_MENTIONS)
+        view.message = await ctx.author.send(**pcl_ui.card(embed=view.render(),
+            view=view,
+            allowed_mentions=NO_MENTIONS))
     except discord.HTTPException:
         await ctx.send("Private delivery unavailable. Enable DMs and try again.")
 

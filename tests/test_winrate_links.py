@@ -1,3 +1,4 @@
+import pcl_ui
 import ast
 import logging
 from pathlib import Path
@@ -20,7 +21,7 @@ def winrate_namespace(rows, lookup):
         "format_winrate_medal", "format_season_rating_change", "add_winrate_rows_to_embed",
         "build_winrate_embed", "update_winrate_channel",
     }]
-    namespace = {
+    namespace = {"pcl_ui":pcl_ui,
         "discord": discord, "psycopg": psycopg, "logging": logging, "re": re,
         "approved_profile_urls": lookup,
         "get_winrate_page": Mock(side_effect=lambda limit, offset: rows[offset:offset + limit]),
@@ -87,10 +88,10 @@ class WinrateLinkTests(unittest.IsolatedAsyncioTestCase):
         lookup = Mock(side_effect=lambda ids: {uid: approvals[uid] for uid in ids if uid in approvals})
         namespace = winrate_namespace([row(uid, f"Player {uid}") for uid in range(30)], lookup)
         bot = namespace["bot"]
-        existing = [SimpleNamespace(id=page, author=bot.user,
+        existing = [SimpleNamespace(id=page, author=bot.user, components=[],
                                     embeds=[discord.Embed(title=f"Top Winrates Page {page}")],
                                     edit=AsyncMock()) for page in (1, 2, 3)]
-        other = SimpleNamespace(id=4, author=bot.user, embeds=[discord.Embed(title="Top Ratings")], edit=AsyncMock())
+        other = SimpleNamespace(id=4, author=bot.user, components=[], embeds=[discord.Embed(title="Top Ratings")], edit=AsyncMock())
 
         async def history(*, limit):
             yield other
@@ -102,25 +103,25 @@ class WinrateLinkTests(unittest.IsolatedAsyncioTestCase):
         guild = SimpleNamespace(text_channels=[channel])
         await update(guild)
         for uid, message in zip((0, 10, 20), existing):
-            embed = message.edit.call_args.kwargs["embed"]
-            self.assertIn(f"**[Player {uid}]({first})**", embed.fields[0].value)
-            self.assertEqual(len(embed.fields), 10)
+            fields = message.edit.call_args.kwargs["view"].children[0].children[2:]
+            self.assertIn(f"**[Player {uid}]({first})**", fields[0].content)
+            self.assertEqual(len(fields), 11)
             if uid:
-                self.assertTrue(embed.fields[0].value.startswith(f"`#{uid + 1}`"))
+                self.assertTrue(fields[0].content.startswith(f"`#{uid + 1}`"))
         self.assertEqual([call.args[0] for call in lookup.call_args_list],
                          [list(range(start, start + 10)) for start in (0, 10, 20)])
         approvals.pop(0)
         approvals[10] = replacement
         approvals[21] = first
         await update(guild)
-        self.assertTrue(existing[0].edit.call_args.kwargs["embed"].fields[0].name.endswith("Player 0"))
-        self.assertIn(replacement, existing[1].edit.call_args.kwargs["embed"].fields[0].value)
-        self.assertIn(f"**[Player 21]({first})**", existing[2].edit.call_args.kwargs["embed"].fields[1].value)
+        self.assertTrue("Player 0" in existing[0].edit.call_args.kwargs["view"].children[0].children[2].content)
+        self.assertIn(replacement, existing[1].edit.call_args.kwargs["view"].children[0].children[2].content)
+        self.assertIn(f"**[Player 21]({first})**", existing[2].edit.call_args.kwargs["view"].children[0].children[3].content)
         lookup.side_effect = psycopg.OperationalError("unavailable")
         with self.assertLogs(level="WARNING"):
             await update(guild)
         for message in existing:
             self.assertEqual(message.edit.await_count, 3)
-            self.assertNotIn("https://", str(message.edit.call_args.kwargs["embed"].to_dict()))
+            self.assertNotIn("https://", str(message.edit.call_args.kwargs["view"].to_components()))
         other.edit.assert_not_awaited()
         channel.send.assert_not_awaited()

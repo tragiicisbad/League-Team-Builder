@@ -187,3 +187,46 @@ def result_controls(message, controller=None):
     restored.stop()
     return restored
 
+
+
+class Rankings(View):
+    """Private control ownership on a public, read-only standings message."""
+    def __init__(self, owner, page, build):
+        super().__init__(timeout=300)
+        self.owner, self.page, self.build = owner, page, build
+        self.previous.disabled = page == 1
+        self.message = None
+
+    async def change(self, interaction, direction):
+        if interaction.user.id != self.owner or self.is_finished():
+            return await interaction.response.send_message("Open your own standings to navigate.", ephemeral=True)
+        await interaction.response.defer()
+        target = max(1, self.page + direction)
+        try:
+            embed = await self.build(target)
+        except Exception:
+            return await interaction.followup.send("Standings unavailable. Try again shortly.", ephemeral=True)
+        if not embed or not embed.fields or embed.fields[0].name == "No eligible players yet":
+            return await interaction.followup.send("No more eligible players.", ephemeral=True)
+        self.page = target
+        self.previous.disabled = target == 1
+        embed.remove_footer()
+        await interaction.edit_original_response(**card(embed, self, edit=True))
+
+    @ui.button(label="Previous")
+    async def previous(self, interaction, button):
+        await self.change(interaction, -1)
+
+    @ui.button(label="Next")
+    async def following(self, interaction, button):
+        await self.change(interaction, 1)
+
+    async def on_timeout(self):
+        if self.message:
+            for item in self.children:
+                item.disabled = True
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+

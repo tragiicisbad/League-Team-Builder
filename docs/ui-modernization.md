@@ -7,7 +7,7 @@ Task 70xrightt-discord-ui-01. Work in an isolated checkout. The profile claim an
 | Implemented | Container composition, severity, progress, timestamp, nested discovery, ownership and session lifecycle | pcl_ui.py |
 | Implemented | Launcher, signup, waitlist, expiry, ready check, priority recovery, penalty DMs and confirmations | bot.py, queue_recovery.py, queue_enforcement.py, queue_commands.py |
 | Implemented | Team generation, captain role selectors and pick controls, confirmation, cancellation, results and history | bot.py |
-| Pending | Ratings, win rate, role and Mayrams standings, seasonal boards, titles, ceremony and Hall of Fame | bot.py, season_standings.py, seasonal_title_discord.py, seasonal_title_admin.py |
+| Implemented | Ratings, win rate, role and Mayrams standings, seasonal boards, titles, ceremony and Hall of Fame | bot.py, season_standings.py, seasonal_title_discord.py, seasonal_title_admin.py |
 | Pending | Account setup, submissions, review queue, public link cards, missing tracker and import previews | opgg_submissions.py, opgg_management.py |
 | Pending | Signup, checklist, staff management, evidence, peak preview, return, manual override, reminders, countdown and archival | ticketing.py, returning.py, ticket_completion.py, ticket_reminders.py, signup_sandbox.py, ticket_activity.py |
 | Pending | Registration, editing, role forms, command feedback, historical identity review and diagnostics | bot.py, history_recovery_discord.py |

@@ -6953,7 +6953,11 @@ async def winrate_page(ctx, page=1):
         )
         return
 
-    await ctx.send(embed=embed)
+    async def build(target):
+        return build_winrate_embed(page=target)
+    embed.remove_footer()
+    view = pcl_ui.Rankings(ctx.author.id, max(page, 1), build)
+    view.message = await ctx.send(**pcl_ui.card(embed, view))
 
 
 async def update_winrate_channel(guild):
@@ -6985,25 +6989,22 @@ async def update_winrate_channel(guild):
         existing_messages = []
 
         async for message in channel.history(limit=75):
-            if message.author == bot.user and message.embeds:
-                title = message.embeds[0].title or ""
-                if "Winrate" in title or "Winrates" in title:
-                    existing_messages.append(message)
+            if message.author != bot.user:
+                continue
+            legacy = message.embeds and (message.embeds[0].title or "")
+            if ((legacy and "Top Winrates" in legacy) or
+                    pcl_ui.marked(message, "PCL winrate standings")):
+                existing_messages.append(message)
 
-        existing_messages = list(reversed(existing_messages))
-
+        existing_messages.reverse()
         for index, embed in enumerate(embeds):
+            payload = pcl_ui.card(embed, marker="PCL winrate standings")
             if index < len(existing_messages):
-                await existing_messages[index].edit(embed=embed)
+                post = existing_messages[index]
+                if not pcl_ui.current(post, payload["view"]):
+                    await post.edit(embed=None, content=None, **payload)
             else:
-                new_message = await channel.send(embed=embed)
-                existing_messages.append(new_message)
-
-        for extra_message in existing_messages[WINRATE_AUTOUPDATE_PAGES:]:
-            try:
-                await extra_message.delete()
-            except Exception as e:
-                print(f"Could not delete extra winrate message: {e}")
+                existing_messages.append(await channel.send(**payload))
 
         if existing_messages:
             winrate_message_id = existing_messages[0].id
@@ -7040,27 +7041,16 @@ def get_leaderboard_page(limit=10, offset=0):
     return rows
 
 
-async def leaderboard_page(ctx, page=1):
+def rating_standings(page):
     per_page = 10
 
     if page < 1:
         page = 1
 
     offset = (page - 1) * per_page
-    try:
-        rows = get_leaderboard_page(per_page, offset)
-    except seasonal_title_discord.store.Changed:
-        return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
-
+    rows = get_leaderboard_page(per_page, offset)
     if not rows:
-        await send_embed(
-            ctx,
-            "Leaderboard",
-            f"No eligible players found for page **{page}**.\n\nPlayers need at least **{MIN_LEADERBOARD_GAMES} games played** to appear.",
-            COLOR_WARNING
-        )
-        return
-
+        return None
     embed = discord.Embed(
         title=f"Leaderboard — Page {page}",
         description=f"Minimum **{MIN_LEADERBOARD_GAMES} games played** required.",
@@ -7073,7 +7063,7 @@ async def leaderboard_page(ctx, page=1):
         current_rank = rank_for_rating(rating)
 
         embed.add_field(
-            name=f"`#{index}` {rank_emoji(current_rank)} {name}",
+            name=f"{format_winrate_medal(index)} {rank_emoji(current_rank)} {name}",
             value=(
                 f"**Rating:** `{rating}`  •  **Record:** `{wins}W - {losses}L`  •  **Games:** `{games_played}`\n"
                 f"**Roles:** {role_emoji(primary_role)} {role_display_name(primary_role)} / {role_emoji(secondary_role)} {role_display_name(secondary_role)}"
@@ -7081,9 +7071,21 @@ async def leaderboard_page(ctx, page=1):
             inline=False
         )
 
-    embed.set_footer(text=f"Use !leaderboard {page + 1} for the next page.")
+    return embed
 
-    await ctx.send(embed=embed)
+
+async def leaderboard_page(ctx, page=1):
+    async def build(target):
+        return rating_standings(target)
+    page = max(1, page)
+    try:
+        embed = await build(page)
+    except seasonal_title_discord.store.Changed:
+        return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
+    if not embed:
+        return await ctx.send(f"No eligible players on page {page}. Minimum {MIN_LEADERBOARD_GAMES} games required.")
+    view = pcl_ui.Rankings(ctx.author.id, page, build)
+    view.message = await ctx.send(**pcl_ui.card(embed, view))
 
 
 @bot.command()
