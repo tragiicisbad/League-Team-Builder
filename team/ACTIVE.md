@@ -14,6 +14,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-captains-05 — Show overall ratings during Captains Draft
 - Owner and branch — @70xrightt • 70xrightt-captains-05
-- Status and last update — In progress • 2026-12-14
+- Status and last update — In review • 2026-12-14
 - Scope — Available-player embed and pick menu in bot.py, with coverage in tests/test_captains.py.
-- Handoff — Reuse the draft rating snapshot and preserve gameplay.
+- Handoff — Implementation is on the feature branch. All 158 Python tests, frontend regression, compilation and Git diff checks passed. Live Discord review remains pending.
