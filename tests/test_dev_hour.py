@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone, timedelta
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
@@ -59,6 +59,20 @@ class Scheduling(unittest.TestCase):
             note(s)
         self.assertFalse(s["active"])
 
+    def test_buttons_follow_approved_changes(self):
+        s = config()
+        args = ("queue", None, "Feature", "Try it", "Team")
+        with self.assertRaises(Denied):
+            db.change(s, NOW, "add", (*args, "https://example.com"), 1)
+        db.change(s, NOW, "add", (*args, "profile, Leaderboard, profile"), 1)
+        note(s)
+        s["queue"][1].pop()  # Legacy entry
+        db.advance(s, NOW + timedelta(days=8))
+        self.assertIn("✨ Features", db.digest(s))
+        self.assertEqual(db.shortcuts(s), ["leaderboard", "profile"])
+        db.change(s, NOW + timedelta(days=8), "edit", ("draft", 0, *args[2:], ""), 1)
+        self.assertEqual(db.shortcuts(s), [])
+
     def test_public_projection(self):
         r = dict(num=8, title="@everyone <@123>", yes=6, no=4, channel=22, poll=33,
                  status=db.FINAL, outcome="PASSED", note="private", actor=456)
@@ -82,7 +96,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.channel = NS(id=12, name="dev-hour", guild=self.guild, type=discord.ChannelType.text,
                           permissions_for=lambda _: self.perms, send=AsyncMock(return_value=NS(id=55)))
         self.guild.fetch_channel = AsyncMock(return_value=self.channel)
-        self.row = dict(guild=1, key="poll-7", message=None, channel=12, body="Awaiting Admin review",
+        self.row = dict(guild=1, key="poll-7", message=None, channel=12, body="## Community vote passed · PCL-007\nAwaiting Admin review",
                         ping=9, created=NOW, attempted=False)
 
     async def test_mention_and_recovery_then_edit(self):
@@ -91,6 +105,8 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         sent = self.channel.send.call_args.kwargs
         self.assertEqual(sent["allowed_mentions"].to_dict()["roles"], [9])
         self.assertEqual(sent["allowed_mentions"].to_dict()["parse"], [])
+        self.assertIsNone(sent["embed"].footer.text)
+        self.assertIsNone(sent["view"])
         msg = NS(id=55, author=self.guild.me, embeds=[sent["embed"]], edit=AsyncMock())
 
         async def history(**kwargs):
@@ -102,12 +118,67 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.channel.send.assert_awaited_once()
         msg.edit.assert_not_called()
         self.channel.fetch_message = AsyncMock(return_value=msg)
-        row.update(message=55, body="Approved by Admin")
+        row.update(message=55, body=row["body"].replace("Awaiting Admin review", "Approved by Admin"))
         self.assertEqual(await ui.deliver(self.guild, row), 55)
         self.assertEqual(msg.edit.call_args.kwargs["allowed_mentions"].to_dict()["parse"], [])
+        self.assertIsNone(msg.edit.call_args.kwargs["embed"].footer.text)
+        with self.assertRaises(Denied):
+            await ui.deliver(self.guild, dict(row, body="## Another result"))
         msg.author = NS(id=99)
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
+
+    def shortcut(self):
+        i = NS(guild=self.guild, guild_id=1, response=AsyncMock(), followup=AsyncMock(),
+               user=NS(id=77, bot=False, roles=[NS(name="Verified")]))
+        view = NS(render=Mock(), switch=Mock(), relationships=AsyncMock())
+        app = NS(membership_guild_id=lambda: 1, seasonal_scope=Mock(), get_player=Mock(return_value={"id": 77}),
+                 build_player_analytics=AsyncMock(return_value=view))
+        return i, app, view, ui.TryFeatures(db.SHORTCUTS, NS(app=app))
+
+    async def test_personal_shortcuts(self):
+        for key in ("profile", "rivals"):
+            i, app, view, registry = self.shortcut()
+            await ui.deliver(self.guild, dict(self.row, shortcuts=[key]))
+            button = self.channel.send.call_args.kwargs["view"].children[0]
+            self.assertTrue(registry.is_persistent())
+            await next(b for b in registry.children if b.custom_id == button.custom_id).callback(i)
+            app.get_player.assert_called_once_with(77)
+            self.assertEqual(app.build_player_analytics.call_args.args, (i.user, {"id": 77}, 77))
+            if key == "rivals":
+                view.switch.assert_called_once_with("Synergy & Rivals")
+                view.relationships.assert_awaited_once()
+            else:
+                view.render.assert_called_once()
+            self.assertTrue(i.followup.send.call_args.kwargs["ephemeral"])
+            self.assertIs(view.message, i.followup.send.return_value)
+
+    async def test_private_board_and_permissions(self):
+        i, app, view, registry = self.shortcut()
+        self.guild.text_channels = [NS(name="leaderboard", permissions_for=lambda member: self.perms)]
+        with patch("interactive_board.Board") as board:
+            board.return_value.render = AsyncMock(return_value=view)
+            self.perms.read_message_history = False
+            await registry.open("leaderboard", i)
+            board.assert_not_called()
+            self.perms.read_message_history = True
+            await registry.open("leaderboard", i)
+            self.assertEqual(board.call_args.args[0], 77)
+            self.assertIs(i.followup.send.call_args.kwargs["view"], view)
+            self.assertTrue(i.followup.send.call_args.kwargs["ephemeral"])
+
+    async def test_private_denial(self):
+        i, app, _, registry = self.shortcut()
+        i.guild_id = 2
+        await registry.open("profile", i)
+        i.guild_id = 1
+        i.user.roles = []
+        await registry.open("profile", i)
+        app.get_player.assert_not_called()
+        self.assertEqual(i.followup.send.await_count, 2)
+        for call in i.followup.send.await_args_list:
+            self.assertTrue(call.kwargs["ephemeral"])
+            self.assertNotIn("view", call.kwargs)
 
     async def test_permissions_and_guild(self):
         self.perms.send_messages = False
@@ -125,6 +196,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         s = config()
         note(s)
         db.advance(s, NOW + timedelta(days=8))
+        s["draft"][0][4] = ["profile"]
         member = NS(guild_permissions=NS(administrator=True))
         service = NS(app=None, authorize=AsyncMock(return_value=member))
         page = Page(service, self.guild, 1, "Dev Hour")
@@ -132,7 +204,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "state", return_value=(s, None)):
             await ui.dashboard(page, i)
         rendered = str(i.edit_original_response.call_args.kwargs["view"].to_components())
-        for text in ("Approve and publish", "Configure and enable", "Role records", "Cole"):
+        for text in ("Approve and publish", "Configure and enable", "Role records", "Cole", "My Profile"):
             self.assertIn(text, rendered)
         self.channel.send.assert_not_called()
         page.stop()

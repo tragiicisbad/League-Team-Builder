@@ -33,6 +33,7 @@ def exercise():
         c.execute("""UPDATE suggestion_settings SET config='{"enabled":true}'""")
     db.state(1, "tick")
     r = db.claim(1)
+    assert not r["shortcuts"]
     assert r["key"] == "poll-2" and db.claim(1) is None and db.claim(2) is None
     db.finish(r, 100)
     with db.tx() as c:
@@ -41,7 +42,7 @@ def exercise():
     r = db.claim(1)
     assert r["message"] == 100 and "Approved by Admin" in r["body"]
     db.finish(r, 100)
-    s, _ = db.state(1, "add", s["revision"], 1, ("queue", None, "Feature", "Better profiles", "Team"))
+    s, _ = db.state(1, "add", s["revision"], 1, ("queue", None, "Feature", "Better profiles", "Team", "profile, leaderboard"))
     with db.tx() as c:
         c.execute("""UPDATE dev_hour_settings SET state=jsonb_set(state,'{due}',
                      to_jsonb(extract(epoch from clock_timestamp()))) WHERE guild=1""")
@@ -60,6 +61,7 @@ def exercise():
     with db.tx() as c:
         c.execute("UPDATE dev_hour_posts SET due=now() WHERE error IS NOT NULL")
     retry = db.claim(1)
+    assert retry["shortcuts"] == ["leaderboard", "profile"]
     assert retry["attempted"] and retry["body"] == r["body"]
     db.finish(retry, 101)
     db.state(1, "tick")
