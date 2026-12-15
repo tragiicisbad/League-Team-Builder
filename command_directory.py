@@ -63,6 +63,40 @@ class Restricted(ui.View):
             await i.followup.send(safe(exc), ephemeral=True, allowed_mentions=pcl_ui.NONE)
 
 
+    @ui.button(label="Usage Examples", custom_id=publish.EXAMPLES)
+    async def examples(self, i, button):
+        await i.response.defer(ephemeral=True, thinking=True)
+
+        async def check(j):
+            guild = j.guild
+            if not guild or guild.id != self.service.app.membership_guild_id():
+                raise Unsafe("Use the current directory.")
+            state = await self.service.read(guild)
+            audience = next((a for a in publish.NAMES if state.get(a) == i.channel_id), None)
+            if not audience or state["roles"] != publish.roles(guild, self.service.app, state.get("choices")):
+                raise Unsafe("Use the current directory.")
+            channel = publish.validate(await guild.fetch_channel(i.channel_id), guild, state["roles"], audience)
+            member = await guild.fetch_member(j.user.id)
+            access = channel.permissions_for(member)
+            if (member.bot or member.id != j.user.id or not access.view_channel or not access.read_message_history
+                    or not any(slot.get("examples") and slot.get("id") == i.message.id
+                               and publish.owned(i.message, channel, slot) for slot in state["slots"][audience])):
+                raise Unsafe("This directory reference is unavailable.")
+            return audience
+
+        try:
+            audience = await check(i)
+            guide = self.service.inventory(i.guild).guides.get(audience)
+            if not guide:
+                raise Unsafe("Refresh the command directory.")
+            pages = [["## PCL | Usage Examples", "\n".join(lines)]
+                     for lines in catalog.sections([(audience.title() + " commands", guide)])]
+            await i.followup.send(view=Preview(self.service, i, pages, check=check), ephemeral=True,
+                                  allowed_mentions=pcl_ui.NONE)
+        except Exception as exc:
+            await i.followup.send(safe(exc), ephemeral=True, allowed_mentions=pcl_ui.NONE)
+
+
 class Console(ui.LayoutView):
     """Private setup and maintenance. Native channel pickers search the current guild."""
     def __init__(self, service, guild, uid, state, inv, *, plan=None, note="", dashboard=False):
@@ -244,10 +278,18 @@ class Directory:
 
     async def preview(self, i, audiences):
         inv = self.inventory(i.guild)
-        pages = [lines for a in audiences for lines in catalog.cards(inv, a).values()]
+        pages, viewer_index, examples = [], None, set()
+        for audience in audiences:
+            panels = catalog.cards(inv, audience)
+            pages.extend(panels.values())
+            if panels and inv.guides.get(audience):
+                examples.add(len(pages) - 1)
+            if audience == "staff" and panels:
+                viewer_index = len(pages) - 1
         if not pages:
             raise Unsafe("No commands available.")
-        await i.followup.send(view=Preview(self, i, pages), ephemeral=True, allowed_mentions=pcl_ui.NONE)
+        await i.followup.send(view=Preview(self, i, pages, viewer_index=viewer_index, examples=examples),
+                              ephemeral=True, allowed_mentions=pcl_ui.NONE)
 
     async def screen(self, i, action="status", *, plan=None, revision=None, new=False, dashboard=False):
         await admin(i.guild, self.app, i.user.id)
@@ -373,9 +415,16 @@ class Directory:
 
 
 class Preview(ui.LayoutView):
-    def __init__(self, service, i, pages, index=0):
+    def __init__(self, service, i, pages, index=0, *, viewer_index=None, examples=(), check=None):
         super().__init__(timeout=300)
-        card = catalog.render(pages[index])
+        viewer = None
+        if index == viewer_index:
+            viewer = publish.viewer()
+            viewer.disabled = True  # Only the owned staff post can open this reference.
+        guide = publish.examples_button() if index in examples else None
+        if guide:
+            guide.disabled = True
+        card = catalog.render(pages[index], viewer=viewer, examples=guide)
         box = card.children[0]
         card.remove_item(box)
         self.add_item(box)
@@ -392,9 +441,12 @@ class Preview(ui.LayoutView):
                     if (j.user.id != i.user.id or j.guild_id != i.guild_id or self.is_finished()
                             or not 0 <= target < len(pages)):
                         raise Unsafe("Open your own preview.")
-                    await admin(j.guild, service.app, j.user.id)
-                    await j.edit_original_response(view=Preview(service, j, pages, target),
-                                                   allowed_mentions=pcl_ui.NONE)
+                    if check:
+                        await check(j)
+                    else:
+                        await admin(j.guild, service.app, j.user.id)
+                    page = Preview(service, j, pages, target, viewer_index=viewer_index, examples=examples, check=check)
+                    await j.edit_original_response(view=page, allowed_mentions=pcl_ui.NONE)
                     self.stop()
                 except Exception as exc:
                     await j.followup.send(safe(exc), ephemeral=True, allowed_mentions=pcl_ui.NONE)

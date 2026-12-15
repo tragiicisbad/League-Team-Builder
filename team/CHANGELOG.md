@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-directory-layout-01 — Compact command references
+- By — @70xrightt • Claim #93
+- Changed — Grouped the full inventory into one player and three staff cards. Kept normal commands scrollable, added optional private examples, hid registration and utility entries, combined equivalent variants and retained private restricted access. Existing managed posts migrate on sync. See [directory guide](../docs/command-directory.md).
+- Verified — 453 Python tests including 34 directory checks, 14 disposable PostgreSQL suites, frontend regression, compileall and diff validation passed. Simulated Discord, including interrupted replacement and deletion. No live Discord acceptance.
+- Follow-up — 70xrightt-command-directory-acceptance-01
+
 ## 2026-12-15 — 70xrightt-directory-setup-01 — Reviewed command channel permissions and Admin role
 - By — @70xrightt • Claim #89
 - Changed — Existing channels are the default, including across categories. Review effective permission changes, confirm once and reuse managed cards. Admin and Moderator are the named staff roles in pcl_roles.py. Native Administrator checks and ticket support IDs remain separate. See [setup and recovery](../docs/command-directory.md).

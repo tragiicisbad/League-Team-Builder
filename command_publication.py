@@ -1,5 +1,6 @@
 """Fail-closed Discord permission checks and resumable managed card reconciliation."""
 import hashlib
+import re
 import time
 import uuid
 
@@ -12,6 +13,7 @@ import pcl_ui
 
 NAMES = {"player": "📘・player-commands", "staff": "🔒・staff-commands"}
 BUTTON = "pcl:command-directory:restricted:v1"
+EXAMPLES = "pcl:command-directory:examples:v1"
 
 
 def resolve(guild, app, choices=None):
@@ -297,6 +299,21 @@ def viewer():
     return discord.ui.Button(label="View Restricted Commands", custom_id=BUTTON, style=discord.ButtonStyle.primary)
 
 
+def examples_button():
+    return discord.ui.Button(label="Usage Examples", custom_id=EXAMPLES)
+
+
+def invocations(text, paths=()):
+    """Match the longest registered path, including a reclassified subcommand."""
+    calls = set()
+    for invocation in re.findall(r"`([!/][^`\n]+)`", text):
+        parts = invocation.split()
+        while len(parts) > 1 and " ".join(parts) not in paths:
+            parts.pop()
+        calls.add(" ".join(parts))
+    return calls
+
+
 async def reconcile(guild, app, state, inventory, save, *, audit=False):
     destinations = {}
     issue = cache_error = None
@@ -326,52 +343,51 @@ async def reconcile(guild, app, state, inventory, save, *, audit=False):
         raise issue
     if audit:
         return
-    # First invalidate obsolete cards across both audiences. Never publish to
-    # another audience while an old, more permissive reference still exists.
-    jobs = []
+    # Slot order is Discord reading order, independent of the old category keys.
+    jobs, retained, surplus = [], [], []
+    plans = {a: catalog.cards(inventory, a) for a in destinations}
     for audience, channel in destinations.items():
         slots = state["slots"][audience]
-        desired = catalog.cards(inventory, audience)
-        # Append new categories instead of rewriting an entire channel when
-        # one sorts near the beginning. Keep continuation pages contiguous.
-        order = state.setdefault("order", {}).setdefault(audience, [])
-        categories = inventory.entries[audience]
-        order[:] = [key for key in order if key in categories] + sorted(set(categories) - set(order))
-        desired = {key: desired[key] for key in sorted(
-            desired, key=lambda key: order.index(key.rsplit("/", 1)[0]))}
+        desired = plans[audience]
+        state.setdefault("order", {})[audience] = list(desired)
         messages = []
+        seen = set()
+        allowed = invocations("\n".join(line for page in desired.values() for line in page), inventory.paths)
         for slot in list(slots):
             msg = await locate(channel, slot)
-            if msg and slot.get("category") not in desired:
-                await msg.delete()
+            if not msg:
                 slots.remove(slot)
-                await save()
-            elif msg:
-                slot["id"] = msg.id
-                messages.append(msg)
-            else:
-                slots.remove(slot)
-        # Stable positions matter in a scroll-only directory. After a middle
-        # deletion reuse the surviving message IDs and append only the deficit.
+                continue
+            if msg.id in seen:
+                raise Unsafe("Duplicate managed message identity. Check directory ownership.")
+            seen.add(msg.id)
+            slot["id"] = msg.id
+            slot.pop("sending", None)
+            # Keep legacy content available during consolidation, except where
+            # discovery removed or reclassified a command or alias.
+            if invocations(pcl_ui.text(msg), inventory.paths) - allowed - inventory.presentation_only:
+                await withdraw(channel, [slot])
+                msg = await locate(channel, slot)
+            messages.append(msg)
+
         while len(slots) < len(desired):
             slots.append({"token": uuid.uuid4().hex})
             messages.append(None)
+        for slot in slots[len(desired):]:
+            slot.update(viewer=False, examples=False)
+            surplus.append((channel, audience, slot))
         for slot, msg, (key, lines) in zip(slots, messages, desired.items()):
-            button = viewer() if audience == "staff" and key == "Administration/1" else None
-            view = catalog.render(lines, marker(channel, slot), button)
+            final = key == next(reversed(desired))
+            button = viewer() if audience == "staff" and final else None
+            examples = examples_button() if final and inventory.guides.get(audience) else None
+            view = catalog.render(lines, marker(channel, slot), button, examples)
             digest = hashlib.sha256(pcl_ui.fingerprint(view.to_components()).encode()).hexdigest()
-            changed = not msg or not pcl_ui.current(msg, view)
-            if msg and changed:
-                # Remove transferred or newly hidden invocations before adding replacements.
-                before = set(pcl_ui.text(msg).splitlines())
-                after = set("\n".join(lines).splitlines())
-                if any(line.startswith(("`", "Aliases ", "Examples ")) and line not in after for line in before):
-                    await withdraw(channel, [slot])
-            if changed:
+            retained.append((channel, slot, view))
+            if not msg or not pcl_ui.current(msg, view):
                 jobs.append((channel, audience, slot, msg, view, digest))
             else:
                 slot["hash"] = digest
-            slot.update(category=key, viewer=bool(button))
+            slot.update(category=key, viewer=bool(button), examples=bool(examples))
         await save()
     for channel, audience, slot, msg, view, digest in jobs:
         if roles(guild, app, state.get("choices")) != state["roles"]:
@@ -388,5 +404,18 @@ async def reconcile(guild, app, state, inventory, save, *, audit=False):
         slot.pop("sending", None)
         slot.update(id=post.id, hash=digest)
         await save()
+    # Re-fetch every replacement across both destinations before retiring
+    # anything. The journal retains surplus slots until each delete succeeds.
+    if surplus:
+        for channel, slot, view in retained:
+            post = await locate(channel, slot)
+            if not post or not pcl_ui.current(post, view):
+                raise Unsafe("Replacement changed. Refresh to finish directory migration.")
+        for channel, audience, slot in surplus:
+            post = await locate(channel, slot)
+            if post:
+                await post.delete()
+            state["slots"][audience].remove(slot)
+            await save()
     state.update(last=int(time.time()), error="", edits=len(jobs))
     await save()

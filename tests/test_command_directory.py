@@ -77,13 +77,13 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
         self.assertIn("!game logs", catalog.discover(bot).unknown)
         logs.extras["directory"] = doc
         found = str(catalog.discover(bot).entries["player"])
-        self.assertIn("!game logs <member> [page=1]", found)
+        self.assertIn("!game logs @player [page]", found)
         self.assertIn("!game recent", found)
         logs.enabled = False
         self.assertIn("!game logs", catalog.discover(bot).excluded)
         logs.enabled = True
         logs.extras["directory"] = replace(doc, access=catalog.ADMIN, description="Manage games.")
-        self.assertIn("Manage games.", str(catalog.discover(bot).entries["staff"]))
+        self.assertIn("Manage games", str(catalog.discover(bot).entries["staff"]))
         game.remove_command("logs")
         logs.name = "renamed"
         logs.aliases = []
@@ -241,7 +241,7 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         service.inventory = lambda guild: f.inv
         controller = directory.Restricted(service)
         f.bot.add_view(controller)
-        post = f.messages[0]
+        post = next(m for m in f.messages if pub.BUTTON in str(pcl_ui.components(m)))
         self.assertIn(pub.BUTTON, str(pcl_ui.components(post)))
         for allowed in (True, False):
             f.http.get_member.return_value = f.member(18, [44] if allowed else [45])
@@ -340,14 +340,14 @@ class Publication(unittest.IsolatedAsyncioTestCase):
             await f.sync()
         self.assertEqual(f.http.create_channel.await_count, 2)
 
-    async def test_new_category_appends_without_rewriting_old_cards(self):
+    async def test_new_category_edits_only_its_panel(self):
         f = self.f
         await f.sync()
         old_ids = [m.id for m in f.messages]
         f.inv.entries["player"]["Accounts"] = ["New account command"]
         await f.sync()
-        self.assertEqual(f.edits, 0)
-        self.assertEqual(old_ids, [m.id for m in f.messages[:3]])
+        self.assertEqual(f.edits, 1)
+        self.assertEqual(old_ids, [m.id for m in f.messages])
         self.assertIn("Accounts", pcl_ui.text(f.messages[-1]))
 
     async def test_first_setup_confirmation_and_private_preview(self):
