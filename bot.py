@@ -23,7 +23,7 @@ from season_standings import SeasonStandings
 from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
 from discord.ext import commands
 from dotenv import load_dotenv
-from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url
+from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, approved_profile_urls
 from opgg_profiles import league_of_graphs_url
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
@@ -2229,55 +2229,97 @@ class CaptainDraftView(discord.ui.View):
             if self.invalid_ratings:
                 embed.add_field(name="Affected Players", value="\n".join(f"<@{uid}>" for uid in self.invalid_ratings))
             return embed
+        # Re-read the approved associations on each public refresh so a
+        # removed or replaced approval never survives in a draft snapshot.
+        try:
+            profiles = approved_profile_urls(self.roster)
+        except (psycopg.Error, RuntimeError):
+            logging.warning("Could not load approved Captains Draft OP.GG links", exc_info=True)
+            profiles = {}
+        embed = self.render_draft_embed(profiles)
+        return embed if len(embed) <= 6000 else self.render_draft_embed(profiles, compact=True)
+
+    def draft_player_line(self, uid, profiles, *, side=None, compact=False):
+        name, rating, rank, emoji = self.available_player_display(uid)
+        captain = uid in self.captains
+        prefix = ("👑 " if captain else "") + (f"{emoji} " if emoji and not compact else "")
+        suffix = f" — {rank} ({rating})"
+        if url := profiles.get(uid):
+            suffix += f" • [OP.GG]({url})"
+        if side is not None:
+            if not compact:
+                player = self.roster[uid]
+                suffix += f" {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
+            for role, assigned in self.assignments[side].items():
+                if assigned == uid:
+                    suffix += f" - {role_display_name(role)}"
+                    break
+        # Budget each row in the compact layout to fit ten maximum-length links.
+        limit = min(96, 566 - len(prefix) - len(suffix)) if compact else 96
+        return f"{prefix}{self.draft_embed_name(name, limit)}{suffix}"
+
+    @staticmethod
+    def draft_embed_name(name, limit=64):
+        name = discord.utils.escape_markdown(discord.utils.escape_mentions(" ".join(name.split())))
+        return name if len(name) <= limit else name[:limit - 1].rstrip("\\") + "…"
+
+    @staticmethod
+    def add_draft_roster(embed, title, lines, *, inline=False):
+        field = ""
+        for line in lines:
+            if field and len(field) + 1 + len(line) > 1024:
+                embed.add_field(name=title, value=field, inline=False)
+                title, field, inline = "\u200b", "", False
+            field = f"{field}\n{line}" if field else line
+        if field:
+            embed.add_field(name=title, value=field, inline=inline)
+
+    def render_draft_embed(self, profiles, *, compact=False):
         if self.priority_captain is None:
             description = ("The two lowest-rated eligible players are captains. Staff may excuse either captain before "
                            "the priority draw. Each captain has an equal chance to choose first pick or map side. "
                            "Draft one player at a time in snake order (1-2-2-2-1).")
         else:
             winner = self.priority_captain
-            description = f"Draw winner: {self.roster[winner]['name']} (<@{winner}>)."
+            winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
+            description = f"Draw winner: {winner_name} (<@{winner}>)."
             if self.started:
                 order = " → ".join(("Blue", "Red")[side] for side in self.order)
                 description += f"\n**Pick order:** {order}"
                 if self.turn < len(self.order):
                     description += f"\n{self.pick_prompt()}"
             elif self.first_pick_captain is None:
-                description += f"\n{self.roster[winner]['name']} must choose first pick or a side."
+                description += f"\n{winner_name} must choose first pick or a side."
             else:
                 chooser = next(uid for uid in self.captains if uid != winner)
-                description += f"\n{self.roster[chooser]['name']} must choose Blue Side or Red Side."
+                description += f"\n{self.draft_embed_name(self.roster[chooser]['name'])} must choose Blue Side or Red Side."
         embed = discord.Embed(title="👑 Captains Draft",description=description,color=QUEUE_THEMES["captains"][1])
         for side, captain in enumerate(self.captains):
-            name = self.roster[captain]['name']
+            name = self.draft_embed_name(self.roster[captain]['name'])
             if not self.started:
-                player = self.roster[captain]
                 embed.add_field(name=f"Captain {side + 1} — {name}",
-                                value=f"{captain_player_line(captain, player)}\nPCL Rating: {player['rating']}")
+                                value=self.draft_player_line(captain, profiles, side=side))
                 continue
             label = ("Blue", "Red")[side]
-            embed.add_field(name=f"{label} Team — {name}" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == captain else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
+            title = f"{label} Team" + ("" if compact else f" — {name}")
+            if self.confirmed[side]:
+                title += " - Confirmed"
+            self.add_draft_roster(embed, title, (
+                self.draft_player_line(uid, profiles, side=side, compact=compact) for uid in self.teams[side]
+            ), inline=True)
         if self.started and self.turn < len(self.order):
             remaining = self.remaining_players()
-            lines = []
-            for uid in remaining:
-                name, rating, rank, emoji = self.available_player_display(uid)
-                prefix = f"{emoji} " if emoji else ""
-                suffix = f" — {rank} ({rating})"
-                # Eight draftable players must fit in a 1,024-character field.
-                limit = 127 - len(prefix) - len(suffix)
-                name = discord.utils.escape_markdown(discord.utils.escape_mentions(name))
-                if len(name) > limit:
-                    name = name[:limit - 1].rstrip("\\") + "…"
-                lines.append(f"{prefix}{name}{suffix}")
-            embed.add_field(name=f"Available Players ({len(remaining)} Remaining)", inline=False,
-                            value="\n".join(lines))
+            self.add_draft_roster(embed, f"Available Players ({len(remaining)} Remaining)", (
+                self.draft_player_line(uid, profiles, compact=compact) for uid in remaining
+            ))
         if self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(
                 f"<@{replacement}> — {self.roster[replacement]['rating']}" if replacement is not None else
                 "No eligible replacements remain."
             ))
-        embed.set_footer(text="Role emojis: primary / secondary. Both captains must confirm before the match starts.")
+        footer = "Both captains must confirm before the match starts."
+        embed.set_footer(text=footer if compact else f"Role emojis: primary / secondary. {footer}")
         return embed
 
     async def on_timeout(self):
