@@ -1,5 +1,7 @@
 # Discord player analytics
 
+The fourth guild profile button, **Synergy & Rivals**, opens [relationship statistics](player-relationships.md) in place. The same guide covers `!synergy`, `!rivals`, `!duo`, `!versus`, ID coverage and the desktop and mobile walkthrough. Relationship counts can be lower than Match History because a display name alone cannot identify a player.
+
 Use an isolated guild and a disposable PostgreSQL database with a registered player, completed matches across both sides, at least one archived season and a player with no matches. No additional environment variables or Discord permissions are required for these commands.
 
 1. Run `!profile`, then `!profile @Player`. Confirm the selected player's display name, avatar, overall rank, preferences, per-role ratings and Mayrams field. Check the current season's games, record, win rate, rating change and streak against known results. Recent Form shows up to ten completed PCL matches, newest first, across the current and archived seasons.
@@ -13,6 +15,6 @@ Use an isolated guild and a disposable PostgreSQL database with a registered pla
 
 - Analytics reads normal PCL match records and archived seasons. Unfinished or cancelled results are excluded. Mayrams continues to show its separate record in the overview.
 - Player matches use a stored Discord ID when present. Older name-only matches require an unambiguous current display name or stored player name. Renamed players may have missing legacy matches. A recorded match with an unknown role remains in history and is omitted from per-role counts.
-- The saved history does not reliably identify queue type, individual rating deltas or highest season rating. Season Rating Change uses the existing persisted season total. Match details label the stored team base rating change separately. Role win rates use the displayed sample and carry no performance classification.
-- The interactive season menu includes the most recent 23 archived seasons. Older saved matches remain available in All seasons. History navigation reuses the session's snapshot of player matches.
+- Older history does not reliably identify queue type. New relationship metadata distinguishes regular queues. Individual rating deltas and highest season rating remain unavailable. Season Rating Change uses the existing persisted season total. Match details label the stored team base rating change separately. Role win rates use the displayed sample and carry no performance classification.
+- The Role Statistics and Match History menus include the most recent 23 archived seasons. Synergy & Rivals pages through all eligible archives. Older saved matches remain available in All seasons. History navigation reuses the session's snapshot of player matches.
 - Manual verification and ranked account review remain separate from these views. Analytics does not query external providers or change any records.

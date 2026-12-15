@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-stats-relationships-01 — Player synergy and rivalries
+- By — @70xrightt • 70xrightt-stats-relationships-01
+- Changed — Added the Synergy & Rivals profile tab and `!synergy`, `!rivals`, `!duo` and `!versus`. Regular results now keep IDs, roles and mode beside the original display strings. Older history requires verifiable IDs. No name-based backfill.
+- Verified — 253 Python tests, frontend, compilation and diff checks passed. Disposable PostgreSQL 17 covered the result writer, rollback deletion, rollover, duplicate and ambiguous history, concurrent access, pair benchmarks, OP.GG, ticket management, verification and ratings. Discord was simulated.
+- Follow-up — 70xrightt-stats-relationships-acceptance-01. Follow the [desktop and mobile walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) before production rollout.
+
 ## 2026-12-14 — 70xrightt-profile-embed-links-01 — Embed approved player profile links
 - By — @70xrightt • 70xrightt-profile-embed-links-01
 - Changed — Show approved OP.GG and League of Graphs links beneath the Overview title. Keep the three navigation buttons and the existing unlinked fallback.

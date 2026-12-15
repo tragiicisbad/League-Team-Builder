@@ -181,6 +181,8 @@ def role_counts(records):
 
 
 class AnalyticsView(discord.ui.View):
+    tabs = ("Overview", "Role Statistics", "Match History")
+
     def __init__(self, actor_id, *, overview=None, member_name=None, player=None, records=None, page=0):
         super().__init__(timeout=300)
         self.actor_id = actor_id
@@ -222,16 +224,19 @@ class AnalyticsView(discord.ui.View):
     def bind(self, component, change):
         async def callback(interaction):
             async with self.lock:
-                if interaction.user.id != self.actor_id or self.is_finished() or component not in self.children:
+                if (interaction.user.id != self.actor_id or self.is_finished() or component.disabled
+                        or component not in self.children):
                     await interaction.response.send_message("This analytics session is unavailable. Run the command again.",
                                                             ephemeral=True)
                     return
                 change()
-                embed = self.render()
-                await interaction.response.edit_message(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
+                await self.update(interaction)
 
         component.callback = callback
         self.add_item(component)
+
+    async def update(self, interaction):
+        await interaction.response.edit_message(embed=self.render(), view=self, allowed_mentions=NO_MENTIONS)
 
     async def on_timeout(self):
         async with self.lock:
@@ -308,11 +313,14 @@ class AnalyticsView(discord.ui.View):
         summary = "\n".join(match_summary(entry) for entry in entries) or "No completed matches on this page."
         return discord.Embed(title=name, description=f"{scope}\n\n{summary}", color=discord.Color.teal())
 
-    def render(self):
+    def navigation(self):
         self.clear_items()
         if self.overview is not None:
-            for tab in ("Overview", "Role Statistics", "Match History"):
+            for tab in self.tabs:
                 self.button(tab, lambda tab=tab: self.switch(tab), disabled=self.tab == tab)
+
+    def render(self):
+        self.navigation()
         if self.tab == "Overview":
             return self.overview
         if self.tab == "Role Statistics":

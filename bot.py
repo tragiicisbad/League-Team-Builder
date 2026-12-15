@@ -28,6 +28,7 @@ from profile_accounts import ProfileLinkError, approve_profile, approved_profile
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
+from relationship_discord import PlayerView, register_relationships
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
 from database import (
@@ -907,21 +908,6 @@ def reset_all_players_ratings_manual():
     return len(players)
 
 
-
-
-def get_latest_match_id():
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT id FROM matches ORDER BY id DESC LIMIT 1")
-    row = cursor.fetchone()
-
-    conn.close()
-
-    if not row:
-        return None
-
-    return row[0]
 
 
 def delete_match_by_id(match_id):
@@ -4023,13 +4009,13 @@ async def changeroles(ctx):
 @bot.command()
 async def profile(ctx, member: discord.Member = None):
     member = member or ctx.author
-    player = get_player(member.id)
+    player = await asyncio.to_thread(get_player, member.id)
 
     if not player:
         await send_embed(ctx, "Profile Not Found", f"{member.display_name} has not signed up yet. Use `/signup`.", COLOR_ERROR)
         return
 
-    view = build_player_analytics(member, player, ctx.author.id)
+    view = await build_player_analytics(member, player, ctx.author.id)
     await send_analytics(ctx, view)
 
 
@@ -4037,8 +4023,8 @@ async def send_analytics(ctx, view):
     view.message = await ctx.send(embed=view.render(), view=view, allowed_mentions=discord.AllowedMentions.none())
 
 
-def build_player_analytics(member, player, actor_id):
-    records = load_player_matches(member.id, member.display_name, player.get("name"))
+async def build_player_analytics(member, player, actor_id):
+    records = await asyncio.to_thread(load_player_matches, member.id, member.display_name, player.get("name"))
     role_lines = []
     for role in ROLES:
         role_lines.append(f"{role_emoji(role)} **{role}:** {player['role_ratings'][role]}")
@@ -4071,7 +4057,7 @@ def build_player_analytics(member, player, actor_id):
     embed.add_field(name="Role Ratings", value="\n".join(role_lines), inline=False)
 
     try:
-        mayram = mayram_ratings.get_rating(member.id)
+        mayram = await asyncio.to_thread(mayram_ratings.get_rating, member.id)
     except Exception:
         logging.exception("Mayrams profile lookup failed for %s",member.id)
         embed.add_field(name="🔥 Mayrams",value="Mayrams ratings are temporarily unavailable.",inline=False)
@@ -4079,7 +4065,7 @@ def build_player_analytics(member, player, actor_id):
         embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
     embed.add_field(name="Recent Form · Last 10", value=recent_form(records), inline=False)
-    url = approved_profile_url(member.id)
+    url = await asyncio.to_thread(approved_profile_url, member.id)
     if url:
         embed.description = f"[OP.GG]({url})"
         graphs = league_of_graphs_url(url)
@@ -4087,8 +4073,8 @@ def build_player_analytics(member, player, actor_id):
             embed.description += f" • [League of Graphs]({graphs})"
     else:
         embed.add_field(name="OP.GG", value="Not linked", inline=True)
-    return AnalyticsView(actor_id, overview=embed, member_name=display(member.display_name), player=player,
-                         records=records)
+    return PlayerView(actor_id, member, overview=embed, member_name=display(member.display_name),
+                      player=player, records=records)
 
 
 @profile.error
@@ -6198,7 +6184,8 @@ async def record_result(ctx, winner: str):
     blue_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_blue_team]
     red_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_red_team]
 
-    save_match(
+    saved_match_id = save_match(
+        assignments=last_blue_team + last_red_team, mode=active_queue_type,
         winner=winner,
         blue_team=blue_names,
         red_team=red_names,
@@ -6208,7 +6195,7 @@ async def record_result(ctx, winner: str):
     )
 
     if last_result_rollback is not None:
-        last_result_rollback["match_id"] = get_latest_match_id()
+        last_result_rollback["match_id"] = saved_match_id
 
     betting_result = await settle_active_betting(winner)
 
@@ -6526,9 +6513,9 @@ async def bethistory(ctx):
 
 
 async def send_player_match_history(ctx, member, page=1):
-    player = get_player(member.id)
+    player = await asyncio.to_thread(get_player, member.id)
     if player:
-        view = build_player_analytics(member, player, ctx.author.id)
+        view = await build_player_analytics(member, player, ctx.author.id)
         view.switch("Match History")
     else:
         view = AnalyticsView(ctx.author.id, member_name=display(member.display_name),
@@ -7001,6 +6988,7 @@ async def testsignup(ctx, *arguments):
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
+register_relationships(bot)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 bot.run(TOKEN)
