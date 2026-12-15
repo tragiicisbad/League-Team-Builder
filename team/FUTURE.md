@@ -18,12 +18,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 
 ### High priority — next projects
 
-#### 70xrightt-suggestions-acceptance-01 — Community suggestions
-- Status — Live acceptance
-- Goal — Validate PCL-95abe4de in an isolated Discord guild before enabling intake.
-- Done when — [Acceptance checks](../docs/suggestions.md#acceptance-in-an-isolated-guild) pass for private review, both ballot modes, recovery and backlog decisions.
-- Notes — Existing project PCL-95abe4de. Admin setup required. No live poll during development.
-
 #### 70xrightt-tickets-cutover-01 — Complete Tickety retirement
 - Status — Native ticket functionality accepted. Operational cutover remains open.
 - Priority — High
