@@ -611,7 +611,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         modal.lp._value = '201'
         await modal.on_submit(staff)
         self.assertIn('201–400 LP', view.proposal.peak_rank)
-        self.assertEqual(view.proposal.lanes, ())
+        self.assertEqual([lane.rating for lane in view.proposal.lanes], [2800, 2800, 3000, 2800, 2800])
         self.guild.staff.roles = ()
         await view.children[0].callback(staff)
         self.assertIn('Only support staff', staff.response.send_message.call_args.args[0])
