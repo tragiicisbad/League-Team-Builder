@@ -1,6 +1,6 @@
 # Discord player analytics
 
-The fifth guild profile button opens [Achievements](achievements.md). The overview includes completion and an equipped title for eligible players. Check the [achievement deployment guide](achievement-administration.md) before activating historical credit.
+The fifth guild profile button opens [Seasonal Titles](seasonal-titles.md). Overview shows permanent records and provisional leaders only when held. The [Hall of Fame](hall-of-fame.md) preserves full records across seasons. See the [rollover and deployment guide](seasonal-title-administration.md) for the evidence rules.
 
 The fourth guild profile button, **Synergy & Rivals**, opens [relationship statistics](player-relationships.md) in place. The same guide covers `!synergy`, `!rivals`, `!duo`, `!versus`, ID coverage and the desktop and mobile walkthrough. Relationship counts can be lower than Match History because a display name alone cannot identify a player.
 

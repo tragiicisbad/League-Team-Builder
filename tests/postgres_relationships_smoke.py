@@ -45,7 +45,11 @@ def verify():
     assert report().pair.record.wins == 1
     assert database.get_match_history()[-1][0] == first
     assert json.loads(database.get_match_history()[-1][3]) == NAMES[:5]
-    database.full_season_rollover("Archive")
+    import seasonal_title_storage as titles
+    ids = [p["discord_id"] for p in TEAM]
+    board = titles.read(10, ids, False)[0]
+    database.full_season_rollover("Archive", gid=10, members=ids,
+        token=titles.rollover_token("Archive", board), actor=UID)
     archive = report().archives[0]
     assert first == record("captains")
     assert report().summary.games == 2
@@ -125,6 +129,11 @@ async def verify_result_writer():
     with patch.object(commands.Bot, "run"), patch("dotenv.load_dotenv"):
         import bot
     assert all(bot.bot.get_command(name) for name in ("profile", "history", "duo", "versus", "synergy", "rivals"))
+    removed = ("achievements ach achievementsprogress progress equiptitle unequiptitle achievementboard "
+               "achboard rarest achievementsettings achievementaudit achievementbackfill achievementstatus "
+               "achievementreconcile achievementlog achievementadmin")
+    assert not set(removed.split()).intersection(bot.bot.all_commands)
+    assert all(bot.bot.get_command(name) for name in ("title", "titles", "halloffame", "hof", "seasonalaudit"))
     before = report().summary.games
     roster = [dict(database.get_player(p["discord_id"]), assigned_role=p["assigned_role"]) for p in TEAM]
     ctx = SimpleNamespace(guild=None, send=AsyncMock())

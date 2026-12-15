@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-seasonal-titles-01 — Exclusive seasonal titles and Hall of Fame
+- By — @70xrightt
+- Changed — Intentionally superseded PR #68. Retired collectible commands, workers and capture triggers while preserving legacy data. Added ten exclusive standings, automatic profile records, a permanent Hall of Fame, private evidence review, confirmed transactional rollover, archived corrections and controlled ceremony publication. See [administration](../docs/seasonal-title-administration.md).
+- Verified — 313 Python tests, frontend regressions, compilation and diff checks passed. Disposable PostgreSQL covered three seasons with 30 winners, concurrent and interrupted rollover, stale previews, identity reversal, legacy retirement, archived corrections, ceremony reservations, relationships, OP.GG, queue, returns, tickets and ratings. No live Discord or production changes.
+- Follow-up — 70xrightt-seasonal-titles-acceptance-01
+
 ## 2026-12-15 — 70xrightt-achievements-01 — Cosmetic achievements and collectible titles
 - By — @70xrightt • 70xrightt-achievements-01
 - Changed — 115 goals, 101 titles, a fifth profile tab, private unlocks, an active-member board and guarded historical import. Public firsts default off. No changes to competitive rules or official results.

@@ -227,7 +227,7 @@ SAVED = """
 """
 
 
-def tournament_evidence(conn, uid):
+def tournament_evidence(conn, uid, *, live_only=False):
     """Use only completed local-ID snapshots. Never select credentials or linked accounts."""
     if not conn.execute("SELECT to_regclass('riot_games') IS NOT NULL").fetchone()[0]:
         return {}
@@ -239,8 +239,9 @@ def tournament_evidence(conn, uid):
                 THEN snapshot->'{key}' ELSE '[]'::jsonb END) WITH ORDINALITY AS t(p,pos))"""
 
     # Never narrow the ambiguity check to snapshots containing this one player.
+    scope = "AND local_match_id IN (SELECT id FROM matches)" if live_only else ""
     rows = conn.execute(f"""WITH relevant AS (
-        SELECT DISTINCT local_match_id FROM riot_games WHERE status='completed'
+        SELECT DISTINCT local_match_id FROM riot_games WHERE status='completed' {scope}
         AND (%s::boolean OR snapshot->'blue' @> %s::jsonb OR snapshot->'red' @> %s::jsonb
              OR local_match_id IN (
                  SELECT coalesce(l.live_id,h.original_match_id) FROM history_links l
