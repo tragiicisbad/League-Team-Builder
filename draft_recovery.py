@@ -1,0 +1,75 @@
+"""Save only published Captains Draft states, never in-flight edits or private menus."""
+
+import copy
+import time
+
+FIELDS = ("captains", "teams", "eligibility_order", "invalid_ratings", "rating_lookup_failed",
+          "started", "priority_captain", "first_pick_captain", "turn", "assignments",
+          "confirmed", "order", "revision")
+
+
+def checkpoint(draft, panel, test):
+    data = {key: copy.deepcopy(getattr(draft, key)) for key in FIELDS}
+    data.update(version=1, guild=draft.channel.guild.id, channel=draft.channel.id,
+                panel=panel, message=draft.message.id, test=test, roster=list(draft.roster),
+                excused=sorted(draft.excused), expires=time.time() + 900)
+    return data
+
+
+def restore(draft, data, panel, test, roles):
+    """Reject stale lineups and invalid state before registering any callbacks."""
+    try:
+        if not (data["version"] == 1 and data["guild"] == draft.channel.guild.id
+                and data["channel"] == draft.channel.id and data["panel"] == panel
+                and data["test"] is test and data["roster"] == list(draft.roster)
+                and len(draft.roster) == 10 and type(data["message"]) is int
+                and data["message"] > 0 and time.time() < data["expires"] <= time.time() + 900):
+            return False
+        caps, teams = data["captains"], data["teams"]
+        turn, order = data["turn"], data["order"]
+        priority, first = data["priority_captain"], data["first_pick_captain"]
+        assignments, confirmed = data["assignments"], data["confirmed"]
+        if (len(teams) != 2 or len(assignments) != 2 or len(confirmed) != 2
+                or any(type(c) is not bool for c in confirmed) or all(confirmed)
+                or type(turn) is not int or not 0 <= turn <= 8
+                or type(data["revision"]) is not int or type(data["started"]) is not bool):
+            return False
+        excused = set(data["excused"])
+        if caps:
+            if (len(caps) != 2 or len(set(caps)) != 2 or excused.intersection(caps)
+                    or not excused.issubset(draft.roster)
+                    or sorted(data["eligibility_order"]) != sorted(draft.roster)
+                    or any(not t or t[0] != caps[i] for i, t in enumerate(teams))):
+                return False
+        elif teams != [[], []] or not (data["invalid_ratings"] or data["rating_lookup_failed"]):
+            return False
+        picked = teams[0] + teams[1]
+        if len(set(picked)) != len(picked) or not set(picked).issubset(draft.roster):
+            return False
+        if priority is not None and priority not in caps:
+            return False
+        if data["started"]:
+            if priority is None or first not in caps:
+                return False
+            a = caps.index(first)
+            b = 1 - a
+            if order != [a, b, b, a, a, b, b, a]:
+                return False
+        elif order or turn or (first is not None and first != priority):
+            return False
+        for side, team in enumerate(teams):
+            if len(team) != int(bool(caps)) + order[:turn].count(side):
+                return False
+            lanes = assignments[side]
+            if (not isinstance(lanes, dict) or not set(lanes).issubset(roles)
+                    or not set(lanes.values()).issubset(team) or len(set(lanes.values())) != len(lanes)
+                    or (turn != 8 and lanes) or (confirmed[side] and len(lanes) != 5)):
+                return False
+        fields = {k: copy.deepcopy(data[k]) for k in FIELDS}
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return False
+    draft.__dict__.update(fields)
+    draft.excused = excused
+    draft.saved = data
+    draft.timeout = max(1, data["expires"] - time.time())
+    return True

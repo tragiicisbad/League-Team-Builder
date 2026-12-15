@@ -2029,6 +2029,18 @@ class CaptainDraftView(pcl_ui.View):
         self.mutex = asyncio.Lock()
         self.revision = 0
         self.draw = None
+        self.saved = None
+
+    def checkpoint(self):
+        from draft_recovery import checkpoint
+        if captain_draft is not self or queue_locked or not self.message:
+            return
+        self.saved = checkpoint(self, queue_message_id, queue_test_mode)
+        try:
+            save_queue_snapshot()
+        except (psycopg.Error, OSError):
+            # The periodic writer will retry the committed view.
+            logging.warning("Draft checkpoint deferred", exc_info=True)
 
     def bind(self, owner, control, action):
         async def dispatch(interaction):
@@ -2082,6 +2094,8 @@ class CaptainDraftView(pcl_ui.View):
             else:
                 await self.message.edit(**payload)
         self.revision += 1
+        self.timeout = 900
+        self.checkpoint()
         if private is not None:
             # The public assignment is committed. A private refresh failure
             # must never roll it back or let a stale menu change it silently.
@@ -2092,6 +2106,15 @@ class CaptainDraftView(pcl_ui.View):
             except Exception:
                 private.stop()
                 raise
+
+    async def load_solo_ranks(self):
+        try:
+            from draft_ranks import draft_snapshot
+            members = tuple(uid for uid, p in self.roster.items() if not p.get("test_player"))
+            self.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, members))
+        except Exception:
+            # Optional display data must never prevent a draft from starting.
+            logging.warning("Captains Draft Solo/Duo lookup unavailable")
 
     async def load_ratings(self):
         try:
@@ -2457,13 +2480,7 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
         draft.refresh_controls()
         draft.sync_ratings()
         if draft.captains:
-            try:
-                from draft_ranks import draft_snapshot
-                members = tuple(uid for uid, p in draft.roster.items() if not p.get("test_player"))
-                draft.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, members))
-            except Exception:
-                # Optional display data must never prevent a draft from starting.
-                logging.warning("Captains Draft Solo/Duo lookup unavailable")
+            await draft.load_solo_ranks()
             if captain_draft is not draft:
                 draft.stop()
                 return
@@ -2481,6 +2498,7 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
         raise
     if captain_draft is draft:
         stop_queue_expire_task()
+        draft.checkpoint()
     else:
         await draft.message.edit(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Draft canceled because the queue changed.',
             edit=True))
@@ -2717,6 +2735,9 @@ async def replace_missing_panel(channel, panel):
         if panel != queue_message_id:
             return
         queue_message_id = msg.id
+        if captain_draft and captain_draft.saved and captain_draft.saved["panel"] == panel:
+            # Rebind only the published snapshot. A new panel does not extend draft time.
+            captain_draft.saved = dict(captain_draft.saved, panel=msg.id)
         save_queue_snapshot()
 
 
@@ -2974,6 +2995,8 @@ async def finish_ready_check(check, channel):
                 bot.dispatch("community_ready", check, True)
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
             if active_queue_type == "captains":
+                # Release the finished timer before draft setup can yield to panel edits.
+                ready_check = None
                 await start_captain_draft(channel, confirmed_ids=check["players"])
             else:
                 await teams.callback(ctx)
@@ -3825,7 +3848,8 @@ last_queue_snapshot = None
 def queue_snapshot():
     return {
         "players": player_queue, "waitlist": waitlist_queue,
-        "ready": recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
+        "draft": captain_draft.saved if captain_draft and not queue_locked else None,
+        "ready": None if captain_draft else recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
         "queue_type": active_queue_type,
         "message_id": queue_message_id, "channel_id": queue_channel_id,
         "locked": queue_locked,
@@ -3909,6 +3933,60 @@ async def retire_interrupted(check):
             logging.warning("Interrupted check post unavailable")
 
 
+async def resume_captain_draft(data):
+    global captain_draft
+    from draft_recovery import restore
+    channel = bot.get_channel(queue_channel_id)
+    if not channel or queue_locked or active_queue_type != "captains" or not queue_message_id:
+        return False
+    draft = CaptainDraftView(channel)
+    if not restore(draft, data, queue_message_id, queue_test_mode, ROLES):
+        draft.stop()
+        return False
+    captain_draft = draft
+    restored = False
+    try:
+        if draft.captains:
+            await draft.load_solo_ranks()
+        for delay in (0, 1, 3):
+            if delay:
+                await asyncio.sleep(delay)
+            if captain_draft is not draft or queue_locked or set(player_queue) != set(draft.roster):
+                return False
+            try:
+                message = await channel.fetch_message(data["message"])
+                if message.author.id != bot.user.id:
+                    return False
+                draft.message = message
+                draft.refresh_controls()
+                embed = await draft.embed()
+                remaining = data["expires"] - time.time()
+                if (remaining <= 0 or captain_draft is not draft or queue_locked
+                        or set(player_queue) != set(draft.roster)):
+                    return False
+                draft.timeout = remaining
+                await message.edit(**pcl_ui.card(
+                    split=True, content="Draft resumed. Continue here. Reopen Assign Roles if needed.",
+                    embed=embed, view=draft, edit=True, allowed_mentions=discord.AllowedMentions.none()))
+            except (discord.NotFound, discord.Forbidden):
+                logging.warning("Saved draft message missing or inaccessible")
+                return False
+            except (discord.HTTPException, OSError) as exc:
+                logging.warning("Draft restoration interrupted (%s)", type(exc).__name__)
+                continue
+            if captain_draft is not draft or queue_locked:
+                return False
+            stop_queue_expire_task()
+            restored = True
+            return True
+        return False
+    finally:
+        if not restored:
+            draft.stop()
+            if captain_draft is draft:
+                captain_draft = None
+
+
 async def restore_queue_snapshot():
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
@@ -3976,16 +4054,19 @@ async def restore_queue_snapshot():
         if channel:
             await create_queue_message(channel, replace_existing=False)
     if queue_message_id and not committed:
-        if state.get("ready"):
-            await retire_interrupted(state["ready"])
-        expiry = queue_expiration_timestamp()
-        if expiry and datetime.now() >= expiry and not last_teams_message_id:
-            await expire_queue_if_needed()
-        else:
-            if not queue_locked and not queue_test_mode:
-                refill_active_queue_from_waitlist()
-            restart_queue_expire_task()
+        if state.get("draft") and await resume_captain_draft(state["draft"]):
             await update_queue_message()
+        else:
+            if state.get("ready"):
+                await retire_interrupted(state["ready"])
+            expiry = queue_expiration_timestamp()
+            if expiry and datetime.now() >= expiry and not last_teams_message_id:
+                await expire_queue_if_needed()
+            else:
+                if not queue_locked and not queue_test_mode:
+                    refill_active_queue_from_waitlist()
+                restart_queue_expire_task()
+                await update_queue_message()
     queue_snapshot_task = asyncio.create_task(persist_queue_loop())
     if penalties.policy().enabled:
         asyncio.create_task(deliver_queue_notices())
