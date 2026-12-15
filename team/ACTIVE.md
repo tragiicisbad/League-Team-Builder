@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-community-stats-01 — Server-wide Community Statistics
+- Owner and branch — @70xrightt • 70xrightt-community-stats-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Prospective rollover and result capture, community services, staff dashboard, directory metadata, charts, tests and documentation. No historical backfill.
+- Handoff — Codex • Verified panel, private reports and milestone delivery. Claim and implementation require owner merge approval.
