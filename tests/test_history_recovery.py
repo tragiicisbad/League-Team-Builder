@@ -42,6 +42,8 @@ class IdentityTests(unittest.TestCase):
         p = Participant("ＡlIce")
         self.assertEqual(h.normalize(p.name), h.normalize(" alice "))
         self.assertNotEqual(h.normalize("Alicé"), h.normalize(p.name))
+        self.assertEqual(h.alias_key("★ [Diamond II] Ａlice ★"), "alice")
+        self.assertEqual(h.alias_key(" A    B "), "a b")
         for ids, kind in [((), "unresolved"), ((2,), "probable"), ((2, 4), "ambiguous")]:
             self.assertEqual(h.classify(p, ids).kind, kind)
         self.assertEqual(h.classify(p, (2,), ("reject", 2, 5)).kind, "unresolved")
@@ -95,13 +97,14 @@ class IdentityTests(unittest.TestCase):
 
     def test_manual_scope_and_self_approval(self):
         a = audit()
-        for actor, target in [(1, 1), (3, 777)]:
-            with self.assertRaises(h.ReviewError):
-                h.preview(a, actor, "confirm", slots=[(1, 0)], uid=target)
+        with self.assertRaises(h.ReviewError):
+            h.preview(a, 3, "confirm", slots=[(1, 0)], uid=777)
         m = a.matches[1]
         m.choices = (h.classify(m.team[0], (1, 2)), *m.choices[1:])
+        solo = h.preview(a, 1, "confirm", slots=[(1, 0)], uid=1)
+        self.assertEqual(solo.actor, solo.uid)
         with self.assertRaises(h.ReviewError):
-            h.preview(a, 1, "confirm", slots=[(1, 0)], uid=2)
+            h.commit(solo, 1, authorize=lambda uid: False)
         plan = h.preview(a, 3, "confirm", slots=[(1, 0)], uid=2)
         self.assertEqual(plan.slots, ((1, 0),))
         self.assertFalse(m.ready)
@@ -145,7 +148,7 @@ class PrivateReview(unittest.IsolatedAsyncioTestCase):
         self.guild.fetch_member.return_value.guild_permissions.administrator = False
         await panel.dispatch(click, action)
         self.guild.fetch_member.return_value.guild_permissions.administrator = True
-        await self.session.show("review", mode="candidate")
+        await self.session.show("review", mode="probable")
         await panel.dispatch(click, action)
         self.session.current.deadline = 0
         await self.session.current.dispatch(click, action)
@@ -168,17 +171,78 @@ class PrivateReview(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Private delivery", ctx.send.call_args.args[0])
             commit.assert_not_called()
 
-    async def test_review_modal_and_preview_without_mutation(self):
-        await self.session.show("review", mode="candidate")
+    async def test_review_buttons_and_preview_without_mutation(self):
+        await self.session.show("review")
         click = NS(user=NS(id=55), guild=None, response=AsyncMock(), followup=AsyncMock())
-        await self.session.current.children[0].callback(click)
-        modal = click.response.send_modal.call_args.args[0]
         with patch.object(h, "commit") as commit:
-            await modal.on_submit(click)
+            await next(c for c in self.session.current.children if getattr(c,"label",None)=="Approve Page").callback(click)
             commit.assert_not_called()
-        labels = [c.label for c in self.session.current.children]
-        self.assertIn("Cancel", labels)
-        self.assertIn("Save Identity", labels)
+        click.response.send_modal.assert_not_called()
+        self.assertTrue(any(c.label.startswith("I reviewed") for c in self.session.current.children))
+
+    async def test_owner_customs_administrator_and_moderator(self):
+        member = self.guild.fetch_member.return_value
+        for owner, admin, role, expected in [(55, False, "", True), (1, True, "", True),
+                (1, False, "Customs Admin", True), (1, False, "Moderator", False), (1, False, "", False)]:
+            self.guild.owner_id = owner
+            member.guild_permissions.administrator = admin
+            member.roles = [NS(name=role)]
+            self.assertEqual(await ui.authorized(self.guild, 55), expected)
+            session = ui.Session(self.guild, 55, AsyncMock())
+            example = audit()
+            example.registry[55] = "Reviewer"
+            plan = h.preview(example, 55, "confirm", slots=[(1, 0)], uid=55)
+            self.assertEqual(plan.uid, plan.actor)
+
+            def commit(plan, actor, challenge, directory, *, authorize):
+                self.assertEqual(authorize(actor), expected)
+            with patch.object(h, "commit", side_effect=commit) as save:
+                await session.save(plan)
+                save.assert_called_once()
+
+    async def test_private_registration_search_and_server_picker(self):
+        a = self.session.audit
+        a.directory = {1: (False, ("Ａlpha",)), 2: (True, ("Bot",))}
+        self.assertEqual(ui.browse(a, "alpha"), [1])
+        self.assertEqual(ui.browse(a), [1])
+        self.assertIn(3, ui.browse(a, "New3", True))
+        slots = [(1, 0)]
+        await self.session.show("picker", slots=slots)
+        panel = self.session.current
+        self.assertFalse(any(isinstance(c, discord.ui.UserSelect) for c in panel.children))
+        bridge = ui.GuildPicker(panel, slots)
+        click = NS(user=NS(id=55), guild_id=42, response=AsyncMock(), followup=AsyncMock())
+        await bridge.children[0].callback(click)
+        native = click.followup.send.call_args.kwargs
+        self.assertTrue(native["ephemeral"])
+        self.assertIsInstance(native["view"].children[0], discord.ui.UserSelect)
+        member = self.guild.fetch_member.return_value
+        member.guild, member.id, member.bot = self.guild, 1, True
+        with self.assertRaises(h.ReviewError):
+            await panel.choose_player(slots, 1)
+        member.bot = False
+        select = native["view"].children[0]
+        with patch.object(discord.ui.UserSelect, "values", new=[member]):
+            await select.callback(click)
+        self.assertIn("Save Identity", [c.label for c in self.session.current.children])
+        self.assertFalse(await bridge.allowed(click))
+
+    async def test_ten_groups_and_exclusions(self):
+        a = self.session.audit
+        m = a.matches[1]
+        self.session.uid = 1
+        for i, c in enumerate(m.choices):
+            a.groups[m.season, m.team[i].name, c] = [(1,i)]
+        await self.session.show("review", excluded=(1, 2))
+        result = self.session.message.edit.call_args.kwargs
+        self.assertEqual(len(result["embed"].fields), 10)
+        self.assertLess(len(result["embed"]), 6000)
+        self.assertFalse(result["allowed_mentions"].users)
+        self.assertIn("Self-confirmation", str(result["embed"].to_dict()))
+        self.assertLessEqual(len(result["view"].to_components()), 5)
+        plan = h.page_preview(a, 1, [(g, i not in (1,2)) for i,g in enumerate(a.groups)])
+        self.assertEqual(sum(enabled for _,enabled in plan.selections), 8)
+        self.assertEqual(plan.slots[0], (1,0))
 
     async def test_mixed_lists_pagination_progress_and_sample_filter(self):
         guild = NS(id=42, get_member=lambda i: NS(display_name=f"Name{i}"))

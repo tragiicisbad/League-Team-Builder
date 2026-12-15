@@ -17,7 +17,7 @@ Choose **Overview**, **Best Teammates**, **Worst Synergy**, **Rivals**, **Domina
 
 One through nine shared games display an unnumbered provisional record with progress toward ten. Use **Show · All** to cycle through Qualified, Provisional and All on lists. Qualified records appear first. Provisional rows sort by games, then the selected rate where applicable, then Discord ID. Frequency awards still start at one game. Pair details and the overview show low-sample progress. Season and assigned-role filters apply before qualification. Zero-game views distinguish recorded standings without eligible history from empty records and filters.
 
-Administrators can run `!historyaudit` for private, read-only coverage. See [historical recovery](historical-identity-recovery.md) for the review, batch approval and rollback procedure, startup permissions and updated benchmarks.
+The server owner, Discord Administrators and Customs Admin role can run `!historyaudit` for private, read-only coverage. Quick Review stages grouped suggestions, including audited self-confirmations. Only a separate final recovery confirmation activates complete matches. See [historical recovery](historical-identity-recovery.md) for the review, batch approval and rollback procedure, startup permissions and updated benchmarks.
 
 ## How to read the awards
 

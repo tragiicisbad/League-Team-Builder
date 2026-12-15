@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from hashlib import sha256
 import json
+import re
 import secrets
 import time
 import unicodedata
@@ -24,6 +25,14 @@ TTL = 300
 
 def normalize(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+RANK = re.compile(r"^\[(?:iron|bronze|silver|gold|platinum|emerald|diamond|master|grandmaster|challenger)(?: [iv1-4]+)?\]\s*")
+
+
+def alias_key(text):
+    # Lossy comparisons produce suggestions only. Keep every colliding UID.
+    return RANK.sub("", normalize(text).strip("★☆✦✧•| ")).strip("★☆✦✧•| ")
 
 
 def fingerprint(row):
@@ -185,6 +194,8 @@ class Audit:
     aliases: set = field(default_factory=set)
     history: list = field(default_factory=list)
     ready: list = field(default_factory=list)
+    directory: dict = field(default_factory=dict)
+    completed: set = field(default_factory=set)
 
 
 def classify(player, candidates, decision=None, verified=None):
@@ -194,6 +205,8 @@ def classify(player, candidates, decision=None, verified=None):
         action, uid, actor = decision
         if action == "confirm" and (not verified or verified == uid):
             return Choice("confirmed", uid, candidates, actor, "Explicit scoped staff confirmation")
+        if action == "defer" and not verified and candidates == (uid,):
+            return Choice("held", uid, candidates, actor, "Excluded from Quick Review")
         if action != "confirm":
             return Choice("unresolved", None, candidates, actor, f"Staff decision · {action} {uid or ''}")
         return Choice("ambiguous", None, candidates, actor, "Snapshot conflicts with decision")
@@ -206,15 +219,17 @@ def classify(player, candidates, decision=None, verified=None):
     return Choice("unresolved", None, evidence="No matching registered or historical alias")
 
 
-def scan(conn):
-    audit = Audit()
+def scan(conn, directory=None):
+    audit = Audit(directory=directory or {})
     digest = sha256()
     aliases = defaultdict(set)
     origins = defaultdict(set)
 
     def remember(uid, name, origin):
         if discord_id(uid) and isinstance(name, str) and name.strip() and uid not in range(900001, 900011):
-            alias = normalize(name)
+            alias = alias_key(name)
+            if not alias:
+                return
             aliases[alias].add(uid)
             origins[alias, uid].add(origin)
 
@@ -224,6 +239,12 @@ def scan(conn):
         if discord_id(uid) and uid not in range(900001, 900011):
             audit.registry[uid] = name
         digest.update(repr((uid, name, current)).encode())
+    for uid, (bot, names) in sorted(audit.directory.items()):
+        if not bot:
+            for name in names:
+                remember(uid, name, "Discord name")
+        if uid in audit.registry:
+            digest.update(repr((uid, bot, names)).encode())
     for sides in conn.execute("SELECT blue_team,red_team FROM betting_matches WHERE status='settled' ORDER BY id"):
         for side in sides:
             for uid, _, name in assigned(side) or ():
@@ -249,15 +270,24 @@ def scan(conn):
         for i, p in enumerate(team):
             if p.name != "Unknown player":
                 remember(game.ids[i] if status == "native" else p.discord_id, p.name, "ID-backed roster")
+        if team and raw[11] == fingerprint(raw):
+            for i, player in enumerate(team):
+                decision = raw[14].get(str(i))
+                if decision and decision[0] == "confirm":
+                    remember(decision[1], player.name, "previous staff decision")
     for name in sorted(aliases):
         digest.update(repr((name, [(uid, sorted(origins[name, uid])) for uid in sorted(aliases[name])])).encode())
 
     @lru_cache(8192)
     def suggest(player):
-        name = normalize(player.name)
+        name = alias_key(player.name)
         choice = classify(player, tuple(sorted(aliases.get(name, ()))))
         if choice.kind == "probable":
-            return replace(choice, evidence="Name only · " + ", ".join(sorted(origins[name, choice.uid])))
+            if not selectable(audit, choice.uid):
+                return Choice("ambiguous", None, choice.candidates, evidence="No eligible registered suggestion")
+            label = ("Exact registered name" if audit.registry[choice.uid] == player.name else
+                     "Unique normalized alias · " + ", ".join(sorted(origins[name, choice.uid])))
+            return replace(choice, evidence=label)
         return choice
 
     for raw, team, game, verified, status in results:
@@ -269,6 +299,10 @@ def scan(conn):
             audit.counts["eligible"] += 1
             audit.players.update(game.ids)
             audit.kinds["linked"] += 10
+            if status == "recovered":
+                for i, player in enumerate(team):
+                    if not player.discord_id:
+                        audit.completed.add((season, player.name, game.ids[i]))
             if status != "recovered":
                 continue
         if not team or status == "conflict":
@@ -282,15 +316,17 @@ def scan(conn):
             choice = suggest(player)
             if decision or verified:
                 choice = classify(player, choice.candidates, decision, verified.ids[i] if verified else None)
+            if choice.kind == "confirmed" and not selectable(audit, choice.uid):
+                choice = Choice("ambiguous", None, choice.candidates, evidence="Registration no longer eligible")
             choices.append(choice)
         m = Match(key, season, raw[0], raw[1], stamp, team, tuple(choices), decisions, batch)
         audit.matches[key] = m
         if game:
             continue
-        repeats = Counter(normalize(p.name) for p in team)
+        repeats = Counter(alias_key(p.name) for p in team)
         suggested = Counter(m.ids)
         for i, c in enumerate(choices):
-            if c.kind == "probable" and (repeats[normalize(team[i].name)] > 1 or suggested[c.uid] > 1):
+            if c.kind in ("probable", "held") and (repeats[alias_key(team[i].name)] > 1 or suggested[c.uid] > 1):
                 choices[i] = Choice("ambiguous", None, c.candidates, evidence="Alias or candidate repeated in this roster")
         m.choices = tuple(choices)
         for i, c in enumerate(choices):
@@ -304,7 +340,7 @@ def scan(conn):
         if m.ready:
             audit.ready.append(m)
             totals["ready"] += 1
-        if all(m.ids) and len(set(m.ids)) == 10:
+        if all(m.ids) and len(set(m.ids)) == 10 and not any(c.kind == "held" for c in m.choices):
             audit.counts["potential"] += 1
         elif any(m.ids):
             audit.counts["partial"] += 1
@@ -324,10 +360,10 @@ def scan(conn):
     return audit
 
 
-def audit_history():
+def audit_history(directory=None):
     with database.connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        return scan(conn)
+        return scan(conn, directory)
 
 
 class ReviewError(ValueError):
@@ -343,11 +379,41 @@ class Preview:
     batch: str | None = None
     uid: int | None = None
     note: str = ""
+    selections: tuple = ()
     expires: float = field(default_factory=lambda: time.monotonic() + TTL)
 
     @property
     def large(self):
         return len(self.slots) >= LARGE
+
+
+def selectable(audit, uid):
+    return uid in audit.registry and not audit.directory.get(uid, (False, ()))[0]
+
+
+def group_editable(choice):
+    return choice.kind in ("probable", "held") or (
+        choice.kind == "confirmed" and choice.candidates == (choice.uid,))
+
+
+def page_preview(audit, actor, selections):
+    """Bind only the displayed groups to this approval. Exclusions remain pending."""
+    if not 1 <= len(selections) <= 10 or len({g for g, _ in selections}) != len(selections):
+        raise ReviewError("Select up to ten distinct groups.")
+    slots, assigned = [], set()
+    for group, _ in selections:
+        choice = group[2]
+        if group not in audit.groups or choice.kind != "probable" or not selectable(audit, choice.uid):
+            raise ReviewError("Restricted or stale suggestion. Refresh the page.")
+        for key, i in audit.groups[group]:
+            m = audit.matches[key]
+            if m.batch or m.choices[i] != choice or m.ids.count(choice.uid) != 1 or (key, i) in assigned:
+                raise ReviewError("Conflicting assignment. Review this occurrence separately.")
+            assigned.add((key, i))
+            slots.append((key, i))
+    if not slots:
+        raise ReviewError("No available suggestions.")
+    return Preview(audit.token, actor, "page", tuple(slots), selections=tuple(selections))
 
 
 def preview(audit, actor, action, *, slots=(), batch=None, uid=None, note=""):
@@ -367,7 +433,7 @@ def preview(audit, actor, action, *, slots=(), batch=None, uid=None, note=""):
             c = m.choices[i]
             if len(slots) > 1:
                 scope = (m.season, m.team[i].name, c)
-                if c.kind != "probable" or (group is not None and scope != group):
+                if not group_editable(c) or (group is not None and scope != group):
                     raise ReviewError("Review these occurrences individually.")
                 group = scope
             if m.dormant or c.kind == "native" or (action == "revoke") != bool(m.batch):
@@ -377,10 +443,8 @@ def preview(audit, actor, action, *, slots=(), batch=None, uid=None, note=""):
                     raise ReviewError("Revoke one occurrence at a time.")
                 batch = m.batch
             if action == "confirm":
-                if uid not in audit.registry:
-                    raise ReviewError("Use a registered Discord ID from current or archived standings.")
-                if actor == uid or (len(c.candidates) > 1 and actor in c.candidates):
-                    raise ReviewError("Another administrator must independently review this identity.")
+                if not selectable(audit, uid):
+                    raise ReviewError("Select a registered player from the list.")
                 if c.kind == "verified" and uid != c.uid:
                     raise ReviewError("Conflicting tournament evidence. Investigate the source.")
                 if any(j != i and other.uid == uid and other.kind in ("native", "confirmed", "verified")
@@ -393,10 +457,19 @@ def preview(audit, actor, action, *, slots=(), batch=None, uid=None, note=""):
     return Preview(audit.token, actor, action, tuple(slots), batch, uid, note)
 
 
-def commit(plan, actor, challenge=""):
+def commit(plan, actor, challenge="", directory=None, *, authorize=None):
+    """Require fresh authority at entry and again inside the transaction before commit."""
+    def check_access():
+        if authorize is None or authorize(actor) is not True or time.monotonic() >= plan.expires:
+            raise ReviewError("Review expired or access changed. No decisions were saved.")
+
+    check_access()
     if plan.actor != actor or plan.expires <= time.monotonic():
         raise ReviewError("Expired or unauthorized confirmation. Refresh the audit.")
-    if plan.large and challenge != f"CONFIRM {len(plan.slots)}":
+    if plan.action == "page":
+        if challenge != "reviewed page":
+            raise ReviewError("Review the displayed recommendations first.")
+    elif plan.large and challenge != f"CONFIRM {len(plan.slots)}":
         raise ReviewError("Confirmation did not match the preview.")
     with database.connect() as conn:
         conn.execute("SET LOCAL lock_timeout='3s'")
@@ -407,39 +480,53 @@ def commit(plan, actor, challenge=""):
             betting_matches,history_links,history_events IN SHARE MODE""")
         if conn.execute("SELECT to_regclass('riot_games')").fetchone()[0]:
             conn.execute("LOCK TABLE riot_games IN SHARE MODE")
-        audit = scan(conn)
+        audit = scan(conn, directory)
         if audit.token != plan.token or plan.expires <= time.monotonic():
             raise ReviewError("Evidence changed or preview expired. Run !historyaudit again.")
-        checked = preview(audit, actor, plan.action, slots=plan.slots, uid=plan.uid, batch=plan.batch)
+        checked = (page_preview(audit, actor, plan.selections) if plan.action == "page" else
+                   preview(audit, actor, plan.action, slots=plan.slots, uid=plan.uid, batch=plan.batch))
         if checked.slots != plan.slots:
             raise ReviewError("Scope changed. Refresh the preview.")
         action = plan.action
-        updates, details = [], []
+        updates, details = {}, []
+        selected = {slot: enabled for group, enabled in plan.selections for slot in audit.groups[group]}
+        changes = {}
+        appearances = Counter((audit.matches[key].season, audit.matches[key].team[i].name)
+                              for key, i in plan.slots if i is not None)
         for key, i in plan.slots:
             m = audit.matches[key]
-            decisions = dict(m.decisions)
+            decisions = changes.setdefault(key, dict(m.decisions))
             ids = sources = batch = None
             if action == "apply":
                 batch, ids, sources = plan.batch, m.ids, [c.kind for c in m.choices]
             elif i is not None:
                 c = m.choices[i]
-                decisions[str(i)] = [action, plan.uid if action == "confirm" else c.uid, actor]
+                decision = ("confirm" if selected[key, i] else "defer") if action == "page" else action
+                decisions[str(i)] = [decision, plan.uid if action == "confirm" else c.uid, actor]
+            resolution = decisions.get(str(i)) if i is not None else None
+            self_confirmed = bool(resolution and resolution[:2] == ["confirm", actor])
             details.append(dict(key=key, season=m.season, number=m.number, digest=m.digest, slot=i,
+                                decision=resolution, self_confirmation=self_confirmed,
+                                alias=m.team[i].name if i is not None else None,
+                                appearances=appearances[m.season, m.team[i].name] if i is not None else None,
+                                self_links=[j for j, c in enumerate(m.choices)
+                                            if i is None and c.kind == "confirmed" and c.uid == c.actor],
                                 candidates=list(m.choices[i].candidates) if i is not None else [],
                                 links=[[j, c.uid, c.kind, c.actor, c.evidence] for j, c in enumerate(m.choices)
                                        if (i is None or i == j) and c.kind != "native"]))
-            updates.append((key if key > 0 else None, -key if key < 0 else None,
-                            m.digest, Jsonb(decisions), batch, ids, sources))
+            updates[key] = (key if key > 0 else None, -key if key < 0 else None,
+                            m.digest, Jsonb(decisions), batch, ids, sources)
         with conn.cursor() as cur:
             cur.executemany("""INSERT INTO history_links
                 (live_id,archive_id,fingerprint,decisions,batch,identities,provenance)
                 VALUES (%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT(source_key) DO UPDATE SET fingerprint=excluded.fingerprint,
                 decisions=excluded.decisions,batch=excluded.batch,identities=excluded.identities,
-                provenance=excluded.provenance""", updates)
+                provenance=excluded.provenance""", list(updates.values()))
         conn.execute("""INSERT INTO history_events(actor,action,batch,affected,detail)
-            VALUES (%s,%s,%s,%s,%s)""", (actor, action, plan.batch, len(updates),
+            VALUES (%s,%s,%s,%s,%s)""", (actor, action, plan.batch, len(details),
             Jsonb(dict(note=plan.note, target=plan.uid, matches=details))))
+        check_access()
 
 
 def event_detail(event_id, index):
