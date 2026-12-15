@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-captains-06 — Link approved OP.GG profiles during Captains Draft
+- Owner and branch — @70xrightt • 70xrightt-captains-06
+- Status and last update — In review • 2026-12-14
+- Scope — Draft embed and bulk public profile lookup in bot.py and profile_accounts.py, with focused tests.
+- Handoff — Feature branch passes 161 Python tests, frontend regression, compilation and Git diff validation. Live Discord hyperlink checks remain pending.
