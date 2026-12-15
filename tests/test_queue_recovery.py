@@ -53,7 +53,7 @@ def bot_functions():
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
         queue_snapshot save_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
-        QueueTeamsView website_join_queue add_to_queue_or_waitlist
+        QueueTeamsView website_join_queue add_to_queue_or_waitlist replace_missing_panel
     """.split())
     tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
@@ -277,6 +277,43 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.ns["ready_check"], new)
         self.assertFalse(new["confirmed"])
         self.ns["cancel_ready_check"]()
+
+    async def test_replaced_signup_panel_preserves_draft_and_expiry(self):
+        saved = dict(panel=44, message=77, expires=1234, turn=6)
+        self.ns.update(active_queue_type="captains", captain_draft=NS(saved=saved),
+                       queue_creation_lock=asyncio.Lock(), panel_ranks=AsyncMock(return_value={}),
+                       build_queue_embed=lambda _: discord.Embed(title="Queue"),
+                       QueueTeamsView=lambda: None)
+        await self.ns["replace_missing_panel"](self.channel, 44)
+        state = json.loads(self.db.execute("SELECT payload FROM bot_queue_state").fetchone()[0])
+        self.assertEqual(state["message_id"], self.message.id)
+        self.assertEqual(state["draft"], dict(saved, panel=self.message.id))
+        self.assertIsNone(state["ready"])
+        await self.ns["replace_missing_panel"](self.channel, 44)
+        self.channel.send.assert_awaited_once()
+
+    async def test_passed_ready_timer_released_before_draft_publication(self):
+        self.ns["active_queue_type"] = "captains"
+        observed = []
+
+        async def publish(channel, confirmed_ids):
+            observed.append(self.ns["ready_check"])
+            self.ns["captain_draft"] = NS(saved={"message": 91})
+            self.ns["cancel_ready_check"]()
+            await self.ns["start_ready_check"](channel)
+            await self.ns["interrupt_ready_check"]()
+
+        self.ns["start_captain_draft"].side_effect = publish
+        check = await self.start()
+        for uid in ORDER:
+            await self.ns["confirm_ready"](check, uid)
+        await check["task"]
+        self.assertEqual(observed, [None])
+        self.channel.send.assert_awaited_once()
+        state = self.ns["queue_snapshot"]()
+        self.assertIsNone(state["ready"])
+        self.assertEqual(state["draft"], {"message": 91})
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
 
     async def test_all_ten_including_captains(self):
         for mode in ("open", "emerald", "diamond", "mayram", "captains"):

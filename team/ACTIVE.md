@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-draft-ready-01 — Preserve active drafts through queue recovery
-- Owner and branch — @cxal-dev • cxal-dev/cxal-draft-ready-01
-- Status and last update — In progress • 2026-12-15
-- Scope — bot.py draft persistence and ready handoff, draft_recovery.py, tests and docs
-- Handoff — Checks passed locally. PR pending.
