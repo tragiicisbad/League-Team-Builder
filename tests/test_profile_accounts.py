@@ -1,4 +1,5 @@
 import ast
+import asyncio
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -10,7 +11,8 @@ import discord
 import psycopg
 
 import profile_accounts
-from player_analytics import AnalyticsView, display, recent_form, win_rate
+from player_analytics import display, recent_form, win_rate
+from relationship_discord import PlayerView
 from opgg_profiles import league_of_graphs_url
 import riot_integration
 from test_ticketing import SQLiteConnection, SQLiteCursor
@@ -119,7 +121,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),
                           'league_of_graphs_url': league_of_graphs_url,
-                          'AnalyticsView': AnalyticsView, 'load_player_matches': Mock(return_value=[]),
+                          'asyncio': asyncio, 'PlayerView': PlayerView, 'load_player_matches': Mock(return_value=[]),
                           'display': display, 'recent_form': recent_form, 'win_rate': win_rate,
                           'COLOR_PROFILE': 1, 'ROLES': roles, 'role_emoji': str, 'role_display_name': str,
                           'calculate_overall_from_selected_roles': lambda player: 800, 'rank_for_rating': lambda rating: 'Silver IV',
@@ -136,7 +138,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approved_profile_url'].assert_called_once_with(1)
         legacy = ctx.send.call_args.kwargs
         self.assertEqual([child.label for child in legacy['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History'])
+                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals'])
         self.assertEqual(legacy['embed'].fields[-1].value, 'Not linked')
         url = 'https://op.gg/lol/summoners/euw/Target-EUW'
         self.namespace['approved_profile_url'].return_value = url
@@ -147,7 +149,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(linked['embed'].description,
                          f'[OP.GG]({url}) • [League of Graphs](https://www.leagueofgraphs.com/summoner/euw/Target-EUW)')
         self.assertEqual([child.label for child in linked['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History'])
+                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals'])
         self.assertTrue(all(child.url is None for child in linked['view'].children))
 
     async def test_only_opgg_when_graphs_cannot_represent_the_approved_name(self):

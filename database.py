@@ -173,6 +173,18 @@ def setup_database():
     )
     """)
 
+    # Preserve the display-only roster format consumed by Discord and the website.
+    # Parallel arrays are in team order (five Blue, then five Red).
+    for table in ("matches", "season_match_history"):
+        cursor.execute(f"""ALTER TABLE {table}
+            ADD COLUMN IF NOT EXISTS relationship_ids BIGINT[],
+            ADD COLUMN IF NOT EXISTS relationship_roles TEXT[],
+            ADD COLUMN IF NOT EXISTS relationship_mode TEXT""")
+        cursor.execute(f"""CREATE INDEX IF NOT EXISTS {table}_relationship_ids
+            ON {table} USING gin (relationship_ids)""")
+    cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
+        ON season_match_history (original_match_id, season_name, archived_at)""")
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS betting_matches (
         id SERIAL PRIMARY KEY,
@@ -536,12 +548,14 @@ def full_season_rollover(season_name="Season 1"):
         INSERT INTO season_match_history (
             season_name, archived_at,
             original_match_id, date_played, winner,
-            blue_team, red_team, blue_rating, red_rating, rating_change
+            blue_team, red_team, blue_rating, red_rating, rating_change,
+            relationship_ids, relationship_roles, relationship_mode
         )
         SELECT
             %s, %s,
             id, date_played, winner,
-            blue_team, red_team, blue_rating, red_rating, rating_change
+            blue_team, red_team, blue_rating, red_rating, rating_change,
+            relationship_ids, relationship_roles, relationship_mode
         FROM matches
     """, (season_name, archived_at))
 
@@ -1276,28 +1290,20 @@ def get_leaderboard(limit=10, offset=0):
     return rows
 
 
-def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change):
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-    INSERT INTO matches (
-        date_played, winner, blue_team, red_team,
-        blue_rating, red_rating, rating_change
-    )
-    VALUES (%s, %s, %s, %s, %s, %s, %s)
-    """, (
-        datetime.now().strftime("%Y-%m-%d %H:%M"),
-        winner,
-        json.dumps(blue_team),
-        json.dumps(red_team),
-        blue_rating,
-        red_rating,
-        rating_change
-    ))
-
-    conn.commit()
-    conn.close()
+def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change, *,
+               assignments=None, mode=None):
+    ids = roles = None
+    if assignments and len(blue_team) == len(red_team) == 5 and len(assignments) == 10:
+        ids = [p["discord_id"] for p in assignments]
+        roles = [p.get("assigned_role") for p in assignments]
+    with connect() as conn:
+        return conn.execute("""
+            INSERT INTO matches (
+                date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
+                relationship_ids, relationship_roles, relationship_mode
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+        """, (datetime.now().strftime("%Y-%m-%d %H:%M"), winner, json.dumps(blue_team),
+              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode)).fetchone()[0]
 
 
 def get_match_history(limit=5):

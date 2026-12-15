@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-stats-relationships-01 — Player synergy and rivalries
-- Owner and branch — @70xrightt • 70xrightt-stats-relationships-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Read-only PCL 5v5 pair analytics, profile navigation and Discord commands. Limit bot.py to profile and command wiring and passing IDs at save_match. Reserve only match schema, save_match and season_match_history copy in database.py for additive ID and role storage. Use player_analytics.py, new relationship modules, tests, docs and board. No eligibility, verification or ticket edits.
-- Handoff — Check ID coverage, duplicate records, privacy, season rollover and performance against disposable PostgreSQL. Preserve returning-player ownership of participation gates.

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-stats-relationships-01 — Player synergy and rivalries
+- By — @70xrightt • 70xrightt-stats-relationships-01
+- Changed — Added the Synergy & Rivals profile tab and `!synergy`, `!rivals`, `!duo` and `!versus`. Regular results now keep IDs, roles and mode beside the original display strings. Older history requires verifiable IDs. No name-based backfill.
+- Verified — After syncing #55, 266 Python tests, frontend, compilation and diff checks passed. Disposable PostgreSQL 17 covered the result writer, rollback deletion, rollover, duplicate and ambiguous history, concurrent access, pair benchmarks, OP.GG, ticket management, returning-player visibility, verification and ratings. Discord was simulated.
+- Follow-up — 70xrightt-stats-relationships-acceptance-01. Follow the [desktop and mobile walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) before production rollout.
+
 ## 2026-12-15 — 70xrightt-onboarding-return-01 — Returning player review
 - By — @70xrightt
 - Changed — Track each guild return and withhold queue and Discord standings access until another staff member confirms eligibility. Reuse signup tickets, current ratings, approved links, private activity and five-minute completion. Require recorded moderation checks and rank reassessment at 90 days. Add five isolated sandbox examples and recovery instructions.
