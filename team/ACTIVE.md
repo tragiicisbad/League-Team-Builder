@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-tickets-lifecycle-01 — Staff ticket management
-- Owner and branch — @70xrightt • 70xrightt-tickets-lifecycle-01
-- Status and last update — In progress • 2026-12-14
-- Scope — Staff unclaim, reassignment, rename and private closure reasons in ticketing.py, ticket_activity.py, ticket tests and native ticket documentation. Reuse cancellation and resume from #42. Preserve staff checks, assignment ownership, managed identity, duplicate restrictions and historical archives.
-- Handoff — Base implementation on the reviewed countdown work. Propose a linked replacement ticket for archived cases, with staff approval and a check for an existing active ticket. Leave reopening unimplemented pending policy review.
-
 ## 70xrightt-opgg-setup-fix-01 — Recover OP.GG panel setup
 - Owner and branch — @70xrightt • 70xrightt-opgg-setup-fix-01
 - Status and last update — In progress • 2026-12-14

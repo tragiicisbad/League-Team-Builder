@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-tickets-lifecycle-01 — Staff ticket management
+- By — @70xrightt • 70xrightt-tickets-lifecycle-01
+- Changed — Current claimants can release, transfer or rename a ticket. Confirmed closures can include a staff-only reason. Recovery reconciles interrupted renames without repeating them.
+- Verified — 198 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL tested assignments, rename, private reason, verification countdown and cleanup recovery with simulated Discord.
+- Follow-up — Run [isolated management acceptance](../docs/native-tickets.md#isolated-management-acceptance). Archived case recovery and abandoned assignment overrides need policy approval.
+
 ## 2026-12-14 — 70xrightt-onboarding-close-01 — Complete verified signup tickets
 - By — @70xrightt • 70xrightt-onboarding-close-01
 - Changed — Confirm reviewed ratings privately, schedule closure five minutes after verification and let staff cancel, resume or confirm immediate closure. Revalidate before using the guarded transcript and deletion workflow. No backfill or sandbox changes.
