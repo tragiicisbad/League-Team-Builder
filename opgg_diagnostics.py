@@ -51,6 +51,7 @@ class Trace:
     saved: str = "No"
     channel_id: int | None = None
     review_id: int | None = None
+    channel_fallback: str | None = None
     completed: list = field(default_factory=list)
 
     def failure(self, exc):
@@ -98,7 +99,7 @@ class Trace:
                    configuration_saved=self.saved, created=self.created, resources=self.present,
                    partial_resources=(True if any(self.present.get(k) for k in RESOURCE_NAMES)
                                       else False if all(k in self.present for k in RESOURCE_NAMES) else None),
-                   completed=self.completed, retry=retry)
+                   completed=self.completed, channel_fallback=self.channel_fallback, retry=retry)
         logging.warning("OP.GG %s", json.dumps(log))
         return Failure(self, kind, code, status, summary, action)
 
@@ -132,6 +133,8 @@ class Failure:
             resources.append(f"Configuration saved: {trace.saved}")
             embed.add_field(name="Resources Created This Attempt", value="\n".join(resources), inline=False)
             embed.add_field(name="Completed", value=", ".join(trace.completed) or "None confirmed", inline=False)
+        if trace.channel_fallback:
+            embed.add_field(name="Channel compatibility fallback", value=trace.channel_fallback, inline=False)
         embed.add_field(name="Reference ID", value=trace.reference)
         return embed
 

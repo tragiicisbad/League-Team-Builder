@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-opgg-channel-discovery-01 — Recover OP.GG discovery from unknown channel types
+- By — @70xrightt • 70xrightt-opgg-channel-discovery-01
+- Changed — On discord.py InvalidData, inspect the authenticated guild inventory and fetch OP.GG matches individually. Count all channels, stop on unsafe or incomplete results and report fallback outcomes privately.
+- Verified — 231 Python tests, frontend regression, compilation and diff checks passed. Used discord.py 2.7.1 with simulated HTTP for unknown types, missing and duplicate destinations, incomplete responses, capacity, privacy and repeated setup.
+- Follow-up — 70xrightt-opgg-setup-acceptance-01. Confirm discovery and resource reuse in Discord after deployment approval.
+
 ## 2026-12-14 — 70xrightt-tickets-reminders-01 — Player inactivity reminders
 - By — @70xrightt • 70xrightt-tickets-reminders-01
 - Changed — Claimants can request a player response, pause for staff or hold a ticket. Durable 24-hour and 48-hour reminders check for replies and review blockers. The optional 72-hour closure remains disabled by default.

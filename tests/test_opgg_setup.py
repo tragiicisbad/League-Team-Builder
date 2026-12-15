@@ -1,6 +1,7 @@
 """Discord transport is simulated. Exercise discord.py's actual role and overwrite handling."""
 
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -33,6 +34,7 @@ class Server:
         self.messages = []
         self.http.get_roles = AsyncMock(return_value=self.roles)
         self.http.get_all_guild_channels = AsyncMock(return_value=self.channels)
+        self.http.get_channel = AsyncMock(side_effect=self.get_channel)
         self.http.get_member = AsyncMock(return_value=self.member(10, [44]))
         self.http.get_members = AsyncMock(return_value=[self.member(9, [44], True)])
         self.http.create_role = AsyncMock(side_effect=self.create_role)
@@ -55,6 +57,9 @@ class Server:
         role = self.role(50, fields["name"], 1, int(fields["permissions"]))
         self.roles.append(role)  # Intentionally no gateway cache update.
         return role
+
+    def get_channel(self, uid):
+        return dict(next(row for row in self.channels if int(row["id"]) == uid), guild_id="42")
 
     def create_channel(self, guild, kind, **fields):
         channel = dict(fields, id=60 + len(self.channels), type=kind, position=0)
@@ -103,6 +108,145 @@ class PanelSetupTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(panel, "panels", side_effect=lambda uid: [panel.Panel(*r) for r in self.rows]))
         for name in ("execute", "reconcile_external_approvals", "player_state", "save_attempt", "read_attempt"):
             self.enterContext(patch.object(panel, name, return_value=None if name != "player_state" else {}))
+
+    def unknown(self, name="unrelated", uid=900):
+        self.server.channels.append(dict(id=str(uid), type=999, name=name, position=0))
+
+    async def test_normal_discovery_preserves_single_request_and_http_errors(self):
+        await self.service.setup(self.guild)
+        self.server.http.get_all_guild_channels.assert_awaited_once_with(42)
+        self.server.http.get_channel.assert_not_awaited()
+        self.server.http.get_all_guild_channels.side_effect = forbidden()
+        with self.assertRaises(discord.Forbidden):
+            await self.service.setup(self.guild)
+        self.assertEqual(self.server.http.get_all_guild_channels.await_count, 2)
+
+    async def test_unknown_unrelated_real_parser_and_repeat_with_empty_cache(self):
+        self.unknown()
+        with self.assertRaises(discord.InvalidData):
+            await self.guild.fetch_channels()
+        report = await self.service.report(self.guild, "diagnose")
+        self.assertIn("Succeeded", str(report.to_dict()))
+        self.assertIn("preflight passed", str(report.to_dict()))
+        self.server.http.get_channel.assert_not_awaited()
+        self.server.http.create_channel.assert_not_awaited()
+        trace = Trace()
+        await self.service.setup(self.guild, trace)
+        self.assertEqual(trace.channel_fallback, "Succeeded")
+        self.guild._channels.clear()
+        before = deepcopy(self.server.channels)
+        await self.service.setup(self.guild)
+        self.assertEqual(self.server.channels, before)
+        self.assertEqual(self.server.http.create_channel.await_count, 2)
+        self.assertEqual(len(self.server.messages), 1)
+        self.assertEqual([c.args[0] for c in self.server.http.get_channel.await_args_list], [61, 62])
+
+    async def test_reuse_partial_setup_by_name_and_validate_individual_fetch(self):
+        await self.service.setup(self.guild)
+        self.rows.clear()
+        self.guild._channels.clear()
+        self.server.channels.pop()  # Only the submission channel survived.
+        self.unknown()
+        http = self.server.http
+        http.get_channel.side_effect = lambda uid: dict(self.server.get_channel(uid), type=999)
+        with self.assertRaisesRegex(Blocked, "could not resolve"):
+            await self.service.setup(self.guild)
+        self.assertEqual(http.create_channel.await_count, 2)
+        http.get_channel.side_effect = self.server.get_channel
+        await self.service.setup(self.guild)
+        self.assertEqual(http.create_channel.await_count, 3)
+        self.assertEqual(http.create_channel.await_args.kwargs["name"], panel.REVIEW_NAME)
+        self.assertEqual(self.rows[0][3], 60)
+
+    async def test_confirm_reports_compatibility_result_privately(self):
+        self.unknown()
+        for success in (True, False):
+            if not success:
+                self.unknown(panel.REVIEW_NAME, 901)
+            view = panel.ConfirmSetup(self.service, self.guild, 10)
+            interaction = NS(response=AsyncMock(), followup=AsyncMock())
+            await view.confirm.callback(interaction)
+            sent = interaction.followup.send.await_args
+            self.assertTrue(sent.kwargs["ephemeral"])
+            if success:
+                self.assertIn("Channel compatibility fallback: Succeeded", sent.args[0])
+            else:
+                fields = {f.name: f.value for f in sent.kwargs["embed"].fields}
+                self.assertEqual(fields["Channel compatibility fallback"], "Failed")
+                self.assertEqual(fields["Failed Stage"], "Existing channel discovery")
+
+    async def test_unknown_target_by_name_and_saved_id_blocks_creation(self):
+        for name in (panel.PANEL_NAME, panel.REVIEW_NAME):
+            self.server.channels.clear()
+            self.unknown(name)
+            report = str((await self.service.report(self.guild, "diagnose")).to_dict())
+            self.assertIn("unsupported channel type", report)
+            self.assertIn("Failed", report)
+            self.assertNotIn("preflight passed", report)
+        self.server.channels.clear()
+        self.unknown("renamed", 61)
+        self.rows.append((42, False, 50, 60, 61, None, None, None))
+        with self.assertRaisesRegex(Blocked, "unsupported channel type"):
+            await self.service.setup(self.guild)
+        self.server.http.create_role.assert_not_awaited()
+        self.server.http.create_channel.assert_not_awaited()
+
+    async def test_saved_renamed_destination_and_duplicate_or_unsafe_inventory(self):
+        await self.service.setup(self.guild)
+        self.unknown()
+        self.server.channels[0]["name"] = "renamed"
+        self.guild._channels.clear()
+        await self.service.setup(self.guild)
+        self.server.channels.append(dict(self.server.channels[0], name=panel.PANEL_NAME, id=98))
+        with self.assertRaisesRegex(Blocked, "duplicate"):
+            await self.service.setup(self.guild)
+        self.server.channels.pop()
+        self.server.channels[1]["permission_overwrites"] = []
+        with self.assertRaisesRegex(Blocked, "explicitly deny"):
+            await self.service.setup(self.guild)
+        self.assertEqual(self.server.channels[1]["permission_overwrites"], [])
+        self.assertEqual(self.server.http.create_channel.await_count, 2)
+
+    async def test_incomplete_fallback_inventory_fails_closed(self):
+        self.unknown()
+        http = self.server.http
+        for bad in (None, [], [{}], [dict(id=2, type=0)], [dict(name="other", type=0)],
+                    [dict(id=1, name="other")], self.server.channels * 2):
+            http.get_all_guild_channels.side_effect = [self.server.channels, bad]
+            with self.assertRaisesRegex(Blocked, "incomplete"):
+                await self.service.setup(self.guild)
+        http.get_all_guild_channels.side_effect = [self.server.channels, forbidden()]
+        with self.assertRaises(discord.Forbidden):
+            await self.service.setup(self.guild)
+        http.create_role.assert_not_awaited()
+        http.create_channel.assert_not_awaited()
+
+    async def test_omitted_saved_channel_and_changed_detail_stop_recovery(self):
+        await self.service.setup(self.guild)
+        self.unknown()
+        self.guild._channels.clear()
+        http = self.server.http
+        http.get_all_guild_channels.side_effect = [self.server.channels, self.server.channels[1:]]
+        with self.assertRaisesRegex(Blocked, "incomplete"):
+            await self.service.setup(self.guild)
+        http.get_all_guild_channels.side_effect = None
+        http.get_channel.side_effect = lambda uid: dict(self.server.get_channel(uid), name="changed")
+        with self.assertRaisesRegex(Blocked, "incomplete"):
+            await self.service.setup(self.guild)
+        http.get_channel.side_effect = forbidden()
+        with self.assertRaises(discord.Forbidden):
+            await self.service.setup(self.guild)
+        self.assertEqual(http.create_channel.await_count, 2)
+
+    async def test_capacity_counts_unsupported_channels(self):
+        for uid in range(1000, 1499):
+            self.unknown(uid=uid)
+        with self.assertRaisesRegex(Blocked, "channel capacity"):
+            await self.service.setup(self.guild)
+        self.server.http.create_role.assert_not_awaited()
+        self.server.channels.pop()
+        await self.service.setup(self.guild)
+        self.assertEqual(len(self.server.channels), 500)
 
     async def test_admin_setup_restart_repeat_without_cached_role(self):
         await self.service.setup(self.guild)
