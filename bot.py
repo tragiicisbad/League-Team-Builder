@@ -3681,6 +3681,13 @@ async def persist_queue_loop():
             now = time.monotonic()
             if ready_check and (now - last > 10 or not bot.is_ready()):
                 ready_check["uncertain"] = True
+            if ready_check and ready_check.get("policy"):
+                channel = bot.get_channel(queue_channel_id)
+                if not channel or channel.guild.unavailable:
+                    ready_check["uncertain"] = True
+                else:
+                    ready_check["eligible"].intersection_update(
+                        penalties.opportunity(channel, ready_check["roster"]))
             last = now
             save_queue_snapshot()
             if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
