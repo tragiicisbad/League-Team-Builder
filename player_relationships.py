@@ -1,6 +1,6 @@
 """Read-only PCL pair statistics. Every outcome is from the selected player's side."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
@@ -22,6 +22,7 @@ class Game:
     winner: str
     ids: tuple[int, ...]  # Blue first, then Red.
     roles: tuple[str | None, ...]
+    provenance: tuple[str, ...] = ("native",) * 10
 
 
 def discord_id(value):
@@ -64,7 +65,7 @@ def decode(row):
             return
         ids = tuple(map(discord_id, ids))
         roles = tuple(map(lane_name, roles)) if roles and len(roles) == 10 else (None,) * 10
-    if len(ids) != 10 or None in ids or len(set(ids)) != 10:
+    if len(ids) != 10 or None in ids or any(i in range(900001, 900011) for i in ids) or len(set(ids)) != 10:
         return
     return Game((season, archived), number, played, winner, ids, roles)
 
@@ -145,6 +146,14 @@ def ranking(board, order):
     return sorted((uid for uid, row in board.items() if row.games >= MIN_GAMES), key=key)
 
 
+def provisional(board, order):
+    def key(uid):
+        row = board[uid]
+        metric = row.rate if order == "low" else -row.rate if order == "high" else 0
+        return -row.games, metric, uid
+    return sorted((uid for uid, record in board.items() if 0 < record.games < MIN_GAMES), key=key)
+
+
 def highlights(board):
     high, low = ranking(board, "high"), ranking(board, "low")
     best = worst = None
@@ -211,10 +220,10 @@ def pair_stats(games, uid, other, together, season=ALL, role=None):
 # separate from the transitional text scan, which shrinks relative to new data.
 SAVED = """
     SELECT id AS number, date_played, lower(winner) AS winner, 'Current season' AS season, '' AS archived,
-           relationship_ids, relationship_roles, relationship_mode, blue_team, red_team FROM matches
+           relationship_ids, relationship_roles, relationship_mode, blue_team, red_team, id AS source_key, xmin::text AS version FROM matches
     UNION ALL
     SELECT original_match_id, date_played, lower(winner), season_name, archived_at,
-           relationship_ids, relationship_roles, relationship_mode, blue_team, red_team FROM season_match_history
+           relationship_ids, relationship_roles, relationship_mode, blue_team, red_team, -id, xmin::text FROM season_match_history
 """
 
 
@@ -232,12 +241,16 @@ def tournament_evidence(conn, uid):
     # Never narrow the ambiguity check to snapshots containing this one player.
     rows = conn.execute(f"""WITH relevant AS (
         SELECT DISTINCT local_match_id FROM riot_games WHERE status='completed'
-        AND (snapshot->'blue' @> %s::jsonb OR snapshot->'red' @> %s::jsonb)
+        AND (%s::boolean OR snapshot->'blue' @> %s::jsonb OR snapshot->'red' @> %s::jsonb
+             OR local_match_id IN (
+                 SELECT coalesce(l.live_id,h.original_match_id) FROM history_links l
+                 LEFT JOIN season_match_history h ON l.archive_id=h.id
+                 WHERE l.identities @> ARRAY[%s]::bigint[]))
     )
         SELECT local_match_id, lower(winner), created_at AT TIME ZONE 'UTC',
         {side('blue')}, {side('red')} FROM riot_games
         WHERE status='completed' AND local_match_id IN (SELECT local_match_id FROM relevant)""",
-                        (json.dumps([{"discord_id": uid}]),) * 2)
+                        (uid is None,) + (json.dumps([{"discord_id": uid}]),) * 2 + (uid,))
     evidence = defaultdict(list)
     for number, winner, created, blue, red in rows:
         left, right = assigned(blue), assigned(red)
@@ -252,12 +265,12 @@ def tournament_evidence(conn, uid):
     return evidence
 
 
-def corroborate(row, candidates):
+def corroborate(row, candidates, *, flag_conflicts=False):
     number, played, winner, season, archived, _, _, mode, blue, red = row
     if mode is not None:
         return
     left, right = roster(blue), roster(red)
-    if len(left) != 5 or len(right) != 5 or any(p.discord_id for p in left + right):
+    if len(left) != 5 or len(right) != 5:
         return
     try:
         end = datetime.strptime(played, "%Y-%m-%d %H:%M")
@@ -266,6 +279,8 @@ def corroborate(row, candidates):
     matches = [(created, team) for result, created, team in candidates if result == winner
                and -60 < (end - created).total_seconds() <= 3 * 3600
                and [(p.role, p.name) for p in left + right] == [(role, name) for _, role, name in team]]
+    if flag_conflicts and len(matches) > 1:
+        return False
     if len(matches) == 1:
         created, team = matches[0]
         ids, roles, _ = zip(*team)
@@ -281,22 +296,19 @@ def read_games(conn, uid):
             UNION
             SELECT number, season, archived FROM saved WHERE relationship_ids IS NULL AND (
                 number = ANY(%s::int[]) OR strpos(blue_team, %s) > 0 OR strpos(red_team, %s) > 0)
+            UNION
+            SELECT coalesce(l.live_id,h.original_match_id), coalesce(h.season_name,'Current season'),
+                   coalesce(h.archived_at,'') FROM history_links l
+            LEFT JOIN season_match_history h ON l.archive_id=h.id
+            WHERE l.identities @> ARRAY[%s]::bigint[]
         )
         SELECT number, date_played, winner, season, archived, relationship_ids,
                relationship_roles, relationship_mode,
-               CASE WHEN relationship_ids IS NULL THEN blue_team END,
-               CASE WHEN relationship_ids IS NULL THEN red_team END
-        FROM saved JOIN wanted USING (number, season, archived)""", (uid, list(evidence), str(uid), str(uid)))
-    direct, recovered = [], set()
-    for row in rows:
-        if row[5] is None and row[0] in evidence and (verified := corroborate(row, evidence[row[0]])):
-            recovered.add(verified)
-        else:
-            direct.append(row)
-    # Do not reuse one snapshot for multiple season-local games.
-    uses = Counter(key for key, _ in recovered)
-    direct.extend(row for key, row in recovered if uses[key] == 1)
-    return [g for g in unique_games(direct) if uid in g.ids]
+               blue_team, red_team, source_key, l.fingerprint, l.identities, l.provenance
+        FROM saved JOIN wanted USING (number, season, archived)
+        LEFT JOIN history_links l USING (source_key)""", (uid, list(evidence), str(uid), str(uid), uid))
+    from historical_identity_recovery import resolve
+    return [game for _, _, game, _, _ in resolve(rows, evidence) if game and uid in game.ids]
 
 
 @dataclass
@@ -305,6 +317,8 @@ class Report:
     archives: list
     summary: Summary
     pair: Pair | None
+    has_games: bool = False
+    has_records: bool = False
 
 
 def load_report(uid, season=ALL, role=None, other=None, together=True, *, guild_id=None):
@@ -312,6 +326,10 @@ def load_report(uid, season=ALL, role=None, other=None, together=True, *, guild_
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         games = read_games(conn, uid)
+        recorded = bool(games) or conn.execute("""SELECT EXISTS (
+            SELECT 1 FROM players WHERE discord_id=%s AND wins+losses>0
+            UNION ALL SELECT 1 FROM season_player_history WHERE discord_id=%s AND wins+losses>0
+        )""", (uid, uid)).fetchone()[0]
         ids = {uid} | {item for game in games for item in game.ids}
         if other is not None:
             ids.add(other)
@@ -321,4 +339,4 @@ def load_report(uid, season=ALL, role=None, other=None, together=True, *, guild_
     archives = sorted({g.season for g in games if g.season != CURRENT}, key=lambda s: (s[1], s[0]), reverse=True)
     summary = summarize(games, uid, season, role)
     pair = pair_stats(games, uid, other, together, season, role) if other is not None else None
-    return Report(registered, archives, summary, pair)
+    return Report(registered, archives, summary, pair, bool(games), recorded)

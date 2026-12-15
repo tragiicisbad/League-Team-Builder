@@ -185,6 +185,33 @@ def setup_database():
     cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
         ON season_match_history (original_match_id, season_name, archived_at)""")
 
+    # Only the live analytics projection follows result deletion and rollover.
+    # The independent append-only ledger survives both.
+    cursor.execute("""CREATE TABLE IF NOT EXISTS history_links (
+        live_id INTEGER UNIQUE REFERENCES matches(id) ON DELETE CASCADE,
+        archive_id INTEGER UNIQUE REFERENCES season_match_history(id) ON DELETE CASCADE,
+        source_key INTEGER GENERATED ALWAYS AS (coalesce(live_id, -archive_id)) STORED PRIMARY KEY,
+        fingerprint TEXT NOT NULL, decisions JSONB NOT NULL DEFAULT '{}',
+        batch TEXT, identities BIGINT[], provenance TEXT[],
+        CHECK (num_nonnulls(live_id, archive_id)=1),
+        CHECK (batch IS NULL OR (cardinality(identities)=10 AND cardinality(provenance)=10))
+    )""")
+    cursor.execute("CREATE INDEX IF NOT EXISTS history_ids ON history_links USING gin (identities)")
+    cursor.execute("""CREATE TABLE IF NOT EXISTS history_events (
+        id BIGSERIAL PRIMARY KEY, happened TIMESTAMPTZ NOT NULL DEFAULT now(),
+        actor BIGINT NOT NULL, action TEXT NOT NULL, batch TEXT, affected INTEGER NOT NULL,
+        detail JSONB NOT NULL
+    )""")
+    cursor.execute("""CREATE UNIQUE INDEX IF NOT EXISTS history_batch_once
+        ON history_events(batch) WHERE action='apply'""")
+    cursor.execute("""CREATE OR REPLACE FUNCTION preserve_history_events() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+            RAISE EXCEPTION 'Recovery events are append-only';
+        END $$""")
+    cursor.execute("""CREATE OR REPLACE TRIGGER history_events_append_only
+        BEFORE UPDATE OR DELETE OR TRUNCATE ON history_events
+        FOR EACH STATEMENT EXECUTE FUNCTION preserve_history_events()""")
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS betting_matches (
         id SERIAL PRIMARY KEY,
@@ -560,6 +587,10 @@ def full_season_rollover(season_name="Season 1"):
     """, (season_name, archived_at))
 
     archived_matches = cursor.rowcount
+    cursor.execute("""UPDATE history_links l SET live_id=NULL, archive_id=(
+        SELECT id FROM season_match_history WHERE original_match_id=l.live_id
+          AND season_name=%s AND archived_at=%s ORDER BY id DESC LIMIT 1)
+        WHERE live_id IS NOT NULL""", (season_name, archived_at))
 
     cursor.execute("""
         UPDATE players

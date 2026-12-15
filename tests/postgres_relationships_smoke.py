@@ -154,7 +154,7 @@ class Counted(psycopg.Connection):
 
 def benchmark(size):
     with database.connect() as conn:
-        conn.execute("TRUNCATE matches, season_match_history, riot_games")
+        conn.execute("TRUNCATE history_links, matches, season_match_history, riot_games")
         conn.execute("""INSERT INTO matches
             (date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
              relationship_ids, relationship_roles, relationship_mode)
