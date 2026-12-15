@@ -1901,14 +1901,6 @@ def captain_eligibility_order(ratings):
     return order
 
 
-def captain_player_option(uid, player):
-    primary = role_display_name(player.get("primary_role", "Fill"))
-    secondary = role_display_name(player.get("secondary_role", "Fill"))
-    avoided = player.get("avoided_role", "None")
-    return discord.SelectOption(label=f"{player['name']} - {player['rating']}"[:100], value=str(uid),
-        description=f"Primary: {primary} | Secondary: {secondary} | Avoid: {role_display_name(avoided) if avoided != 'None' else 'None'}"[:100])
-
-
 def captain_player_line(uid, player):
     return f"<@{uid}> {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
 
@@ -1931,7 +1923,9 @@ class CaptainRoleView(discord.ui.View):
         self.clear_items()
         draft, side = self.draft, self.side
         for index,role in enumerate(ROLES):
-            select = discord.ui.Select(placeholder=f"Assign {role_display_name(role)}", options=[captain_player_option(uid,draft.roster[uid]) for uid in draft.teams[side]],row=index)
+            select = discord.ui.Select(placeholder=f"Assign {role_display_name(role)}",
+                                       options=[draft.draft_player_option(uid, show_preferences=True)
+                                                for uid in draft.teams[side]], row=index)
             for option in select.options:
                 option.default = draft.assignments[side].get(role) == int(option.value)
             async def assign(interaction, role=role, select=select):
@@ -2017,15 +2011,25 @@ class CaptainDraftView(discord.ui.View):
         guild = self.channel.guild
         member = guild.get_member(uid)
         name = " ".join((member.display_name if member else player["name"]).split()) or "Player"
-        rating = player["rating"]
-        rank = rating_select_rank_label(rating)
+        rank = rating_select_rank_label(player["rating"])
         configured_emoji = rank_emoji(rank)
         emoji = bot.get_emoji(option_emoji(configured_emoji).id) if configured_emoji else None
         if emoji and (not emoji.is_usable() or (
             emoji.guild_id != guild.id and not self.channel.permissions_for(guild.me).external_emojis
         )):
             emoji = None
-        return name, rating, rank, emoji
+        return name, rank, emoji
+
+    def draft_player_option(self, uid, *, show_preferences=False):
+        name, rank, emoji = self.available_player_display(uid)
+        description = rank
+        if show_preferences:
+            player = self.roster[uid]
+            primary = role_display_name(player.get("primary_role", "Fill"))
+            secondary = role_display_name(player.get("secondary_role", "Fill"))
+            avoided = role_display_name(player.get("avoided_role") or "None")
+            description += f" • Primary: {primary} | Secondary: {secondary} | Avoid: {avoided}"
+        return discord.SelectOption(label=name[:100], value=str(uid), description=description[:100], emoji=emoji)
 
     def pick_prompt(self):
         side = self.order[self.turn]
@@ -2075,11 +2079,7 @@ class CaptainDraftView(discord.ui.View):
             self.add_setup_controls()
         elif remaining and self.turn < len(self.order):
             turn = self.turn
-            options = []
-            for uid in remaining:
-                name, rating, rank, emoji = self.available_player_display(uid)
-                options.append(discord.SelectOption(label=name[:100], value=str(uid),
-                                                    description=f"{rank} • {rating} PCL", emoji=emoji))
+            options = [self.draft_player_option(uid) for uid in remaining]
             labels = [option.label for option in options]
             for option in options:
                 if labels.count(option.label) > 1:
@@ -2240,10 +2240,10 @@ class CaptainDraftView(discord.ui.View):
         return embed if len(embed) <= 6000 else self.render_draft_embed(profiles, compact=True)
 
     def draft_player_line(self, uid, profiles, *, side=None, compact=False):
-        name, rating, rank, emoji = self.available_player_display(uid)
+        name, rank, emoji = self.available_player_display(uid)
         captain = uid in self.captains
         prefix = ("👑 " if captain else "") + (f"{emoji} " if emoji and not compact else "")
-        suffix = f" — {rank} ({rating})"
+        suffix = f" — {rank}"
         if url := profiles.get(uid):
             suffix += f" • [OP.GG]({url})"
         if side is not None:
@@ -2315,7 +2315,7 @@ class CaptainDraftView(discord.ui.View):
         if self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(
-                f"<@{replacement}> — {self.roster[replacement]['rating']}" if replacement is not None else
+                self.draft_player_line(replacement, profiles) if replacement is not None else
                 "No eligible replacements remain."
             ))
         footer = "Both captains must confirm before the match starts."
