@@ -1713,7 +1713,11 @@ async def run_clear_queue_from_button(interaction, queue_name):
     await interaction.response.defer(ephemeral=True)
 
     target_channel = bot.get_channel(queue_channel_id) if queue_channel_id else interaction.channel
+    previous_game = last_teams_message_id
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
+    await staff_audit.observed(interaction.guild.id, interaction.user.id, "Matches" if previous_game else "Queue",
+                               "Match cancelled" if previous_game else "Queue cleared",
+                               key=interaction.id, game=previous_game)
     await delete_queue_message()
     await update_queue_message()
     await ensure_queue_launcher(repost=True)
@@ -2403,7 +2407,9 @@ class QueueLauncherView(discord.ui.View):
             if queue_message_id or queue_locked or player_queue:
                 await interaction.followup.send("There is already an active queue or game.", ephemeral=True)
                 return
-            await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
+            posted = await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
+        if posted and is_admin_member(interaction.user):
+            await staff_audit.observed(interaction.guild.id, interaction.user.id, "Queue", "Queue published", key=interaction.id)
         await interaction.followup.send("Queue started.", ephemeral=True)
 
     @discord.ui.button(label="Open - All Ranks", emoji="🌐", style=discord.ButtonStyle.primary, custom_id="pcl_queue_open", row=0)
@@ -2473,7 +2479,9 @@ class QueueRestartView(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True)
-        await create_queue_message(interaction.channel, replace_existing=False)
+        posted = await create_queue_message(interaction.channel, replace_existing=False)
+        if posted and is_admin_member(interaction.user):
+            await staff_audit.observed(interaction.guild.id, interaction.user.id, "Queue", "Queue restarted", key=interaction.id)
 
         try:
             await interaction.message.edit(**pcl_ui.card(content="Queue restarted.", edit=True))
@@ -3918,9 +3926,17 @@ async def website_moderate(discord_id, body):
                     raise web.HTTPNotFound(text="Player not found.")
                 from psycopg import sql
                 with connect() as conn:
+                    conn.execute("SELECT 1 FROM players WHERE discord_id=%s FOR UPDATE", (uid,))
+                    prior = get_player(uid, transaction=conn)
+                    if prior is None:
+                        raise web.HTTPNotFound(text="Player not found.")
                     assignments = sql.SQL(', ').join(sql.SQL('{} = %s').format(sql.Identifier(role_column(role))) for role in ROLES)
                     conn.execute(sql.SQL('UPDATE players SET {} WHERE discord_id = %s').format(assignments), tuple(ratings[role] for role in ROLES) + (uid,))
-                rating = update_overall_rating_from_selected_roles(uid)
+                    rating = update_overall_rating_from_selected_roles(uid, transaction=conn)
+                    staff_audit.record(conn, guild.id, discord_id, "Players", "Website rating adjustment",
+                                       target=uid, source="Website",
+                                       prior={"rating": prior["rating"], "role_ratings": prior["role_ratings"]},
+                                       resulting={"rating": rating, "role_ratings": ratings})
                 target = guild.get_member(uid)
                 if target:
                     await sync_member_rank_role(target, rating)
@@ -3928,7 +3944,12 @@ async def website_moderate(discord_id, body):
                 await update_queue_message()
             else:
                 raise web.HTTPBadRequest(text="Unknown moderator action.")
-            print(f"Website moderator {discord_id}: {action}; player={body.get('player_id')}; ratings={body.get('ratings')}")
+            if action != "rating":
+                label = {"start": "Queue published", "cancel": "Queue cleared",
+                         "remove": "Queue removal", "delete_player": "Player deleted"}[action]
+                await staff_audit.observed(guild.id, discord_id, "Players" if action == "delete_player" else "Queue",
+                                           label, source="Website", target=uid if action in ("remove", "delete_player") else None,
+                                           outcome="recorded" if action == "remove" else "success")
         players = []
         for uid in get_all_player_ids():
             player = get_player(uid)
@@ -4557,10 +4578,13 @@ async def clearqueue(ctx):
     if not await require_admin(ctx):
         return
 
+    previous_game = last_teams_message_id
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
 
     import staff_audit
-    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue cleared", key=ctx.message.id)
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Matches" if previous_game else "Queue",
+                               "Match cancelled" if previous_game else "Queue cleared",
+                               key=ctx.message.id, game=previous_game)
     await delete_queue_message()
     await update_queue_message()
     await ensure_queue_launcher(repost=True)
@@ -5219,6 +5243,7 @@ async def clearhistory(ctx):
         return
 
     deleted_matches = clear_match_history_manual()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Match history cleared", key=ctx.message.id)
 
     await send_embed(
         ctx,
@@ -5234,6 +5259,7 @@ async def resetallratings(ctx):
         return
 
     reset_count = reset_all_players_ratings_manual()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "All ratings reset", key=ctx.message.id)
 
     player_queue.clear()
     waitlist_queue.clear()
@@ -5269,6 +5295,7 @@ async def convertratingscale(ctx, confirmation: str = None):
         return
 
     updated_count = convert_all_players_to_new_rating_scale()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Rating scale converted", key=ctx.message.id)
     cancel_ready_check()
     player_queue.clear()
     waitlist_queue.clear()
@@ -5327,6 +5354,7 @@ async def factoryreset(ctx, confirmation: str = None):
         return
 
     counts = factory_reset_all_data()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Factory reset", key=ctx.message.id)
 
     player_queue.clear()
     waitlist_queue.clear()
@@ -5384,6 +5412,8 @@ async def syncrankroles(ctx):
             await sync_member_rank_role(member, new_overall)
             synced_count += 1
 
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Rank role maintenance",
+                               outcome="recorded", key=ctx.message.id, resulting={"processed": synced_count})
     await send_embed(
         ctx,
         "Rank Roles Synced",
@@ -5424,6 +5454,8 @@ async def syncqueueroles(ctx):
         extra = "" if len(failed_players) <= 10 else f" and {len(failed_players) - 10} more"
         failed_text = f"\nCould not update: **{preview}{extra}**"
 
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Queue role maintenance",
+                               outcome="recorded", key=ctx.message.id, resulting={"processed": synced_count})
     await send_embed(
         ctx,
         "Queue Roles Synced",
@@ -6279,7 +6311,8 @@ async def record_result(ctx, winner: str):
             try:
                 changes = mayram_ratings.record(last_teams_message_id,
                     [p['discord_id'] for p in last_blue_team], [p['discord_id'] for p in last_red_team],
-                    winner, calculate_streak_rating_change)
+                    winner, calculate_streak_rating_change, guild=getattr(ctx.guild, "id", None),
+                    actor=getattr(getattr(ctx, "author", None), "id", None))
             except ValueError as exc:
                 await ctx.send(str(exc))
                 return

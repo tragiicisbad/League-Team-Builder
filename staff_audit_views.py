@@ -27,7 +27,13 @@ def who(uid):
 def summary(filters):
     return (
         " • ".join(
-            f"{k.replace('_', ' ').title()} {discord.utils.escape_markdown(str(v))}"
+            (
+                f"{k.title()} <@{v}>"
+                if k in ("actor", "target")
+                else k.replace("_", " ").title()
+                if v is True
+                else f"{k.replace('_', ' ').title()} {discord.utils.escape_markdown(str(v))}"
+            )
             for k, v in filters.items()
             if v is not None
         )
@@ -68,6 +74,13 @@ async def center(p, i, period="Last 7 days"):
     issues = " · ".join(
         f"{total(rows, outcome=x)} {x}" for x in ("failed", "pending", "unconfirmed")
     )
+    outstanding = sum(r.get("outstanding", 0) for r in rows)
+    if outstanding:
+        p.button(
+            f"Role sync ({outstanding})",
+            lambda j: history(child(p), j, **f, sync=True),
+            1,
+        )
     p.section(issues, "Inspect", lambda j: history(child(p), j, **f, issues=True))
     p.select(
         "Reporting period",
@@ -107,8 +120,10 @@ async def productivity(p, i, f, offset=0):
         counts[r["actor"]] += r["n"]
     lines = [
         summary(f),
-        f"{len(counts)} staff · {total(humans)} attributed events · "
-        f"{total(rows) - total(humans)} automated or unknown (excluded)",
+        (
+            f"{len(counts)} staff · {total(humans)} attributed events · "
+            f"{total(rows) - total(humans)} automated or unknown (excluded)"
+        ),
         "-# Recorded activity only. Counts overlap and do not measure performance.",
     ]
     if f.get("actor"):
@@ -187,6 +202,18 @@ async def history(p, i, offset=0, **filters):
         await private(j, file=discord.File(data, filename="PCL-audit.csv"))
 
     async def search(j, kind, ref, ticket, game):
+        if (
+            ref
+            and (
+                len(ref) != 20 or any(c not in "0123456789abcdef" for c in ref.lower())
+            )
+        ) or any(
+            value and (not value.isdecimal() or len(value) > 20)
+            for value in (ticket, game)
+        ):
+            raise Denied(
+                "Use the audit reference as shown, and numbers for ticket and match."
+            )
         await go(
             j,
             kind=audit.reason_text(kind),
@@ -296,7 +323,12 @@ async def detail(p, i, ref):
         lines.append("Player · " + who(uid))
     if r["self_action"]:
         lines.append("**Administrative self-action**")
-    lines.append(changes(r["prior"], r["resulting"]))
+    if r["outcome"] != "failed":
+        lines.append(changes(r["prior"], r["resulting"]))
+    if r["outcome"] == "failed":
+        lines.append(
+            "Operation failed. Verify the current state in the originating workflow before retrying."
+        )
     if r["reason"]:
         lines.append(
             "Reason · "
@@ -328,7 +360,11 @@ async def detail(p, i, ref):
                 await p.refresh(j)
 
             p.button("Retry role sync", retry, 0)
-    if allowed and r["editable"] and r["outcome"] == "success":
+    if allowed and r["editable"] and r["outcome"] == "success" and audit.busy(p.app):
+        lines.append(
+            "Undo unavailable · wait until the current draft, check or game ends."
+        )
+    elif allowed and r["editable"] and r["outcome"] == "success":
         try:
             await asyncio.to_thread(audit.preview, p.guild.id, ref, uid)
         except audit.Conflict as e:
@@ -351,7 +387,7 @@ async def detail(p, i, ref):
 async def reconcile(p, uid, link):
     try:
         await audit.sync(p.app, p.guild, uid, link)
-    except Exception:
+    except Exception:  # noqa: BLE001 - the committed event remains available for sync-only recovery
         raise Denied(
             f"Reversal saved. Open {link} in audit history and retry role sync."
         )
@@ -370,6 +406,8 @@ async def preview(p, i, r, reason=None):
         )
     except audit.Conflict as e:
         raise Denied(str(e))
+    if audit.busy(p.app):
+        raise Denied("Wait until the active game, draft or check ends.")
     p.embed.description = (
         f"**{action}** · {ref}\n{who(actor)} → {who(uid)} · {stamp(r['created'])}\n"
         f"**Current → original values to restore**\n{changes(after, before)}\n"
@@ -381,7 +419,9 @@ async def preview(p, i, r, reason=None):
         async with p.app.result_lock:
             denied = None
             try:
-                await p.guild.fetch_member(uid)
+                current = await p.guild.fetch_member(uid)
+                if current.id != uid or current.bot:
+                    denied = "Target identity changed."
             except discord.HTTPException:
                 denied = "Cannot verify current player membership."
             member = await p.guard(j)

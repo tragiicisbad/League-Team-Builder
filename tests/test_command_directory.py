@@ -289,7 +289,8 @@ class Publication(unittest.IsolatedAsyncioTestCase):
             yield f.state, f.save
 
         self.enterContext(patch.object(directory, "journal", session))
-        i = NS(guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
+        observed = self.enterContext(patch("staff_audit.observed", new_callable=AsyncMock))
+        i = NS(id=443, guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
                followup=NS(send=AsyncMock()), edit_original_response=AsyncMock())
         await service.screen(i, dashboard=True)
         panel = i.edit_original_response.await_args.kwargs["view"]
@@ -305,6 +306,7 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         f.state["revision"] += 1
         await confirm.callback(i)
         self.assertIn("Settings changed", i.followup.send.await_args.args[0])
+        observed.assert_awaited_once_with(42,10,"System","Command directory publish",key=443,outcome="failed")
         f.http.get_member.return_value = f.member(18, [43])
         await confirm.callback(i)
         self.assertIn("Administrator", i.followup.send.await_args.args[0])
@@ -362,7 +364,8 @@ class Publication(unittest.IsolatedAsyncioTestCase):
             yield f.state, f.save
 
         self.enterContext(patch.object(directory, "journal", session))
-        i = NS(guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
+        observed = self.enterContext(patch("staff_audit.observed", new_callable=AsyncMock))
+        i = NS(id=443, guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
                followup=NS(send=AsyncMock()), edit_original_response=AsyncMock())
         await service.screen(i, "setup", new=True)
         self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
@@ -432,7 +435,8 @@ class ExistingChannels(unittest.IsolatedAsyncioTestCase):
             yield f.state, f.save
 
         self.enterContext(patch.object(directory, "journal", session))
-        i = NS(guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
+        observed = self.enterContext(patch("staff_audit.observed", new_callable=AsyncMock))
+        i = NS(id=443, guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
                followup=NS(send=AsyncMock()), edit_original_response=AsyncMock())
         await service.screen(i, "setup")
 
@@ -453,6 +457,7 @@ class ExistingChannels(unittest.IsolatedAsyncioTestCase):
         self.assertIn("category sync", str(details["view"].to_components()))
         f.http.edit_channel_permissions.assert_not_awaited()
         await controls["Fix Permissions & Publish"].callback(i)
+        observed.assert_awaited_once_with(42,10,"System","Command directory publish",key=443,outcome="success")
         self.assertEqual(len(f.messages), 3)
         self.assertEqual([d["parent_id"] for d in f.dest], [51, 52])
         self.assertEqual([d["name"] for d in f.dest], ["test-0", "test-1"])

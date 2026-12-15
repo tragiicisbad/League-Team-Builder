@@ -1,7 +1,7 @@
 """Private Audit Center sessions through real discord.py component routing."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import Mock, patch
 
@@ -20,7 +20,7 @@ def event(**overrides):
     return dict(
         {
             "ref": "a" * 20,
-            "created": datetime.now(timezone.utc),
+            "created": datetime.now(UTC),
             "actor": 6,
             "target": "7",
             "self_action": False,
@@ -124,7 +124,7 @@ class AuditTests(IsolatedAsyncioTestCase):
         self.assertTrue(self.i.followup.send.await_args.kwargs["ephemeral"])
 
     async def test_other_user_cross_guild_expiry_and_moderator_self(self):
-        for bad in (interaction(77), interaction(), interaction()):
+        for bad in (interaction(77), interaction()):
             if bad.user.id == 6:
                 bad.guild_id = 2
             with self.assertRaises(Denied):

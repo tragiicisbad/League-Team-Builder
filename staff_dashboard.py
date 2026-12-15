@@ -309,7 +309,7 @@ class Service:
                     initialized = True
                 gid = self.app.membership_guild_id()
                 guild = self.bot.get_guild(gid) if gid else None
-                if guild and not getattr(self, "_audit_due", 0) > asyncio.get_running_loop().time():
+                if guild and getattr(self, "_audit_due", 0) <= asyncio.get_running_loop().time():
                     await asyncio.to_thread(staff_audit.cleanup)
                     self._audit_due = asyncio.get_running_loop().time() + 3600
                 cfg = await asyncio.to_thread(store.config, gid) if guild else None

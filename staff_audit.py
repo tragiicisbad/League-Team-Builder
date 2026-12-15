@@ -7,11 +7,13 @@ import re
 from contextvars import ContextVar
 from uuid import uuid4
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 import database
 import self_management
 
+LOG = logging.getLogger(__name__)
 CUTOFF = "((now() AT TIME ZONE 'UTC' - interval '2 months') AT TIME ZONE 'UTC')"
 REQUEST = ContextVar("dashboard_request", default=None)
 EDITS = {
@@ -77,14 +79,14 @@ def cleanup():
                 ON CONFLICT(id) DO UPDATE SET cleaned=now(),removed=excluded.removed,failure=NULL""",
                 (count,),
             )
-    except Exception as exc:
-        logging.warning("Audit retention unavailable (%s)", type(exc).__name__)
+    except (psycopg.Error, RuntimeError, OSError, ValueError) as exc:
+        LOG.warning("Audit retention unavailable (%s)", type(exc).__name__)
         try:
             with database.connect() as db:
                 db.execute("""INSERT INTO pcl_audit_retention(id,failure) VALUES(true,now())
                     ON CONFLICT(id) DO UPDATE SET failure=now()""")
-        except Exception:
-            logging.warning("Audit retention checkpoint unavailable")
+        except (psycopg.Error, RuntimeError, OSError):
+            LOG.warning("Audit retention checkpoint unavailable")
 
 
 def reference(guild, key):
@@ -181,8 +183,8 @@ async def observed(guild, actor, category, action, **kwargs):
 
     try:
         await asyncio.to_thread(save)
-    except Exception as exc:
-        logging.warning("Operational audit unavailable (%s)", type(exc).__name__)
+    except (psycopg.Error, RuntimeError, OSError, ValueError) as exc:
+        LOG.warning("Operational audit unavailable (%s)", type(exc).__name__)
 
 
 def snapshot(player, action):
@@ -227,6 +229,7 @@ def checked(db, guild, ref, uid):
     row = db.execute(
         f"""SELECT action,prior,resulting,version,season,outcome,reversed_by,actor
         FROM pcl_audit_events WHERE guild=%s AND ref=%s AND target=%s AND created >= {CUTOFF}
+        AND version IS NOT NULL AND source='Player editor' AND original IS NULL
         FOR UPDATE""",
         (guild, ref, uid),
     ).fetchone()
@@ -300,10 +303,31 @@ def restore(app, db, uid, action, before, after):
         )
 
 
+def busy(app):
+    return (
+        any(
+            getattr(app, name, None)
+            for name in (
+                "ready_check",
+                "captain_draft",
+                "last_blue_team",
+                "last_red_team",
+            )
+        )
+        or getattr(app, "queue_snapshot_restored", True) is False
+    )
+
+
 def reverse(app, guild, actor, uid, ref, request, reason, denied=None):
     """Caller holds result_lock and reauthorizes. A savepoint keeps rejected attempts."""
     with database.connect() as db:
-        db.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        db.execute("SET LOCAL lock_timeout='2s'")
+        # Serialize a replay of the very same Discord request before deciding
+        # whether another operation owns the season lock.
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (-request,))
+        held = db.execute("SELECT pg_try_advisory_xact_lock(737015204303)").fetchone()[
+            0
+        ]
         key = f"undo:{request}"
         if db.execute(
             "SELECT 1 FROM pcl_audit_events WHERE guild=%s AND ref=%s",
@@ -314,6 +338,10 @@ def reverse(app, guild, actor, uid, ref, request, reason, denied=None):
         before = after = None
         try:
             with db.transaction():
+                if not held:
+                    raise Conflict(
+                        "Season or match operation in progress. Refresh before retrying."
+                    )
                 if denied or not self_management.allowed(
                     guild, actor, uid, app.is_admin_member
                 ):
@@ -321,19 +349,14 @@ def reverse(app, guild, actor, uid, ref, request, reason, denied=None):
                         denied or "Current permissions do not allow this reversal."
                     )
                 action, before, after, _ = checked(db, guild.id, ref, uid)
-                if (
-                    app.ready_check
-                    or app.captain_draft
-                    or app.last_blue_team
-                    or app.last_red_team
-                ):
+                if busy(app):
                     raise Conflict(
                         "Wait until the active game or ready check has ended."
                     )
                 restore(app, db, uid, action, before, after)
         except Conflict as exc:
             error = str(exc)
-        except Exception:
+        except Exception:  # noqa: BLE001 - roll back the savepoint and retain the failed request
             error = "The edit could not be safely reversed."
         link = record(
             db,
@@ -368,14 +391,24 @@ async def sync(app, guild, uid, link):
         import return_state
 
         with database.connect() as db:
+            if not db.execute(
+                """SELECT 1 FROM pcl_audit_events WHERE guild=%s AND ref=%s
+                    AND target=%s AND sync_pending AND original IS NOT NULL""",
+                (guild.id, link, uid),
+            ).fetchone():
+                raise Conflict("No pending sync.")
             if return_state.blocked(db, guild.id, uid):
                 raise Conflict("Return review pending.")
             return database.get_player(uid, transaction=db)
 
+    if busy(app):
+        raise Conflict("Wait for queue recovery or game completion.")
     player = await asyncio.to_thread(available)
     if not player:
         raise Conflict("Registration missing.")
     member = await guild.fetch_member(uid)
+    if member.id != uid or member.bot:
+        raise Conflict("Target identity changed.")
     app.refresh_player_in_queues(uid)
     await app.update_queue_message()
     if not await app.sync_member_rank_role(member, player["rating"]):

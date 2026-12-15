@@ -59,7 +59,7 @@ async def moderation(p, i, uid=None):
     await p.show(i)
 
 
-PERIODS = {"Today": 1, "Last 7 days": 7, "Last 30 days": 30, "Current season": None, "All time": 0}
+PERIODS = {"Today": 1, "Last 7 days": 7, "Last 30 days": 30, "Current season": None, "Retained history": 0}
 # Only exact mentions from known actor fields. Ignore Claimant, Creator and automation.
 METRICS = """WITH events AS (
  SELECT title,substring(CASE WHEN title IN ('Ticket claimed','Ticket reassigned','Staff confirmed closure',
@@ -110,7 +110,8 @@ async def activity(p, i, period="Last 7 days", actor=None):
             f"{row['title']} · **{row['n']}**" for row in data)
         if not actor:
             rows = await asyncio.to_thread(store.rows, """SELECT avg(extract(epoch FROM closed_at-created_at))/60 minutes
-                FROM native_tickets WHERE guild_id=%s AND closed_at>=%s""", p.guild.id, since)
+                FROM native_tickets WHERE guild_id=%s AND closed_at>=%s
+                AND closed_at>=((now() AT TIME ZONE 'UTC' - interval '2 months') AT TIME ZONE 'UTC')""", p.guild.id, since)
             if rows[0]["minutes"] is not None:
                 p.embed.description += f"\nAll closures · mean {rows[0]['minutes']:.1f} min"
     p.embed.set_footer(text="Last two months at most · Partial recorded activity • No reliable first-response metric or performance score")

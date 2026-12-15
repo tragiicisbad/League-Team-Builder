@@ -33,12 +33,12 @@ OUTCOMES = ("success", "failed", "pending", "recorded", "unconfirmed", "reversed
 PAGE = 5
 
 # The operation key never leaves SQL. One terminal row per rating sync or manual close.
-BASE = r"""
+BASE = rf"""
 WITH dedicated AS (
- SELECT * FROM pcl_audit_events WHERE guild=%(guild)s AND created >= {cut}
+ SELECT * FROM pcl_audit_events WHERE guild=%(guild)s AND created >= {CUTOFF}
 ), raw AS (
  SELECT event_key k,title t,created_at ts,details::jsonb d
- FROM ticket_activity WHERE guild_id=%(guild)s AND created_at >= {cut} AND title <> 'System'
+ FROM ticket_activity WHERE guild_id=%(guild)s AND created_at >= {CUTOFF} AND title <> 'System' AND NOT starts_with(event_key,'membership:')
 ), native AS (
  SELECT *,
  substring(coalesce(d->>'Completed by',d->>'Administrator',d->>'Moderator',d->>'Actor',d->>'Staff',d->>'Reviewer')
@@ -69,8 +69,8 @@ WITH dedicated AS (
       WHEN t='Ticket closed' THEN 'Transcript archived'
       WHEN t='Rating sync completed' THEN 'Ratings applied' ELSE t END,
  CASE WHEN t='Staff confirmed closure' THEN CASE WHEN receipt.ok THEN 'success' ELSE 'unconfirmed' END
-      WHEN t ~* 'unconfirmed|uncertain' THEN 'unconfirmed'
-      WHEN t ~* 'failure|failed|needs retry' THEN 'failed'
+      WHEN t ~* 'unconfirmed|uncertain|superseded' THEN 'unconfirmed'
+      WHEN t ~* 'failure|failed|needs retry|blocked' THEN 'failed'
       WHEN k ~ ':saved$' OR t ~* 'pending|requested' THEN 'pending'
       WHEN t IN ('Returning player declined','Ticket claimed','Ticket unclaimed','Ticket reassigned','Ticket renamed',
                  'Verification completed','Returning player approved','Rank reassessment completed',
@@ -100,11 +100,11 @@ WITH dedicated AS (
  CASE WHEN module='Tickets' AND target ~ '^[0-9]+$' THEN target END,
  CASE WHEN module='Matches' AND target ~ '^[0-9]+$' THEN target END,
  NULL,NULL,NULL,NULL,NULL,false,false
- FROM pcl_staff_actions a WHERE guild=%(guild)s AND created >= {cut}
+ FROM pcl_staff_actions a WHERE guild=%(guild)s AND created >= {CUTOFF}
  AND NOT EXISTS(SELECT FROM dedicated e WHERE e.request=a.ref)
- AND NOT EXISTS(SELECT FROM raw r WHERE r.d->>'Audit request'=a.ref::text OR
-   (starts_with(r.k,'player-edit:') AND split_part(r.k,':',3)=a.ref::text))
-""".format(cut=CUTOFF)
+ AND NOT EXISTS(SELECT FROM raw r WHERE r.d->>'Audit request'=a.ref::text)
+ AND NOT EXISTS(SELECT FROM raw r WHERE starts_with(r.k,'player-edit:') AND split_part(r.k,':',3)=a.ref::text)
+"""
 
 # Tables installed by optional features can be absent during upgrades.
 SOURCES = {
@@ -135,10 +135,15 @@ def query(db, guild, filters):
     for table, (key, stamp, actor, category, action, scope) in SOURCES.items():
         if db.execute("SELECT to_regclass(%s) present", (table,)).fetchone()["present"]:
             game = "game_id::text" if table == "voice_actions" else "NULL"
+            target = (
+                "substring(detail->>'target' FROM '^[0-9]{1,19}$')"
+                if table == "history_events"
+                else "NULL::text"
+            )
             if table == "title_events":
                 scope += " AND NOT (action='finalize' AND EXISTS(SELECT FROM dedicated e WHERE e.season=title_events.season AND source='Season Management'))"
-            sql += f""" UNION ALL SELECT left(md5('{table}:'||{key}::text),20),{stamp},{actor},NULL,
-              '{category}',{action},'recorded','{table}',false,NULL,{game},NULL,NULL,NULL,NULL,NULL,false,false
+            sql += f""" UNION ALL SELECT left(md5('{table}:'||{key}::text),20),{stamp},{actor},{target},
+              '{category}',{action},'recorded','{table}',coalesce({target}={actor}::text,false),NULL,{game},NULL,NULL,NULL,NULL,NULL,false,false
               FROM {table} WHERE {scope} AND {stamp} >= {CUTOFF}"""
     sql += """), classified AS (SELECT *, CASE WHEN actor IS NOT NULL THEN 'Staff'
         WHEN action = 'Player registered' OR action = 'Ticket created' THEN 'Player'
@@ -168,8 +173,12 @@ def query(db, guild, filters):
         params["kind"] = filters["kind"]
     if filters.get("automated"):
         sql += " AND origin='Automated'"
+    if filters.get("rating_history"):
+        sql += " AND (action ~* 'rating|rank|reassess' OR resulting ? 'rating')"
+    if filters.get("sync"):
+        sql += " AND sync_pending"
     if filters.get("issues"):
-        sql += " AND outcome IN ('failed','unconfirmed','pending')"
+        sql += " AND (outcome IN ('failed','unconfirmed','pending') OR sync_pending)"
     for key, op in (("start", ">="), ("end", "<")):
         if filters.get(key):
             sql += f" AND created {op} (%({key})s::date::timestamp AT TIME ZONE 'UTC')"
@@ -183,7 +192,8 @@ def fetch(guild, filters, offset=0, limit=PAGE, *, group=False):
         if group:
             return db.execute(
                 f"""SELECT category,action,actor,outcome,self_action,original IS NOT NULL undo,
-                count(*) n FROM ({sql}) e GROUP BY 1,2,3,4,5,6 ORDER BY actor,category,action""",
+                count(*) n, count(*) FILTER(WHERE sync_pending) outstanding
+                FROM ({sql}) e GROUP BY 1,2,3,4,5,6 ORDER BY actor,category,action,outcome,self_action,undo""",
                 params,
             ).fetchall()
         rows = db.execute(

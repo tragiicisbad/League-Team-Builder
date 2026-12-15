@@ -64,6 +64,16 @@ def restrict_staff_channel(channel, guild, support_ids, *, attachments=False):
         raise ValueError("Bot permissions are incomplete in the staff destination")
 
 
+def pending_delivery(conn, guild_id):
+    """Self-management and its linked delivery receipts remain private in storage."""
+    return conn.execute("""SELECT event_key, title, details, notify_staff, created_at
+                FROM ticket_activity WHERE guild_id = %s AND delivered_id IS NULL
+                AND coalesce(details::jsonb->>'Administrative self-action','') <> 'Yes'
+                AND NOT coalesce(starts_with(details::jsonb->>'Creator',
+                     coalesce(details::jsonb->>'Closed by',details::jsonb->>'Verified by',details::jsonb->>'Actor') || ' '),false)
+                ORDER BY created_at, event_key LIMIT 25""", (guild_id,)).fetchall()
+
+
 async def deliver_activity(guild):
     raw_id = os.getenv("TICKET_ACTIVITY_CHANNEL_ID", "")
     if not raw_id:
@@ -78,10 +88,7 @@ async def deliver_activity(guild):
         with connect() as conn:
             if not conn.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", (7754, guild.id % 2147483647)).fetchone()[0]:
                 return
-            rows = conn.execute("""SELECT event_key, title, details, notify_staff, created_at
-                FROM ticket_activity WHERE guild_id = %s AND delivered_id IS NULL
-                AND coalesce(details::jsonb->>'Administrative self-action','') <> 'Yes'
-                ORDER BY created_at, event_key LIMIT 25""", (guild.id,)).fetchall()
+            rows = pending_delivery(conn, guild.id)
             if not rows:
                 return
             existing = {}

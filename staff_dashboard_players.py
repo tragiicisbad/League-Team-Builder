@@ -170,7 +170,7 @@ async def player(page, i, uid):
         page.button("Ratings & peak rank", edit, 2)
         if hasattr(page.service, "audit"):
             page.button("Rating history", lambda j: page.service.audit(child(page, "Audit Center"), j,
-                                                                       target=uid, kind="rating"), 2)
+                                                                       target=uid, rating_history=True), 2)
         page.form("Role preferences", list(zip(("Primary", "Secondary", "Avoid"), previous)) + [("Reason?", None)], change, 2)
         tracker = links.MissingTracker(guild, page.actor, a.is_admin_member, a.VERIFIED_ROLE_NAME)
         page.button("Assign / replace OP.GG", lambda j: j.response.send_modal(links.ProfileEntry(tracker, uid)),

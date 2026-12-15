@@ -9,6 +9,7 @@ from uuid import uuid4
 import psycopg
 
 import database
+import mayram_ratings
 import staff_audit as audit
 import staff_audit_read as read
 import staff_dashboard_storage as store
@@ -19,6 +20,7 @@ from ticketing import TicketStore
 def exercise():
     with patch("discord.ext.commands.Bot.run"):
         import bot
+    bot.queue_snapshot_restored = True
     database.setup_database()
     TicketStore().setup()
     store.setup()
@@ -47,6 +49,25 @@ def exercise():
     edit(101, 2000)
     assert database.get_player(123)["rating"] == 1000
     assert audit.preview(10, first, 123)[1] == {"rating": initial}
+    with database.connect() as db:
+        from ticket_activity import pending_delivery
+
+        assert pending_delivery(db, 10) == []
+        token = audit.REQUEST.set(1001)
+        try:
+            record_event(
+                db,
+                "ticket:91:assignment:1001",
+                10,
+                "Ticket claimed",
+                {"Moderator": "<@55>", "Creator": "<@66>"},
+            )
+        finally:
+            audit.REQUEST.reset(token)
+        assert len(pending_delivery(db, 10)) == 1
+    store.reserve(1001, 10, 55, "Tickets", "claim", 91, None, None)
+    store.finish(1001, "success", "done")
+    assert read.fetch(10, {"ticket": 91})[0]["total"] == 1
     with database.connect() as db:
         sid = uuid4()
         for n in range(8):
@@ -108,6 +129,22 @@ def exercise():
         == 8
     )
     assert b"Correction" not in read.export(10, filters).getvalue()
+    mayram_ratings.setup()
+    for _ in range(2):
+        mayram_ratings.record(
+            440,
+            list(range(1, 6)),
+            list(range(6, 11)),
+            "blue",
+            database.calculate_streak_rating_change,
+            guild=10,
+            actor=555,
+        )
+    assert read.fetch(10, {"game": 440})[0]["total"] == 1
+    assert (
+        read.fetch(10, {"category": "Season", "actor": 123})[0]["outcome"] == "success"
+    )
+    assert read.fetch(10, {"rating_history": True, "target": 123})[0]["ref"] == first
 
     def undo(request):
         try:
@@ -121,6 +158,42 @@ def exercise():
     assert read.fetch(10, {"ref": first})[0]["outcome"] == "reversed"
     assert database.get_player(123)["rating"] == initial
     assert len(read.fetch(10, {"kind": "Undo adjustment"})) == 2
+    for n, (name, func, args, calc) in enumerate(
+        (
+            ("Rank updated", bot.update_player_rank_manual, ("Silver II", 920), False),
+            (
+                "Role rating updated",
+                bot.update_player_role_rating_manual,
+                ("Mid", 1120),
+                True,
+            ),
+            (
+                "Role preferences updated",
+                bot.update_player_role_preferences_manual,
+                ("Top", "Mid", "Support"),
+                True,
+            ),
+            (
+                "Avoided role updated",
+                bot.update_player_avoided_role_manual,
+                ("Support",),
+                False,
+            ),
+        ),
+        300,
+    ):
+        original = database.get_player(123)
+        bot.apply_player_edit(guild, actor, 123, n, name, func, *args, recalculate=calc)
+        ref = audit.reference(10, f"edit:{n}")
+        with (
+            patch.object(bot, "ready_check", {"active": True}),
+            check.assertRaises(audit.Conflict),
+        ):
+            audit.reverse(bot, guild, actor, 123, ref, n + 100, None)
+        with check.assertRaises(audit.Conflict):
+            audit.reverse(bot, guild, NS(id=123, roles=[]), 123, ref, n + 200, None)
+        audit.reverse(bot, guild, actor, 123, ref, n + 300, None)
+        assert database.get_player(123) == original
     second = edit(102, 1200)
     with database.connect() as db:
         db.execute("UPDATE players SET rating=1300")
