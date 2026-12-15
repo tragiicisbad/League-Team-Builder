@@ -788,14 +788,7 @@ class VerificationOverride(pcl_ui.View):
     @discord.ui.button(label="Confirm Apply & Verify", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction, button):
         view = self.preview
-        async with view.lock:
-            if (self.is_finished() or interaction.user.id != view.actor_id
-                    or self.snapshot != (view.context, view.proposal, view.ratings, view.review)):
-                await interaction.response.send_message("This override is no longer active for you.", ephemeral=True)
-                return
-            if await view.validate(interaction, self.control):
-                self.stop()
-                await view.commit(interaction, True, override=True)
+        await view.dispatch_apply(interaction, self.control, confirmation=self)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction, button):
@@ -833,7 +826,7 @@ class PeakRatingView(pcl_ui.View):
             self.ratings = {lane.role: lane.rating for lane in self.proposal.lanes}
         self.refresh_controls()
 
-    async def validate(self, interaction, control):
+    async def validate(self, interaction, control, *, deferred=False):
         try:
             if interaction.user.id != self.actor_id or self.is_finished() or control not in self.children:
                 raise TicketError("This peak selection is no longer active for you.")
@@ -841,7 +834,8 @@ class PeakRatingView(pcl_ui.View):
                 self.stop()
                 raise TicketError("Signup preferences or ticket evidence changed. Open Set Peak Rank again.")
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
-            await interaction.response.send_message(self.service.error_message(exc), ephemeral=True)
+            send = interaction.followup.send if deferred else interaction.response.send_message
+            await send(self.service.error_message(exc), ephemeral=True)
             return False
         return True
 
@@ -849,6 +843,9 @@ class PeakRatingView(pcl_ui.View):
         button = discord.ui.Button(label=label, style=style, disabled=disabled)
 
         async def clicked(interaction):
+            if callback == self.apply:
+                await self.dispatch_apply(interaction, button)
+                return
             async with self.lock:
                 if disabled or self.is_finished() or button not in self.children or interaction.user.id != self.actor_id:
                     await interaction.response.send_message("Reopen the current staff preview.", ephemeral=True)
@@ -885,11 +882,56 @@ class PeakRatingView(pcl_ui.View):
         if await self.validate(interaction, button):
             await interaction.response.send_modal(StaffOPGGModal(self, button, approve=True))
 
+    async def dispatch_apply(self, interaction, button, *, confirmation=None):
+        # A component update ACK belongs to this click, even when another
+        # interaction holds the preview lock or a save is already running.
+        def stale():
+            return (interaction.user.id != self.actor_id or self.is_finished()
+                    or button.disabled or button not in self.children
+                    or (confirmation is not None and (confirmation.is_finished()
+                        or confirmation.snapshot != (self.context, self.proposal, self.ratings, self.review))))
+
+        if stale():
+            await interaction.response.send_message("Reopen the current staff preview.", ephemeral=True)
+            return
+        started = asyncio.get_running_loop().time()
+        ref = getattr(interaction, "id", None)
+        phase = "ack"
+        logger.info("peak_apply ref=%s phase=dispatch action=%s", ref, button.label)
+        try:
+            await interaction.response.defer()
+            logger.info("peak_apply ref=%s phase=ack elapsed_ms=%d", ref,
+                        (asyncio.get_running_loop().time() - started) * 1000)
+            phase = "dispatch"
+            if stale() or self.lock.locked():
+                await interaction.followup.send(
+                    "This preview changed or is processing another action. Check its status before retrying.",
+                    ephemeral=True)
+                return
+            async with self.lock:
+                phase = "apply"
+                if confirmation is None:
+                    await self.apply(interaction, button)
+                elif await self.validate(interaction, button, deferred=True):
+                    confirmation.stop()
+                    await self.commit(interaction, True, override=True)
+        except Exception as exc:
+            logger.error("peak_apply ref=%s phase=%s error=%s", ref, phase, type(exc).__name__)
+            try:
+                await interaction.followup.send(
+                    "The action could not be confirmed. Reopen Set Peak Rank and check saved ratings "
+                    "or Retry Discord Sync before applying again.", ephemeral=True)
+            except (discord.HTTPException, OSError) as failure:
+                logger.warning("peak_apply ref=%s phase=feedback error=%s", ref, type(failure).__name__)
+        finally:
+            logger.info("peak_apply ref=%s action=%s phase=%s elapsed_ms=%d", ref, button.label, phase,
+                        (asyncio.get_running_loop().time() - started) * 1000)
+
     async def apply(self, interaction, button):
         verify = (self.context[0].get("pending_verify") if self.proposal is None
                   else button.label == "Apply & Verify")
         if verify and self.proposal is not None and missing_evidence(self.context):
-            if not await self.validate(interaction, button):
+            if not await self.validate(interaction, button, deferred=True):
                 return
             player = "TestPlayer" if self.test else f"<@{self.target}>"
             embed = discord.Embed(title="Manual Verification Override", color=discord.Color.orange(),
@@ -897,24 +939,30 @@ class PeakRatingView(pcl_ui.View):
             embed.add_field(name="Player", value=player)
             embed.add_field(name="Selected Peak", value=self.proposal.peak_rank or "Manual ratings; no qualifying peak")
             embed.add_field(name="Proposed Overall", value=rating_label(overall(self.context[0], self.ratings)))
-            await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=embed,
+            await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=embed,
                 view=VerificationOverride(self, button),
                 allowed_mentions=NO_MENTIONS))
             return
         await self.commit(interaction, verify)
 
     async def commit(self, interaction, verify, *, override=False):
-        await interaction.response.defer()
         try:
             message = await self.service.apply(interaction, self.ticket, self.context, self.proposal,
                                                self.ratings, self.review, verify, **({"override": True} if override else {}))
         except (TicketError, ValueError, discord.HTTPException, psycopg.Error) as exc:
-            message = str(exc) if isinstance(exc, ValueError) else self.service.error_message(exc)
+            logger.warning("peak_apply ref=%s phase=save verify=%s error=%s",
+                           getattr(interaction, "id", None), verify, type(exc).__name__)
+            message = ("Check the five ratings and resolve any outstanding reviews."
+                       if isinstance(exc, ValueError) else self.service.error_message(exc))
             await interaction.followup.send(message + " Reopen Set Peak Rank to check current status.", ephemeral=True)
             return
         self.stop()
-        await interaction.edit_original_response(**pcl_ui.card(content=message,
-            edit=True))
+        try:
+            await interaction.edit_original_response(**pcl_ui.card(content=message, edit=True))
+        except (discord.HTTPException, OSError) as exc:
+            logger.warning("peak_apply ref=%s phase=receipt error=%s",
+                           getattr(interaction, "id", None), type(exc).__name__)
+            await interaction.followup.send(message, ephemeral=True, allowed_mentions=NO_MENTIONS)
 
     def refresh_controls(self):
         self.clear_items()

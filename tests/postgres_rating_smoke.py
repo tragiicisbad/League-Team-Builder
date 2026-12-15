@@ -1,6 +1,9 @@
 """Run explicitly with a disposable local PostgreSQL cluster. Never use the bot DSN."""
 
 import asyncio
+import threading
+
+import discord
 from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import AsyncMock, patch
@@ -13,6 +16,72 @@ import riot_integration
 from pcl_ratings import calculate_peak_proposal
 from rating_application import RatingApplication
 from ticketing import TicketError, TicketStore
+
+
+async def exercise_preview(store, tickets, guild, staff):
+    from test_peak_dispatch import Preview
+
+    for owner, label in ((301, "Apply Ratings"), (302, "Apply & Verify"),
+                         (303, "Apply Ratings"), (304, "Apply & Verify")):
+        database.save_player(owner, "Fixture", "Iron IV", 0, "Mid", "Fill", "ADC")
+        ticket = store.update(store.reserve(10, owner), f"status='open',channel_id={owner},welcome_id={owner+1000}")
+        member = NS(id=owner, bot=False)
+        server = NS(id=guild.id, fetch_member=AsyncMock(side_effect=lambda uid: member if uid == owner else staff))
+        click = NS(guild=server, user=staff, channel_id=owner, id=owner)
+        rank, assign = AsyncMock(return_value=True), AsyncMock()
+        app = RatingApplication(10, owner, tickets, lambda actor: actor.id == 55, rank, assign, AsyncMock())
+        initial = await app.peak_context(click, ticket)
+        context = await app.submit_opgg(click, ticket, initial, f"https://op.gg/lol/summoners/na/Fixture{owner}-NA1")
+        preview = Preview(app, ticket, context, server)
+        await preview.select()
+        verify = label == "Apply & Verify"
+        interrupted = owner >= 303
+        if interrupted:
+            rank.side_effect = discord.Forbidden(NS(status=403, reason="fixture"), "missing permission")
+        entered, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        prepare = app.prepare
+
+        def slow_prepare(*args):
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(5), "PostgreSQL work blocked the interaction loop"
+            return prepare(*args)
+
+        with patch.object(app, "prepare", slow_prepare):
+            first = preview.dispatch(label)
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=5)
+                assert first.response.is_done()
+                second = preview.dispatch(label)
+                await asyncio.sleep(0)
+                assert second.response.is_done()
+                second.followup.send.assert_awaited_once()
+                assert second.followup.send.await_args.kwargs["ephemeral"]
+            finally:
+                release.set()
+            await preview.wait()
+        rank.assert_awaited_once_with(member, 2420)
+        assert database.get_player(owner)["rating"] == 2420
+        if interrupted:
+            assert "Ratings saved" in first.followup.send.await_args.args[0]
+            assert first.followup.send.await_args.kwargs["ephemeral"]
+            with database.connect() as conn:
+                version = conn.execute("SELECT xmin::text FROM players WHERE discord_id=%s", (owner,)).fetchone()
+            rank.side_effect = None
+            preview.view.stop()
+            retry = RatingApplication(10, owner, tickets, app.staff_check, rank, assign, AsyncMock())
+            reopened = Preview(retry, ticket, await retry.peak_context(click, ticket), server)
+            first = reopened.dispatch("Retry Discord Sync")
+            await reopened.wait()
+            with database.connect() as conn:
+                assert version == conn.execute("SELECT xmin::text FROM players WHERE discord_id=%s", (owner,)).fetchone()
+        first.edit_original_response.assert_awaited_once()
+        assert "Ratings saved" in str(first.edit_original_response.await_args.kwargs["view"].to_components())
+        assert assign.await_count == int(verify)
+        with database.connect() as conn:
+            assert conn.execute("SELECT count(*) FROM native_ticket_completion WHERE ticket_id=%s",
+                                (ticket.id,)).fetchone() == (int(verify),)
+        store.update(ticket, "status='closed'")
 
 
 async def exercise():
@@ -223,6 +292,7 @@ async def exercise():
         assert conn.execute("""SELECT count(*) FROM ticket_activity WHERE event_key LIKE 'player-edit:%'
             AND details::jsonb->>'Administrative self-action'='Yes'""").fetchone() == (2,)
     assert database.get_player(123)["season_rating_change"] == 210
+    await exercise_preview(store, tickets, guild, staff)
     print("PostgreSQL onboarding, manual verification override and private evidence checks passed")
 
 

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-peak-apply-01 — Peak preview interaction recovery
+- By — @70xrightt • Claim #116
+- Changed — Both apply actions, sync retries and manual verification confirmations acknowledge before waiting for preview work. Database saves and recovery checkpoints run off the event loop. Added private receipt fallback and sanitized diagnostics. Rating policy unchanged.
+- Verified — 511 Python tests, frontend checks, compilation, diff validation and disposable PostgreSQL rating, completion and return tests passed. Reproduced late acknowledgement under contention. Production trigger unconfirmed.
+- Follow-up — [Isolated Discord checks](../docs/railway-ticket-handoff.md#peak-application-timeout-checks) before live sign-off.
+
 ## 2026-12-15 — 70xrightt-acceptance-review-01 — Owner sign-off
 
 ### Owner acceptance 2026-12-15

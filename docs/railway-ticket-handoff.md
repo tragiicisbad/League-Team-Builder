@@ -19,6 +19,15 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
 
+## Peak application timeout checks
+
+Open a fresh **Set Peak Rank** after any deployment. The private preview expires after five minutes of inactivity. In an isolated guild and database, start with zero ratings, Mid / Fill / avoid ADC, one staff-submitted OP.GG and Diamond III. Check Mid 2500, all four other roles 2300 and overall 2420.
+
+1. Press **Apply Ratings** twice quickly. Expect a private receipt, one save, unchanged verification and no countdown.
+2. On a fresh fixture press **Apply & Verify**. Expect one save, confirmed Verified and one five-minute countdown. Missing evidence still requires a separate override confirmation.
+3. Simulate a denied rank role in the isolated guild. If the receipt reports a pending sync, correct role access, reopen **Set Peak Rank** and use **Retry Discord Sync**. Check saved values before repeating any action with an uncertain outcome.
+4. Filter bot logs for `peak_apply` and the interaction reference. At INFO, dispatch and acknowledgement identify callback delivery and latency. Errors distinguish acknowledgement, application, save, receipt and private feedback. A receipt edit failure can follow a successful save. Check the private fallback and saved state. If no dispatch appears with INFO enabled, check the current worker and reopen the preview.
+
 ## Staff rating workflow update
 
 Core database setup also creates `pending_rating_sync` and ensures `ticket_activity` exists. Native intake creates `ticket_ratings` and adds `review_key` to earlier pilot tables. Staff must review older proposals again if they lack this checkpoint. The same schema privileges apply. Previewing is read-only. Real staff approval requires Manage Roles above rank and Verified roles. The administrator sandbox simulates these operations using only its existing session table. See [staff ratings and recovery](native-tickets.md#staff-ratings-and-verification). Earlier deployment observations below describe the original incident.
