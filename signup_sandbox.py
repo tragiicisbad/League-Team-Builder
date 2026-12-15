@@ -22,11 +22,19 @@ DEFAULT_ROLES = ("Mid", "ADC", "Jungle")
 ROLE_KEYS = ("primary_role", "secondary_role", "avoided_role")
 EXAMPLE = "https://op.gg/lol/summoners/na/PCL%20Sandbox%20Fixture-TEST"
 SECOND_EXAMPLE = "https://op.gg/lol/summoners/euw/PCL%20Sandbox%20Alternate-TEST"
+RETURN_SCENARIOS = {
+    "returning": "30 days away · approved profile · check moderation history",
+    "returning90": "90 days away · rank reassessment required",
+    "returningreview": "45 days away · prior suspension · manual rationale required",
+    "returningmissing": "20 days away · no approved profile · check evidence or override",
+    "returningunknown": "Departure unavailable · manual review required",
+}
 HISTORY_SCENARIOS = ("peak", "partial", "decay", "master", "providerdown")
 USAGE = (
     "`!testsignup` opens the default test. Use `!testsignup <primary> <secondary> <avoid>` "
     "for custom roles (for example `!testsignup top jungle support`). "
     "Scenarios are `fresh`, `fill`, `unranked`, `multiple`, and `noopgg`. "
+    "Return examples: returning, returning90, returningreview, returningmissing, returningunknown. "
     "Ranked history fixtures: `peak`, `partial`, `decay`, `master`, and `providerdown`. "
     "Use `!testsignup clear` to delete your own test session or `!testsignup help` for usage."
 )
@@ -36,7 +44,7 @@ def parse_test_scenario(arguments, normalize_role):
     args = tuple(arg.lower() for arg in arguments)
     if args in (("help",), ("clear",)):
         return args[0], None
-    supported = ("fresh", "fill", "unranked", "multiple", "noopgg", *HISTORY_SCENARIOS)
+    supported = ("fresh", "fill", "unranked", "multiple", "noopgg", *HISTORY_SCENARIOS, *RETURN_SCENARIOS)
     if not args or (len(args) == 1 and args[0] in supported):
         name = args[0] if args else "default"
         roles = None if name == "fresh" else (("Mid", "Fill", "Jungle") if name == "fill" else DEFAULT_ROLES)
@@ -51,7 +59,7 @@ def parse_test_scenario(arguments, normalize_role):
         raise TicketError(USAGE)
     if name == "noopgg":
         roles = ("Support", "ADC", "None")
-    urls = () if name in ("fresh", "noopgg") else ((EXAMPLE, SECOND_EXAMPLE) if name == "multiple" else (EXAMPLE,))
+    urls = () if name in ("fresh", "noopgg", "returningmissing") else ((EXAMPLE, SECOND_EXAMPLE) if name == "multiple" else (EXAMPLE,))
     profiles, _ = profiles_from_message(" ".join(urls))
     return "open", {"name": name, "roles": roles, "profiles": profile_rows(profiles),
                     "claimed": False, "signup_revision": 0}
@@ -309,6 +317,10 @@ class SignupSandbox:
         rows = list(state["profiles"].values())
         embed = discord.Embed(title="🧪 TEST MODE — Player Verification", color=discord.Color.blue(),
                               description="Player: **TestPlayer** (fictional). All actions here use simulated data.")
+        if state["name"] in RETURN_SCENARIOS:
+            embed.add_field(name="Welcome Back · fictional return review", inline=False,
+                            value=RETURN_SCENARIOS[state["name"]] + "\nStaff approval required. "
+                                  "The controls below simulate rating changes only.")
         if state["roles"]:
             embed.add_field(name="Test Signup", inline=False, value="\n".join(
                 f"{label} — {'Bot' if role == 'ADC' else role}"

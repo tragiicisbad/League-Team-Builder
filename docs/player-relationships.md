@@ -9,7 +9,7 @@ Open `!profile` or `!profile @player` in the guild and choose **Synergy & Rivals
 | `!duo @player` or `!duo @first @second` | Same-team record, streaks, recent results, assigned role combinations and dates |
 | `!versus @player` or `!versus @first @second` | Opposing-team record, win streaks, recent winners, opposing roles and last encounter |
 
-Use guild mentions or numeric Discord IDs. One mention in a pair command makes you player A. With two, the first is A. Both players must be different, registered guild members. A's roles and results come first. Opposing roles describe team assignments and do not establish lane contact.
+Use guild mentions or numeric Discord IDs. One mention in a pair command makes you player A. With two, the first is A. Both players must be different, registered guild members eligible for Discord standings. A's roles and results come first. Opposing roles describe team assignments and do not establish lane contact.
 
 Choose **Overview**, **Best Teammates**, **Worst Synergy**, **Rivals**, **Dominated Opponents** or **Frequent Opponents** in the relationship menu. Lists show six rows per page. Filters apply to the selected player's recorded assignment and season. Pair filters apply to player A. All Time combines current and eligible archived history. Browse older archives with the season menu arrows. Bot counts as ADC. Unknown assignments count only under All Roles, and combinations require both roles. Changing a filter or list returns to page one.
 
@@ -35,7 +35,7 @@ Recent outcomes run newest first. W and L describe the duo. A and B identify the
 - New regular Open, Emerald, Diamond and Captains Draft results retain assignments. Mayrams, test queues and unknown explicit modes are excluded. Normal PCL tables are the source for older structured 5v5 rosters with IDs. There is no reliable historical queue breakdown. Ordinary role and match history may show more games because they also accept legacy names.
 - Older production results were usually saved as formatted names and roles. These alone cannot identify participants. An older tournament can qualify with a completed local-ID snapshot, the same result, ten distinct names and IDs, exact ordered names and roles on both sides, and a unique match within three hours of snapshot creation. Matching compares the recorded minute with UTC creation time, allowing for seconds truncated from the result. Clock differences can exclude games. The reader projects only roster information, result, time and local match number. Ambiguous matches, unkeyed betting windows, current name matches and unverified snapshots supply no credit.
 - A player may have **zero eligible games at launch**. No production coverage percentage was measured. There is no manual name-based backfill. New results appear on the next relationship request. Physical rollback removes the match. Reopening the filters reads fresh records.
-- Rankings show currently registered people available in the guild member cache. Hidden players can reduce the displayed list without removing the selected player's eligible games. Returning members with the same ID regain history. These Discord views do not grant participation or alter verification. They use only public, approved OP.GG URLs. Personal links are checked again on pair navigation and when returning to the profile overview. Existing messages are not retroactively edited on revocation. No player pings, private submissions, ticket information, betting amounts or website publication are involved.
+- Rankings show currently registered people available in the guild member cache. Hidden players can reduce the displayed list without removing the selected player's eligible games. The existing Discord standings rule excludes confirmed departures and unapproved returns. Returning members with the same ID regain history after approval. These Discord views do not grant participation or alter verification. They use only public, approved OP.GG URLs. Personal links are checked again on pair navigation and when returning to the profile overview. Existing messages are not retroactively edited on revocation. No player pings, private submissions, ticket information, betting amounts or website publication are involved.
 
 ## Storage and operations
 
@@ -53,8 +53,8 @@ Run `tests/postgres_relationships_smoke.py` with the repository root on PYTHONPA
 
 | Fictional games | Selected player games | Median detailed pair read |
 | ---: | ---: | ---: |
-| 200 | 10 | 62.1 ms |
-| 50,000 | 2,500 | 208.0 ms |
+| 200 | 10 | 54.5 ms |
+| 50,000 | 2,500 | 177.0 ms |
 
 PostgreSQL 17.12 on localhost, five measured runs after one warmup per size. Each fixture uses 20 rotating groups with structured current results. Timing includes local connection setup, pair and summary calculation and an approved-link lookup. It excludes Discord and rendering. Both sizes used five explicit SQL statements for the report (transaction settings, table check, tournament evidence, matches, registrations) and one for both links. This counts application statements, excluding driver transaction boundaries. Legacy-heavy databases, remote connections and larger individual histories may perform differently.
 

@@ -73,6 +73,9 @@ def stop(conn, ticket, reason):
 
 
 def eligible_revision(conn, ticket):
+    import return_state
+    if return_state.blocked(conn, ticket.guild_id, ticket.owner_id):
+        return None
     # An outstanding review, verification or rating decision is staff work.
     row = conn.execute("""SELECT i.revision FROM native_tickets t
         JOIN ticket_intake i ON i.ticket_id=t.id

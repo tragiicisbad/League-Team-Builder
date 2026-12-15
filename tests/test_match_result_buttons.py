@@ -59,6 +59,18 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(await ns['create_queue_message'](channel, replace_existing=False))
         self.assertEqual(ns['active_queue_type'], 'open')
 
+    async def test_restore_excludes_pending_returns_before_queue_unlock(self):
+        ns = self.setup_mayram()
+        ns["queued_return"] = lambda uid: uid in (1, 3)
+        state = dict(queue_type="open", players={"1": {}, "2": {}}, waitlist={"3": {}}, locked=False,
+                     message_id=42, channel_id=77, started=None, activity=None, expires=None)
+        conn = ns["connect"].return_value.__enter__.return_value
+        conn.execute.return_value.fetchone.return_value = (json.dumps(state),)
+        await ns["restore_queue_snapshot"]()
+        await ns["queue_snapshot_task"]
+        self.assertEqual(ns["player_queue"], {2: {}})
+        self.assertFalse(ns["waitlist_queue"])
+
     async def test_restart_only_clears_committed_mayram(self):
         for completed in (True, False):
             ns = self.setup_mayram()

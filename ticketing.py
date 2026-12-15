@@ -15,11 +15,12 @@ from typing import NamedTuple
 import discord
 import psycopg
 
+import return_state
 import ticket_completion as completion
 import ticket_reminders as reminders
 from ticket_completion import TicketError
 from database import connect, get_player, membership_guild_id
-from membership import is_present
+from membership import is_present, reconcile_member
 from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
 from pcl_ratings import PeakProposal, ROLES
 from profile_accounts import approved_profile_url
@@ -146,6 +147,7 @@ class TicketStore:
             """)
             setup_activity(conn)
             setup_intake(conn)
+            return_state.setup(conn)
             completion.setup(conn)
             reminders.setup(conn)
             conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_management (
@@ -507,6 +509,17 @@ class PanelView(discord.ui.View):
                        custom_id="pcl:tickets:signup:create")
     async def create(self, interaction, button):
         await self.service.run_action(interaction, self.service.create)
+
+
+class ReturnLauncher(discord.ui.View):
+    def __init__(self, service):
+        super().__init__(timeout=None)
+        self.service = service
+
+    @discord.ui.button(label="Review Return", custom_id="pcl:tickets:return", style=discord.ButtonStyle.primary)
+    async def review(self, interaction, button):
+        from returning import open_review
+        await open_review(self.service, interaction)
 
 
 class TicketView(discord.ui.View):
@@ -889,7 +902,8 @@ class PeakRatingView(discord.ui.View):
                 else:
                     disabled = False
                 self.action("Apply Ratings", self.apply, disabled=disabled, style=discord.ButtonStyle.primary)
-                self.action("Apply & Verify", self.apply, disabled=disabled, style=discord.ButtonStyle.success)
+                if not player.get("return_cycle"):
+                    self.action("Apply & Verify", self.apply, disabled=disabled, style=discord.ButtonStyle.success)
         if player and not player.get("retry") and hasattr(self.service, "submit_opgg"):
             self.action("Submit OP.GG", self.submit_opgg)
             if self.context[1] and hasattr(self.service, "approve_opgg"):
@@ -1127,6 +1141,7 @@ class TicketService:
         self.store.setup()
         self.bot.add_view(self.panel_view)
         self.bot.add_view(self.ticket_view)
+        self.bot.add_view(ReturnLauncher(self))
         self.bot.add_view(completion.CompletionView(self))
         self.completion_task = asyncio.create_task(completion.recover(self))
         self.recovery_task = asyncio.create_task(self.recover())
@@ -1265,10 +1280,15 @@ class TicketService:
             self.store.save_panel(guild.id, message.id)
             return f"Signup ticket panel ready: {message.jump_url}"
 
-    async def create(self, interaction):
+    async def create(self, interaction, *, returning=False):
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
-            if interaction.channel_id != self.config.panel_id or interaction.message.id != self.store.panel(guild.id):
+            reconcile_member(guild.id, interaction.user)
+            if returning:
+                with connect() as conn:
+                    if not return_state.blocked(conn, guild.id, interaction.user.id):
+                        raise TicketError("Reopen Sign Up to check your registration.")
+            elif interaction.channel_id != self.config.panel_id or interaction.message.id != self.store.panel(guild.id):
                 raise TicketError("Use the current signup ticket panel.")
             existing = self.store.active(guild.id, interaction.user.id)
             if existing:
@@ -1281,6 +1301,8 @@ class TicketService:
                     return f"You already have a signup ticket: <#{ticket.channel_id}>.", None
                 if ticket.status == "closed":
                     return "Your previous ticket was archived. Click Create Signup Ticket again if you need a new one.", None
+            if returning and not self.store.panel(guild.id):
+                raise TicketError("Signup intake is paused. Contact staff.")
             ticket = self.store.reserve(guild.id, interaction.user.id)
             ticket = await self.restore(guild, ticket)
             if ticket.status != "open":
@@ -1343,7 +1365,12 @@ class TicketService:
             staff_profile = bool(profiles) and conn.execute(
                 "SELECT 1 FROM staff_opgg_evidence WHERE player_id=%s AND ticket_scope=%s LIMIT 1",
                 (ticket.owner_id, ticket.id)).fetchone() is not None
-            approved = not any(profile[2] for profile in profiles) and bool(approved_profile_url(ticket.owner_id, conn))
+            public_url = approved_profile_url(ticket.owner_id, conn)
+            approved = not any(profile[2] for profile in profiles) and bool(public_url)
+            review = return_state.bind(conn, ticket) if rendered.status == "open" and player else None
+            if review:
+                reminders.stop(conn, ticket, "Returning player review")
+                completion.supersede(conn, ticket, "New return cycle")
         result = (row[0], json.loads(row[1])) if row else None
         embed = welcome_embed(rendered, player is not None, profiles, reasons, verified, result,
                               staff_profile=staff_profile, override=bool(row and row[2]),
@@ -1354,6 +1381,14 @@ class TicketService:
             if verified:
                 view.peak.disabled = view.signup.disabled = view.staff_opgg.disabled = True
             add_account_links(view, next((row[0] for row in profiles if row[0]), None))
+        if review:
+            from returning import welcome
+            embed = welcome(ticket, player, review, public_url, verified)
+            view = TicketView(self)
+            view.remove_item(view.signup)
+            view.add_item(ReturnLauncher(self).review)
+            view.peak.label = "Reassess Rank"
+            view.peak.disabled = verified or review.status == "declined"
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None
@@ -1843,6 +1878,15 @@ class TicketService:
             guild = self.bot.get_guild(self.config.guild_id)
             if guild is not None and self.bot.is_ready():
                 try:
+                    with connect() as conn:
+                        interrupted = conn.execute("""SELECT discord_id FROM pcl_return_reviews
+                            WHERE guild_id=%s AND current_cycle AND undo_verified""", (guild.id,)).fetchall()
+                    for uid, in interrupted:
+                        try:
+                            with self.store.guard(guild.id):
+                                await return_state.recover_role(guild, uid)
+                        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+                            self.error_message(exc)
                     for closed in self.store.pending_deletions(guild.id):
                         try:
                             with self.store.guard(guild.id):

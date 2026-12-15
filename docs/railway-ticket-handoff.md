@@ -158,7 +158,7 @@ SELECT current_schema(), has_schema_privilege(current_schema(), 'USAGE') AS sche
 
 SELECT object_name, to_regclass(object_name) IS NOT NULL AS visible_on_search_path
 FROM unnest(ARRAY[
-    'players', 'pcl_membership', 'native_ticket_panels', 'native_tickets',
+    'players', 'pcl_membership', 'pcl_return_reviews', 'pcl_moderation_signals', 'native_ticket_panels', 'native_tickets',
     'native_tickets_one_active', 'native_ticket_transcript_parts',
     'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'native_ticket_completion', 'native_ticket_management',
     'native_ticket_waits', 'ticket_intake',
@@ -283,3 +283,20 @@ The sandbox validates the shared UI and calculator with independent records. It 
 - **Disable native tickets entirely:** When authorized, set `NATIVE_TICKETS_ENABLED=false` on the bot worker, review staged changes, apply them with Deploy, and inspect the new deployment. Existing channels and messages may remain, but native and sandbox routes, controls and recovery will be unavailable. The flag does not erase ticket, sandbox, transcript or player data. Previously archived files remain in Discord. Pending archival or deletion waits for service recovery. Membership filtering and activity delivery can continue with a valid effective membership guild; managed ticket departure cleanup depends on the ticket service and pauses.
 - **Restore:** Preserve the same database and Discord destinations, re-enable the ticket flag, deploy the approved configuration, and verify the worker and persistent controls. Republish if intake was disabled. Check pending archives and activity before declaring recovery complete. If a sandbox was left pending, reopen or clear it only through its original authorized administrator or the documented recovery behavior. Do not edit topic markers unless restoring the exact established marker after review.
 - **Resolution evidence:** Record the deployment SHA and time, the actual configuration discrepancy (without values), successful panel and sandbox replies, and the remaining isolated acceptance outcomes. Mark the production error resolved only after live confirmation. Keep existing tickets and Tickety intact until an authorized retirement decision.
+
+## Returning-player rollout and recovery
+
+After approval, deploy one bot worker from the reviewed revision. Use the existing matching membership and native ticket guild, published panel, private archive and activity log. No additional environment variable is required. Verify Manage Roles and bot hierarchy above Verified, rank, queue and Missing OP.GG roles. Keep the existing Server Members and Message Content intents. Discord can limit ban event delivery. Never treat absent signals as a clean moderation history or grant Administrator to work around missing events.
+
+Startup creates `pcl_return_reviews` with a single current cycle per guild and player, plus `pcl_moderation_signals` for observed history. It does not backfill approvals or rewrite registrations. The existing private activity table retains attributed reasons. Pending returns remain blocked if native tickets are unavailable. Restore that service before handling approvals. Follow the [review guide](native-tickets.md#returning-members).
+
+**Recovery.** If synchronization fails, check role hierarchy, ticket privacy, database availability and the member's current join date. Reopen Review Return after service recovery. An interrupted new Verified grant is marked for removal until the approval transaction commits. The ticket worker retries compensation under the guild lock. After checking Discord, use Approve Return again. Do not repeat a rating edit. The final transaction records eligibility and the existing completion job together. If already approved, inspect the completion recovery queue instead. Preserve uncertain channels and prior archives. Only staff should see review reasons.
+
+**Isolated acceptance before production.** Use a separate guild, test bot and disposable database.
+
+1. Start with a continuous verified member, a new signup and a registered test member. Check the continuous member stays eligible. Leave and rejoin with the registered ID and a new display name. Check no automatic ticket or grant, blocked queue admission and exclusion from active standings. Verify match records are preserved.
+2. Click Sign Up twice. Check pin, account links, staff-only controls, hold, private rationale and player message separation. Try self-review and a non-staff click. Check the short absence, unknown departure, exactly 90 days, previously suspended, active timeout and conflicting-account cases. Use the sandbox for fictional previews and controlled test timestamps only in disposable data for the boundary.
+3. Change preferences, replace an approved profile through consent, and compare rating previews. Try an old approval after a rollover and a second departure. Check administrator clearance and decline separately. Restart during review and interrupt role permissions. Confirm retry grants the correct roles once and refreshes Missing OP.GG and Discord standings.
+4. Confirm one welcome and countdown. Cancel, resume, restart, block archive upload, then restore permissions. Check private archive receipt before channel deletion, one transcript on retry and untouched replacement tickets. Verify activity attribution and timestamps.
+
+**Rollback.** Pause new panel intake, stop the worker if approvals or cleanup are unsafe, and reconcile outstanding grants in Discord. Preserve both tables, tickets and archives. A previous build lacks the new access gate. Keep queues and verification paused for unresolved returns until staff have reconciled them or a corrected worker is running. Redeploy only an authorized revision. Keep Tickety available.

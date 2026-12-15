@@ -30,6 +30,14 @@ ACTIVE_LEADERBOARD_PLAYER = """NOT EXISTS (
 )"""
 
 
+DISCORD_LEADERBOARD_PLAYER = """NOT EXISTS (
+    SELECT 1 FROM pcl_membership m
+    WHERE m.guild_id = %s AND m.discord_id = p.discord_id AND (NOT m.present OR EXISTS (
+        SELECT 1 FROM pcl_return_reviews r WHERE r.guild_id=m.guild_id AND r.discord_id=m.discord_id
+        AND r.current_cycle AND r.status <> 'approved'))
+)"""
+
+
 def ensure_mayram_schema(executor):
     executor.execute('CREATE TABLE IF NOT EXISTS mayram_players (discord_id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT \'Player\', rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0)')
     # Earlier Mayrams tables required name and did not have streaks.
@@ -55,6 +63,8 @@ def setup_database():
         generation INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (guild_id, discord_id)
     )""")
 
+    import return_state
+    return_state.setup(cursor)
     ensure_mayram_schema(cursor)
 
     cursor.execute("""
@@ -1269,7 +1279,7 @@ def get_leaderboard(limit=10, offset=0):
     cursor.execute(f"""
     SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change
     FROM players p
-    WHERE {ACTIVE_LEADERBOARD_PLAYER}
+    WHERE {DISCORD_LEADERBOARD_PLAYER}
     ORDER BY rating DESC
     LIMIT %s OFFSET %s
     """, (membership_guild_id(), limit, offset))

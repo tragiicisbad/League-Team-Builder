@@ -7,7 +7,7 @@ from fractions import Fraction
 from itertools import groupby
 import json
 
-from database import connect
+from database import DISCORD_LEADERBOARD_PLAYER, connect, membership_guild_id
 from player_analytics import ALL, CURRENT, lane_name, roster
 
 MIN_GAMES = 10
@@ -307,7 +307,7 @@ class Report:
     pair: Pair | None
 
 
-def load_report(uid, season=ALL, role=None, other=None, together=True):
+def load_report(uid, season=ALL, role=None, other=None, together=True, *, guild_id=None):
     """Fresh snapshot for each action. No pair cache or per-player queries."""
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -316,7 +316,8 @@ def load_report(uid, season=ALL, role=None, other=None, together=True):
         if other is not None:
             ids.add(other)
         registered = {row[0] for row in conn.execute(
-            "SELECT discord_id FROM players WHERE discord_id = ANY(%s::bigint[])", (list(ids),))}
+            f"""SELECT p.discord_id FROM players p WHERE p.discord_id = ANY(%s::bigint[])
+                AND {DISCORD_LEADERBOARD_PLAYER}""", (list(ids), membership_guild_id() or guild_id))}
     archives = sorted({g.season for g in games if g.season != CURRENT}, key=lambda s: (s[1], s[0]), reverse=True)
     summary = summarize(games, uid, season, role)
     pair = pair_stats(games, uid, other, together, season, role) if other is not None else None

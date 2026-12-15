@@ -15,7 +15,8 @@ from weakref import WeakValueDictionary
 import discord
 import psycopg
 import riot_integration as riot
-from membership import MembershipMonitor
+import return_state
+from membership import MembershipMonitor, reconcile_member
 from ticket_activity import setup_activity
 from ticketing import TicketConfig, TicketError, TicketService, open_peak_rating
 from rating_application import RatingApplication
@@ -33,7 +34,7 @@ from player_analytics import AnalyticsView, display, load_player_matches, recent
 
 from database import (
     connect,
-    ACTIVE_LEADERBOARD_PLAYER,
+    DISCORD_LEADERBOARD_PLAYER,
     membership_guild_id,
     setup_database,
     save_player,
@@ -105,6 +106,22 @@ captain_draft = None
 active_queue_type = "open"
 queue_start_lock = asyncio.Lock()
 queue_creation_lock = asyncio.Lock()
+
+
+def awaiting_return(uid, member=None):
+    guild_id = membership_guild_id()
+    if guild_id:
+        if member and getattr(member, "guild", None) and member.guild.id == guild_id:
+            reconcile_member(guild_id, member)
+        with connect() as conn:
+            return return_state.blocked(conn, guild_id, uid)
+    return False
+
+
+def queued_return(uid):
+    guild_id = membership_guild_id()
+    guild = bot.get_guild(guild_id) if guild_id else None
+    return awaiting_return(uid, guild.get_member(uid) if guild else None)
 
 
 def queue_eligibility(player):
@@ -1502,7 +1519,7 @@ async def update_teams_message(embed=None):
         return False
 
 
-def add_to_queue_or_waitlist(user_id, player):
+def add_to_queue_or_waitlist(user_id, player, member=None):
     """
     First 10 players go into the active queue.
     Any player after 10 automatically goes to the waitlist.
@@ -1510,6 +1527,8 @@ def add_to_queue_or_waitlist(user_id, player):
     Players with 2600+ overall rating are treated as Fill for their secondary role
     while they are in queue.
     """
+    if awaiting_return(user_id, member):
+        raise ValueError("Use Sign Up and wait for staff approval before joining a queue.")
     reason = queue_eligibility(player)
     if reason:
         raise ValueError(reason)
@@ -3072,6 +3091,8 @@ async def save_signup_preferences(member, primary, secondary, avoided, *, can_co
         # A ticket may have completed while the interaction deferred or waited its turn.
         if can_continue is not None and not can_continue():
             return None
+        if awaiting_return(member.id, member):
+            return None
         created, overall = save_player(
             member.id, member.display_name, "Iron IV", RANK_RATINGS["Iron IV"],
             primary, secondary, avoided,
@@ -3551,6 +3572,10 @@ async def restore_queue_snapshot():
         queue_message_id = state["message_id"]
         queue_channel_id = state["channel_id"]
         queue_locked = state["locked"]
+        for roster in ([waitlist_queue] if queue_locked else [player_queue, waitlist_queue]):
+            for uid in list(roster):
+                if queued_return(uid):
+                    del roster[uid]
         last_blue_team = state.get("blue", [])
         last_red_team = state.get("red", [])
         last_teams_channel_id = state.get("teams_channel")
@@ -3764,7 +3789,7 @@ async def website_join_queue(discord_id):
         raise web.HTTPConflict(text="There is no active queue. Start one in Discord first.")
     already_joined = discord_id in player_queue or discord_id in waitlist_queue
     try:
-        result = add_to_queue_or_waitlist(discord_id, player)
+        result = add_to_queue_or_waitlist(discord_id, player, member)
     except ValueError as exc:
         raise web.HTTPForbidden(text=str(exc))
     if not already_joined:
@@ -3790,7 +3815,10 @@ async def website_sync_roles(discord_id, primary, secondary, avoided="None"):
     secondary = "ADC" if secondary == "Bot" else secondary
     avoided = "ADC" if avoided == "Bot" else avoided
     try:
-        created, _, synced = await save_signup_preferences(member, primary, secondary, avoided)
+        result = await save_signup_preferences(member, primary, secondary, avoided)
+        if result is None:
+            raise web.HTTPConflict(text="Use Sign Up in Discord for returning player review.")
+        created, _, synced = result
     except LookupError:
         raise web.HTTPConflict(text="Player signup was not found.")
     if created:
@@ -3898,6 +3926,15 @@ async def on_message(message):
 async def open_signup(interaction, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
     if interaction.user.id != player_id:
         await interaction.response.send_message("Only the intended player can sign up here.", ephemeral=True)
+        return
+
+    if test_save is None and awaiting_return(player_id, interaction.user):
+        if native_tickets is None or interaction.guild_id != native_tickets.config.guild_id:
+            await interaction.response.send_message("Contact PCL staff to review your return.", ephemeral=True)
+        else:
+            async def route(click):
+                return await native_tickets.create(click, returning=True)
+            await native_tickets.run_action(interaction, route)
         return
 
     embed = discord.Embed(
@@ -4210,7 +4247,7 @@ async def on_raw_reaction_add(payload):
         return
 
     try:
-        result = add_to_queue_or_waitlist(payload.user_id, player)
+        result = add_to_queue_or_waitlist(payload.user_id, player, member)
     except ValueError as exc:
         try:
             await member.send(str(exc))
@@ -5501,6 +5538,29 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
                                         ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 
+async def sync_return(member, actor_id, player):
+    from pcl_ratings import normalized_preference
+
+    primary = normalized_preference(player["primary_role"])
+    if (not await sync_member_rank_role(member, player["rating"])
+            or not await sync_member_primary_queue_role(member, primary)):
+        raise TicketError("Rank or queue role sync failed.")
+    fresh = await member.guild.fetch_member(member.id)
+    expected = {rank_role_name(rank_for_rating(player["rating"])), QUEUE_ROLE_BY_SELECTION[primary]}
+    if {r.name for r in fresh.roles if r.name in RANK_ROLE_NAMES or r.name in QUEUE_ROLE_NAMES} != expected:
+        raise TicketError("Managed roles could not be confirmed.")
+    if fresh.id != member.id or fresh.joined_at != member.joined_at or fresh.is_timed_out():
+        raise TicketError("Membership changed.")
+    await assign_verified(fresh, actor_id)
+
+
+async def refresh_return(guild):
+    opgg_submission_service.changed(guild.id)
+    if membership_monitor:
+        membership_monitor.refresh_pending = True
+        await membership_monitor.flush(guild)
+
+
 async def assign_verified(member, actor_id):
     role = discord.utils.get(member.guild.roles, name=VERIFIED_ROLE_NAME)
     if role is None:
@@ -6546,7 +6606,7 @@ def get_winrate_page(limit=10, offset=0):
     cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change, p.discord_id
         FROM players p
-        WHERE {ACTIVE_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
+        WHERE {DISCORD_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
         ORDER BY
             (wins::float / NULLIF((wins + losses), 0)) DESC,
             (wins + losses) DESC,
@@ -6745,7 +6805,7 @@ def get_leaderboard_page(limit=10, offset=0):
     cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses
         FROM players p
-        WHERE {ACTIVE_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
+        WHERE {DISCORD_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
         ORDER BY rating DESC
         LIMIT %s OFFSET %s
     """, (membership_guild_id(), MIN_LEADERBOARD_GAMES, limit, offset))
@@ -6843,6 +6903,9 @@ membership_monitor = None
 
 
 async def refresh_membership_boards(guild):
+    for uid in list(waitlist_queue) + ([] if queue_locked else list(player_queue)):
+        if awaiting_return(uid):
+            await website_leave_queue(uid)
     winrates_updated = await update_winrate_channel(guild)
     if season_standings_board is not None:
         await season_standings_board.update()
@@ -6859,11 +6922,25 @@ def start_membership_monitor():
         membership_monitor.task = asyncio.create_task(membership_monitor.run())
 
 
+@bot.listen("on_member_ban")
+async def note_ban(guild, user):
+    if guild.id == membership_guild_id():
+        with connect() as conn:
+            return_state.signal(conn, guild.id, user.id, "Discord ban")
+
+
+@bot.listen("on_member_update")
+async def note_timeout(before, after):
+    if after.guild.id == membership_guild_id() and after.is_timed_out() and not before.is_timed_out():
+        with connect() as conn:
+            return_state.signal(conn, after.guild.id, after.id, "Discord timeout")
+
+
 @bot.listen("on_raw_member_remove")
 async def check_departed_member(payload):
     if membership_monitor is not None and payload.guild_id == membership_monitor.guild_id:
         guild = bot.get_guild(payload.guild_id)
-        await membership_monitor.check(guild, payload.user.id)
+        await membership_monitor.check(guild, payload.user.id, removed=payload.user)
         if guild is not None and not guild.unavailable:
             await membership_monitor.flush(guild)
 
@@ -6871,7 +6948,7 @@ async def check_departed_member(payload):
 @bot.listen("on_member_join")
 async def check_returning_member(member):
     if membership_monitor is not None and member.guild.id == membership_monitor.guild_id:
-        await membership_monitor.check(member.guild, member.id)
+        await membership_monitor.check(member.guild, member.id, live_join=True)
         await membership_monitor.flush(member.guild)
 
 
@@ -6915,6 +6992,9 @@ def start_native_tickets():
         config = TicketConfig.from_env()
         if config is not None:
             service = TicketService(bot, config, SignupButton)
+            service.return_sync = sync_return
+            service.return_refresh = refresh_return
+            service.role_emoji = role_emoji
             service.rating_factory = lambda ticket: rating_service(ticket.guild_id, ticket.owner_id)
             service.start()
             native_tickets = service

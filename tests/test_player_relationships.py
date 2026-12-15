@@ -163,7 +163,8 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         ui.register_relationships(self.bot)
         self.ctx = NS(guild=self.guild, author=self.members[1], send=AsyncMock())
 
-    def report(self, uid, season, role, other, together):
+    def report(self, uid, season, role, other, together, *, guild_id):
+        self.assertEqual(guild_id, self.guild.id)
         return stats.Report(self.registered, self.archives, stats.summarize(self.games, uid, season, role),
                             stats.pair_stats(self.games, uid, other, together, season, role) if other else None)
 
@@ -267,7 +268,7 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         embed = await message.kwargs["view"].relationships()
         self.assertIn("NewName", str(embed.to_dict()))
         result = await self.command("duo", "<@3>")
-        self.assertEqual(result.kwargs["embed"].title, "Registration required")
+        self.assertIn("registration", result.kwargs["embed"].description)
         self.links.assert_not_called()
 
     async def test_safe_names_and_command_variants(self):

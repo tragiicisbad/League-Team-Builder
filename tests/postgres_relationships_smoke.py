@@ -105,6 +105,18 @@ def verify():
     assert UID + 1 not in report().registered and report().summary.games == 2
     database.save_player(UID + 1, "Renamed", "Silver IV", 800, "Support", "ADC", "Jungle")
     assert UID + 1 in report().registered and report().pair.record.games == 2
+    with patch.object(stats, "membership_guild_id", return_value=42):
+        with database.connect() as conn:
+            conn.execute("""INSERT INTO pcl_membership(guild_id,discord_id,present) VALUES(42,%s,FALSE)""", (UID + 1,))
+        assert UID + 1 not in report().registered
+        with database.connect() as conn:
+            conn.execute("UPDATE pcl_membership SET present=TRUE WHERE guild_id=42")
+            conn.execute("""INSERT INTO pcl_return_reviews(cycle,guild_id,discord_id,status)
+                VALUES('fixture',42,%s,'pending')""", (UID + 1,))
+        assert UID + 1 not in report().registered
+        with database.connect() as conn:
+            conn.execute("UPDATE pcl_return_reviews SET status='approved' WHERE cycle='fixture'")
+        assert UID + 1 in report().registered and report().pair.record.games == 2
     print("PostgreSQL storage, duplicates, rollback, rollover, concurrent insert, identity and recovery passed")
 
 

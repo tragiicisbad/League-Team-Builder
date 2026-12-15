@@ -215,9 +215,10 @@ class PlayerView(AnalyticsView):
                 except discord.HTTPException:
                     return discord.Embed(title="Player unavailable", description="Select a current server member.")
         try:
-            report = await asyncio.to_thread(load_report, uid, self.season, self.role, other, self.together)
+            report = await asyncio.to_thread(load_report, uid, self.season, self.role, other, self.together,
+                                             guild_id=guild.id)
             if uid not in report.registered or (other and other not in report.registered):
-                return discord.Embed(title="Registration required", description="Each selected player needs a PCL registration.")
+                return discord.Embed(title="Player unavailable", description="Both registration and Discord standings eligibility are required.")
             urls = await asyncio.to_thread(approved_profile_urls, [uid, other]) if other else {}
         except (psycopg.Error, RuntimeError) as exc:
             logging.warning("Relationship lookup failed (%s)", type(exc).__name__)
