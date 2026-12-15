@@ -14,6 +14,7 @@ from secrets import token_hex
 from typing import NamedTuple
 
 import discord
+import self_management as self_mgmt
 import psycopg
 
 import return_state
@@ -173,6 +174,13 @@ class TicketStore:
                 finished_at TIMESTAMPTZ
             )""")
 
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_self_closures (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_ticket_close_cleanup(ticket_id),
+                guild_id BIGINT NOT NULL, actor_id BIGINT NOT NULL,
+                channel_id BIGINT NOT NULL, archive_id BIGINT NOT NULL,
+                confirmed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+
     @contextmanager
     def guard(self, guild_id):
         # The independent transaction keeps the lock across Discord calls but
@@ -208,7 +216,9 @@ class TicketStore:
             cursor.executemany("INSERT INTO native_ticket_transcript_parts VALUES (%s, %s, %s)",
                                [(ticket.id, number, data) for number, data in parts])
 
-    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None, reason=None, inactive=None):
+    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None, reason=None, inactive=None, proof=None):
+        if actor_id == ticket.owner_id and not self_mgmt.authorized(proof, ticket.guild_id, actor_id):
+            raise TicketError("Administrator self-closure authorization required.")
         with connect() as conn:
             if inactive:
                 reminders.commit_due(conn, ticket, inactive)
@@ -228,7 +238,17 @@ class TicketStore:
                 raise TicketError("This close confirmation is no longer active.")
             conn.execute("""INSERT INTO native_ticket_close_cleanup (ticket_id, channel_id, archive_id)
                 VALUES (%s, %s, %s)""", (ticket.id, ticket.channel_id, archive_id))
+            if actor_id == ticket.owner_id:
+                conn.execute("""INSERT INTO native_ticket_self_closures
+                    (ticket_id,guild_id,actor_id,channel_id,archive_id) VALUES (%s,%s,%s,%s,%s)""",
+                    (ticket.id, ticket.guild_id, actor_id, ticket.channel_id, archive_id))
             return Ticket(*row)
+
+    def committed_self_close(self, ticket, archive_id):
+        with connect() as conn:
+            return bool(conn.execute("""SELECT 1 FROM native_ticket_self_closures
+                WHERE ticket_id=%s AND guild_id=%s AND actor_id=%s AND channel_id=%s AND archive_id=%s""",
+                (ticket.id, ticket.guild_id, ticket.owner_id, ticket.channel_id, archive_id)).fetchone())
 
     def close_job(self, ticket):
         with connect() as conn:
@@ -1277,8 +1297,8 @@ class TicketService:
     async def peak_context(self, interaction, ticket):
         guild = self.guild_for(interaction)
         actor = await guild.fetch_member(interaction.user.id)
-        if actor.id == ticket.owner_id or not self.is_staff(actor):
-            raise TicketError("Only support staff can calculate another player's onboarding ratings.")
+        if actor.id != interaction.user.id or not self_mgmt.allowed(guild, actor, ticket.owner_id, self.is_staff):
+            raise TicketError("Support permissions required. Self-management requires an administrator.")
         if interaction.channel_id != ticket.channel_id:
             raise TicketError("Open Set Peak Rank inside the player's ticket.")
         await self.channel(guild, ticket.channel_id, discord.TextChannel)
@@ -1510,8 +1530,8 @@ class TicketService:
         """Revalidate a server-side selection under the normal guild guard."""
         guild = self.guild_for(interaction)
         actor = await guild.fetch_member(interaction.user.id)
-        if actor.bot or actor.id == expected.owner_id or not self.is_staff(actor):
-            raise TicketError("Another support moderator is required.")
+        if actor.id != interaction.user.id or not self_mgmt.allowed(guild, actor, expected.owner_id, self.is_staff):
+            raise TicketError("Support permissions required. Self-management requires an administrator.")
         matches = self.store.find("id=%s AND guild_id=%s AND channel_id=%s",
                                   expected.id, guild.id, expected.channel_id)
         if (matches != [expected] or expected.status != "open"
@@ -1527,25 +1547,23 @@ class TicketService:
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
             actor = await guild.fetch_member(interaction.user.id)
-            if actor.id != interaction.user.id or not self.is_staff(actor):
-                raise TicketError("Only configured support staff can claim tickets.")
             ticket = await self.dashboard_ticket(interaction, selected) if selected else self.current(interaction)
+            if actor.id != interaction.user.id or not self_mgmt.allowed(guild, actor, ticket.owner_id, self.is_staff):
+                raise TicketError("Only configured support staff can claim tickets. Self-management requires an administrator.")
             if ticket.status != "open":
                 raise TicketError("This ticket is closing.")
             if ticket.claimed_by is not None and ticket.claimed_by != actor.id:
                 raise TicketError(f"This ticket is already claimed by <@{ticket.claimed_by}>.")
             if ticket.claimed_by is None:
-                if actor.id == ticket.owner_id or actor.bot:
-                    raise TicketError("Only another staff member can claim this ticket.")
                 ticket = self.store.manage(ticket, actor.id, interaction.id, assignee=actor.id)
             await self.restore(guild, ticket)
             return "Ticket claimed.", None
 
     async def management_channel(self, guild, actor_id, ticket):
         actor = await guild.fetch_member(actor_id)
-        if (actor.id != actor_id or actor.bot or actor.id == ticket.owner_id
-                or not self.is_staff(actor) or ticket.status != "open"):
-            raise TicketError("Only another authorized staff member can manage an open ticket.")
+        if (actor.id != actor_id or not self_mgmt.allowed(
+                guild, actor, ticket.owner_id, self.is_staff) or ticket.status != "open"):
+            raise TicketError("Support permissions required. Self-management requires an administrator.")
         if ticket.claimed_by != actor_id:
             raise TicketError("Only the current claimant can manage this ticket. Claim an unassigned ticket first.")
         if self.store.departure_state(ticket) in ("pending", "deleting"):
@@ -1611,10 +1629,13 @@ class TicketService:
 
     async def authorize_close(self, guild, actor_id, ticket):
         actor = await guild.fetch_member(actor_id)
-        if actor.id != actor_id or actor.id == ticket.owner_id or not self.is_staff(actor):
-            raise TicketError("Only support staff other than the ticket owner can close this ticket.")
+        if (guild.id != ticket.guild_id or actor.id != actor_id
+                or not self_mgmt.allowed(guild, actor, ticket.owner_id, self.is_staff)):
+            raise TicketError("Only support staff can close tickets. Self-closure requires an administrator.")
         if ticket.status != "open":
             raise TicketError("This ticket is no longer open.")
+
+        return self_mgmt.grant(guild, actor) if actor_id == ticket.owner_id else None
 
     async def confirm_close(self, interaction):
         ticket = self.current(interaction)
@@ -1636,7 +1657,8 @@ class TicketService:
                 raise TicketError("This ticket is pending departure cleanup.")
             if await self.managed_ticket_channel(guild, ticket) is None:
                 raise TicketError("The original ticket channel is missing.")
-            ticket = self.store.begin_close(ticket, interaction.user.id, self.config.archive_id, reason=reason)
+            proof = await self.authorize_close(guild, interaction.user.id, ticket)
+            ticket = self.store.begin_close(ticket, interaction.user.id, self.config.archive_id, reason=reason, proof=proof)
             ticket = await self.finish_staff_close(guild, ticket)
             if self.store.close_job(ticket).status == "missing":
                 return "The ticket channel is already missing. Staff can review the ticket record.", None
@@ -1678,7 +1700,8 @@ class TicketService:
         ticket = current[0]
         job = self.store.close_job(ticket)
         if (not job or job.channel_id != ticket.channel_id or job.archive_id != self.config.archive_id
-                or not ticket.closed_by or ticket.closed_by == ticket.owner_id):
+                or not ticket.closed_by or ticket.guild_id != guild.id
+                or (ticket.closed_by == ticket.owner_id and not self.store.committed_self_close(ticket, job.archive_id))):
             raise TicketError("The confirmed channel or archive changed. Staff review is required.")
         if job.status in ("deleted", "missing"):
             return ticket

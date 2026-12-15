@@ -5,6 +5,7 @@ import os
 from time import time
 
 import discord
+import self_management as self_mgmt
 import pcl_ui
 
 from database import connect
@@ -127,7 +128,7 @@ async def check_members(service, channel, ticket, since):
         raise TicketError("The player cannot read and reply in this channel.")
     if (player.id != ticket.owner_id or player.bot or discord.utils.get(player.roles, name="Verified")
             or (getattr(player, "joined_at", None) and player.joined_at.timestamp() > since)
-            or staff.id != ticket.claimed_by or staff.bot or not service.is_staff(staff)):
+            or staff.id != ticket.claimed_by or staff.bot or not self_mgmt.allowed(guild, staff, ticket.owner_id, service.is_staff)):
         raise TicketError("Member or staff status needs review.")
 
 

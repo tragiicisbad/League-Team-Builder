@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import return_state
 import discord
+import self_management as self_mgmt
 import psycopg
 
 from database import connect
@@ -160,8 +161,8 @@ class RatingApplication:
 
     async def authorize(self, interaction, ticket):
         guild = interaction.guild
-        if not guild or guild.id != self.guild_id or interaction.user.id == self.target:
-            raise TicketError("Only another authorized staff member can perform this action.")
+        if not guild or guild.id != self.guild_id:
+            raise TicketError("Open this action in the correct server.")
         if not self.editor:
             if not self.tickets or not ticket or interaction.channel_id != ticket.channel_id:
                 raise TicketError("Open this action from the current ticket.")
@@ -173,7 +174,7 @@ class RatingApplication:
         member = await guild.fetch_member(self.target)
         actor = await guild.fetch_member(interaction.user.id)
         if (actor.id != interaction.user.id or member.id != self.target
-                or member.bot or not self.staff_check(actor)):
+                or member.bot or not self_mgmt.allowed(guild, actor, self.target, self.staff_check)):
             raise TicketError("Check staff permissions and the target member.")
         reconcile_member(guild.id, member)
         return member
@@ -253,7 +254,7 @@ class RatingApplication:
         with TicketStore().guard(self.guild_id):
             await self.authorize(interaction, ticket)
             actor = await interaction.guild.fetch_member(interaction.user.id)
-            if actor.id != interaction.user.id or not self.approve_check(actor):
+            if actor.id != interaction.user.id or not self_mgmt.allowed(interaction.guild, actor, self.target, self.approve_check):
                 raise TicketError("Only staff with public profile approval access can publish this profile.")
             with connect() as conn:
                 if self.read(conn, ticket) != expected:
@@ -262,7 +263,7 @@ class RatingApplication:
                     raise TicketError("Submit this profile as evidence before approving it for public use.")
                 try:
                     approve_profile(self.target, interaction.user.id, profile.url, expected[0]["approved"],
-                                    guild_id=self.guild_id, conn=conn)
+                                    guild_id=self.guild_id, conn=conn, proof=self_mgmt.grant(interaction.guild, actor))
                 except ProfileLinkError as exc:
                     raise TicketError(str(exc)) from exc
             with connect() as conn:

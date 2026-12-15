@@ -1086,7 +1086,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_close_cancellation_owner_revocation_and_stale_confirmations(self):
         ticket = await self.create_ticket()
-        self.guild.owner.guild_permissions.administrator = True
+        self.guild.owner.roles = (self.guild.staff_role,)
         for actor in (self.guild.owner, self.guild.outsider):
             click = self.ticket_click(ticket, actor)
             with self.assertRaises(TicketError):

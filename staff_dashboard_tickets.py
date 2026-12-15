@@ -1,6 +1,7 @@
 """Permission-filtered jump points to the original ticket interactions."""
 import asyncio
 import discord
+import self_management as self_mgmt
 import database
 import ticket_completion
 from ticketing import ManageTicket
@@ -120,7 +121,7 @@ async def tickets(page, i, category=None, order="Oldest", owner=None, assigned=N
                 continue
         except Exception:
             continue
-        if found[0].status == "open" and found[0].owner_id != actor.id:
+        if found[0].status == "open" and self_mgmt.allowed(guild, actor, found[0].owner_id, service.is_staff):
             visible[str(found[0].id)] = found[0]
         root = f"https://discord.com/channels/{guild.id}/{channel.id}"
         link = f"[Open checklist]({root}/{row['welcome_id']})"
