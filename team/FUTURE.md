@@ -14,20 +14,9 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
-The eight projects below are in delivery order within each priority group. Claim a project separately before starting work. The live checks and investigations below remain open. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
+The projects below are in delivery order within each priority group. Claim a project separately before starting work. The live checks and investigations below remain open. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
 ### High priority — next projects
-
-#### 70xrightt-staff-audit-01 — Staff Activity & Audit Center
-- Status — Confirmed
-- Priority — High
-- Goal — Extend **Staff Dashboard → Activity → Audit Center** through the existing Activity and Action Log views. Keep administrative inspection private and all navigation inside Components V2 containers.
-- Current coverage — `staff_dashboard_analytics.py` shows team activity and an administrator-only log. It pages through `pcl_staff_actions` and selected `ticket_activity` records separately. Reuse its staff, player, module and UTC date filters. Dashboard requests have outcomes. A native event marked “recorded” alone cannot establish success.
-- Event coverage — Include overall and individual role ratings, peak ranks, registration changes, verification, administrative self-management, OP.GG approvals and removals, ticket claims, manual and automatic closures, queue actions, cooldowns and penalties. Include match submissions and rollbacks, historical recovery approvals, voice lobby administration, configuration changes, season rollovers, Wrapped publication and withdrawal, and command directory configuration.
-- Record details — Show actor or automation, affected player, action, previous and updated values, timestamp, supplied reason, success or failure, ticket or match reference and administrative self-action indicator where recorded and authorized.
-- Done when — Administrators can search references, combine staff, player, category, date range, outcome and self-action filters, page through results and inspect details privately. Preserve existing records and permissions. Deny ordinary players access. Label unknown outcomes and historical gaps. Never invent logs or expose credentials, tokens or unnecessary private information.
-- Dependencies — Reuse the existing activity, dashboard and feature logs. Correlate requests with source events without counting a single operation twice.
-- Open decisions — Identify missing prospective events and agree which reason fields can appear in detail views under existing permissions.
 
 #### 70xrightt-tickets-cutover-01 — Complete Tickety retirement
 - Status — Retirement approved. Operational completion pending verification.
