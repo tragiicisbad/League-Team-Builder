@@ -44,7 +44,8 @@ def describe(cfg):
     return (
         f"General · {channel('general')}\nCategory · {channel('category')}\nVerified · {verified}\n"
         f"Staff log · {channel('log')}\n{' + '.join(modes) or 'No modes'}\n"
-        f"Move {cfg['delay']}s · Recall {cfg['recall']}s"
+        f"Move {cfg['delay']}s · Recall {cfg['recall']}s\n"
+        "Spectators · All server members outside the match can listen and watch."
     )
 
 
@@ -226,7 +227,8 @@ async def reset(page, i, game):
     confirm.embed = card(
         "Confirm emergency cleanup",
         f"Game {game['id']} · {ids or 'Pending creation'}\n"
-        f"Return everyone to <#{game['cfg']['general']}>. Delete only empty managed channels. "
+        f"Return occupants to <#{game['cfg']['general']}>. Spectators without access will disconnect. "
+        "Delete only empty managed channels. "
         "This ends voice management for this game.",
     )
     confirm.button("Confirm cleanup", lambda j: perform(confirm, j, game, "reset"), 0, danger=True)
@@ -251,7 +253,10 @@ async def management(page, i, target=None, status=None):
         child.embed = card("Voice diagnostics", describe(cfg) + "\n\n" + diagnostics(svc, page.guild, cfg))
         child.embed.add_field(
             name="Access",
-            value="Owners and Administrators bypass team restrictions. Staff spectators may speak.",
+            value=(
+                "Any server member outside the match can join either team to listen and watch. "
+                "Staff spectators may speak. Owners and Administrators bypass team restrictions."
+            ),
         )
         child.button("Voice management", child.refresh, 0)
         await child.show(j)

@@ -274,10 +274,13 @@ class Voice(unittest.IsolatedAsyncioTestCase):
 
             self.assertTrue(perms(own).speak and perms(own).stream and perms(own).connect)
             self.assertFalse(perms(other).view_channel or perms(other).connect or perms(other).send_messages)
-            self.assertFalse(perms(11).view_channel)
-            self.assertTrue(perms(12).connect and perms(12).view_channel)
-            for flag in access.QUIET:
-                self.assertFalse(getattr(perms(12), flag), flag)
+            self.assertTrue(perms(own).read_message_history and perms(own).send_messages)
+            for uid in (11, 12):
+                viewer = perms(uid)
+                self.assertTrue(viewer.connect and viewer.view_channel)
+                self.assertFalse(viewer.read_message_history)
+                for flag in access.QUIET:
+                    self.assertFalse(getattr(viewer, flag), flag)
             self.assertTrue(perms(13).speak)
             self.assertFalse(perms(13).stream or perms(13).use_soundboard)
             self.assertTrue(perms(10).stream)
@@ -287,6 +290,70 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         await self.step()
         self.assertEqual(self.f.http.create_channel.await_count, 2)
         self.f.http.edit_channel.assert_not_called()
+
+    async def test_draft_spectators_can_watch_both_rooms_after_repair_in_hidden_category(self):
+        f = self.f
+        visibility = discord.Permissions(view_channel=True, connect=True).value
+        hidden = [dict(id=42, type=0, allow=0, deny=visibility),
+                  dict(id=9, type=1, allow=visibility, deny=0)]
+        f.edit(51, permission_overwrites=hidden)
+        draft = NS(confirmed=[True, True], captains=[101, 106])
+        f.q["queue_type"] = f.app.active_queue_type = "captains"
+        f.q["voice"] = f.app.voice_game = voice.seed(
+            42, 888, "captains", f.q["blue"], f.q["red"], False, draft
+        )
+        f.game = self.game = voice.initial(f.q, f.cfg)
+        await self.step()
+        viewer = self.g.get_member(11)
+        self.assertFalse(self.g.get_channel(51).permissions_for(viewer).view_channel)
+        for cid in (61, 62):
+            self.assertTrue(self.g.get_channel(cid).permissions_for(viewer).connect)
+            f.edit(cid, permission_overwrites=hidden)
+        await self.step("repair")
+        for cid, opponent in ((61, 106), (62, 101)):
+            ch = self.g.get_channel(cid)
+            perms = ch.permissions_for(viewer)
+            self.assertTrue(perms.view_channel and perms.connect)
+            self.assertFalse(perms.speak or perms.stream)
+            self.assertFalse(ch.permissions_for(self.g.get_member(opponent)).view_channel)
+        self.assertFalse(self.g.get_channel(52).permissions_for(viewer).view_channel)
+        self.assertEqual(f.http.create_channel.await_count, 2)
+
+    async def test_cleanup_disconnects_only_spectators_who_cannot_enter_general(self):
+        f = self.f
+        denied = discord.Permissions(connect=True).value
+        f.edit(50, permission_overwrites=[dict(id=11, type=1, allow=0, deny=denied)])
+        await self.step()
+        f.join(11, 61)
+        with self.assertRaisesRegex(access.Issue, "Recall incomplete"):
+            await self.step("recall")
+        f.http.edit_member.assert_not_called()
+        f.join(12, 62)
+        f.join(101, 61)
+        await self.step("reset")
+        self.assertIsNone(self.g._voice_states[11].channel)
+        for uid in (12, 101):
+            self.assertEqual(self.g._voice_states[uid].channel.id, 50)
+        self.assertEqual(self.game["phase"], "completed")
+        self.assertEqual(f.http.delete_channel.await_count, 2)
+
+    async def test_closed_rooms_stay_locked_and_player_recall_retries(self):
+        f = self.f
+        await self.step()
+        f.join(101, 61)
+        f.edit(50, permission_overwrites=[dict(id=101, type=1, allow=0, deny=1024)])
+        with self.assertRaisesRegex(access.Issue, "Recall incomplete"):
+            await self.step("reset")
+        f.http.edit_member.assert_not_called()
+        f.http.delete_channel.assert_not_called()
+        for cid in (61, 62):
+            for uid in (11, 12, 13, 101):
+                p = self.g.get_channel(cid).permissions_for(self.g.get_member(uid))
+                self.assertFalse(p.view_channel or p.connect)
+        f.edit(50, permission_overwrites=[])
+        await self.step()
+        self.assertEqual(self.g._voice_states[101].channel.id, 50)
+        self.assertEqual(self.game["phase"], "completed")
 
     async def test_movement_one_shot_deadlines_and_early_join(self):
         f = self.f

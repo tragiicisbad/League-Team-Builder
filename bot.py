@@ -6448,7 +6448,7 @@ async def apply_result(ctx, winner: str):
                             del test_voice_recalls[key]
                     test_voice_recalls[str(voice_game["id"])] = deadline
                     embed.add_field(name=voice_lobbies.FIELD,
-                                    value=f"Returning everyone to General <t:{deadline}:R>", inline=False)
+                                    value=f"Voice rooms close and players return to General <t:{deadline}:R>", inline=False)
             except Exception as exc:
                 voice_lobbies.failure("test_result", exc)
         voice_game = None
@@ -6602,7 +6602,7 @@ async def apply_result(ctx, winner: str):
     active_betting_id = None
 
     if recall_at:
-        embed.add_field(name="🔊 Voice lobbies", value=f"Returning everyone to General <t:{recall_at}:R>", inline=False)
+        embed.add_field(name="🔊 Voice lobbies", value=f"Voice rooms close and players return to General <t:{recall_at}:R>", inline=False)
     await finish_match(ctx.guild, embed, rollback=pending_rollback)
     for uid, overall in sync:
         await sync_member_rank_role(ctx.guild.get_member(uid) if ctx.guild else None, overall)

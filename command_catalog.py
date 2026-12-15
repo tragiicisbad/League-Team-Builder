@@ -182,7 +182,7 @@ rollback|Reverse the latest result since startup if still current.|Staff · imme
 clearqueue|Remove active and waiting players and the signup post.|Staff · immediate
 """)
     group("voice_controls", "Restricted Administration", PRIVATE,
-          "resetvc|Emergency cleanup of managed voice rooms.|Administrator · confirmation preview")
+          "resetvc|Close managed rooms. Spectators without General access disconnect.|Administrator · confirmation preview")
     group("opgg_management", "Restricted Administration", PRIVATE,
           "bulkopgg|Import multiple account associations from pasted rows or CSV.|Staff · review and apply preview")
     group("history_recovery_discord", "Restricted Administration", PRIVATE,
