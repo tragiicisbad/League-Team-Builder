@@ -1,5 +1,6 @@
 """Staff workflows for the same public OP.GG approval used by player profiles."""
 
+import pcl_ui
 import asyncio
 from collections import Counter
 import csv
@@ -211,7 +212,7 @@ async def respond_error(interaction, exc):
     await interaction.followup.send(message, ephemeral=True)
 
 
-class StaffSession(discord.ui.View):
+class StaffSession(pcl_ui.View):
     def __init__(self, guild, staff_id, admin_check):
         super().__init__(timeout=300)
         self.guild, self.staff_id, self.admin_check = guild, staff_id, admin_check
@@ -274,8 +275,8 @@ class ConfirmProfileChange(StaffSession):
                 return
             self.stop()
         if url:
-            await interaction.followup.send(embed=public_profile_embed(self.uid, url, "OP.GG account updated"),
-                                            view=public_link_view(url), ephemeral=True)
+            await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=public_profile_embed(self.uid, url, 'OP.GG account updated'),
+                view=public_link_view(url)))
         else:
             await interaction.followup.send("Public OP.GG account removed.", ephemeral=True)
         if self.tracker:
@@ -285,7 +286,8 @@ class ConfirmProfileChange(StaffSession):
     async def cancel(self, interaction, button):
         async with self.lock:
             self.stop()
-            await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
+            await interaction.response.edit_message(**pcl_ui.card(content='Cancelled.',
+                edit=True))
 
 
 class ProfileEntry(discord.ui.Modal, title="Set public OP.GG profile"):
@@ -315,12 +317,13 @@ class ProfileEntry(discord.ui.Modal, title="Set public OP.GG profile"):
         if result.status == REPLACE:
             view = ConfirmProfileChange(tracker.guild, tracker.staff_id, tracker.admin_check, self.uid,
                                         result.previous, result.profile.url, tracker=tracker)
-            view.message = await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+            view.message = await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=view.embed(),
+                view=view))
         else:
             url = result.profile.url
             title = "OP.GG account already linked" if result.status == LINKED else "OP.GG account linked"
-            await interaction.followup.send(embed=public_profile_embed(self.uid, url, title),
-                                            view=public_link_view(url), ephemeral=True)
+            await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=public_profile_embed(self.uid, url, title),
+                view=public_link_view(url)))
             await tracker.refresh_display()
 
 
@@ -354,7 +357,8 @@ class BatchEntry(discord.ui.Modal, title="Bulk public OP.GG import"):
         except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
             await respond_error(interaction, exc)
             return
-        preview.message = await interaction.followup.send(embed=preview.render(), view=preview, ephemeral=True)
+        preview.message = await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=preview.render(),
+            view=preview))
 
 
 class BatchLauncher(StaffSession):
@@ -408,7 +412,8 @@ class BatchReview(StaffSession):
                     row = replacements[picker.values[0]]
                     confirmation = ConfirmProfileChange(self.guild, self.staff_id, self.admin_check, row.player_id,
                                                         row.previous, row.profile.url)
-                    await interaction.response.send_message(embed=confirmation.embed(), view=confirmation, ephemeral=True)
+                    await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=confirmation.embed(),
+                        view=confirmation))
             picker.callback = open_replacement
             self.add_item(picker)
             self.replacement_picker = picker
@@ -445,7 +450,9 @@ class BatchReview(StaffSession):
                 self.page = 0
             if self.message:
                 try:
-                    await self.message.edit(embed=self.render(), view=self)
+                    await self.message.edit(**pcl_ui.card(embed=self.render(),
+                        view=self,
+                        edit=True))
                 except discord.HTTPException:
                     pass
             result = " · ".join(f"{key}: {counts[key]}" for key in ("Applied", "Skipped", "Rejected"))
@@ -455,25 +462,32 @@ class BatchReview(StaffSession):
     async def review(self, interaction, button):
         async with self.lock:
             self.conflicts_only, self.page = not self.conflicts_only, 0
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
     @discord.ui.button(label="Previous", row=0)
     async def previous(self, interaction, button):
         async with self.lock:
             self.page -= 1
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
     @discord.ui.button(label="Next", row=0)
     async def next_page(self, interaction, button):
         async with self.lock:
             self.page += 1
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger, row=0)
     async def cancel(self, interaction, button):
         async with self.lock:
             self.stop()
-            await interaction.response.edit_message(content="Import preview closed.", embed=None, view=None)
+            await interaction.response.edit_message(**pcl_ui.card(content='Import preview closed.',
+                edit=True))
 
 
 class MissingTracker(StaffSession):
@@ -501,7 +515,9 @@ class MissingTracker(StaffSession):
             try:
                 await self.load()
                 if self.message:
-                    await self.message.edit(embed=self.render(), view=self)
+                    await self.message.edit(**pcl_ui.card(embed=self.render(),
+                        view=self,
+                        edit=True))
             except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
                 logging.warning("OP.GG tracker refresh failed (%s)", type(exc).__name__)
 
@@ -528,7 +544,9 @@ class MissingTracker(StaffSession):
                         await interaction.response.send_message("This page changed. Select again.", ephemeral=True)
                         return
                     self.selected = int(picker.values[0])
-                    await interaction.response.edit_message(embed=self.render(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                        view=self,
+                        edit=True))
             picker.callback = selected
             self.add_item(picker)
             self.picker = picker
@@ -553,14 +571,18 @@ class MissingTracker(StaffSession):
         async with self.lock:
             self.page -= 1
             self.selected = None
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
     @discord.ui.button(label="Next", row=0)
     async def next_page(self, interaction, button):
         async with self.lock:
             self.page += 1
             self.selected = None
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
     @discord.ui.button(label="Refresh", row=0)
     async def refresh(self, interaction, button):
@@ -571,7 +593,9 @@ class MissingTracker(StaffSession):
             except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
                 await respond_error(interaction, exc)
                 return
-            await interaction.edit_original_response(embed=self.render(), view=self)
+            await interaction.edit_original_response(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
 
 
 def register_opgg_commands(bot, admin_check, verified_role_name):
@@ -590,7 +614,10 @@ def register_opgg_commands(bot, admin_check, verified_role_name):
 
     async def send_private(ctx, *, content=None, embed=None, view=None):
         try:
-            message = await ctx.author.send(content, embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+            message = await ctx.author.send(**pcl_ui.card(content=content,
+                embed=embed,
+                view=view,
+                allowed_mentions=NO_MENTIONS))
         except discord.Forbidden:
             await ctx.send("Enable DMs from the server to use this private workflow.")
             return
@@ -615,8 +642,9 @@ def register_opgg_commands(bot, admin_check, verified_role_name):
                     raise ProfileLinkError("You are no longer authorized to approve accounts.")
                 await asyncio.to_thread(change_public_profile, member.id, ctx.author.id, None, row.profile.url, guild.id)
             title = "OP.GG account already linked" if row.status == LINKED else "OP.GG account linked"
-            await ctx.send(embed=public_profile_embed(member.id, row.profile.url, title),
-                           view=public_link_view(row.profile.url), allowed_mentions=NO_MENTIONS)
+            await ctx.send(**pcl_ui.card(embed=public_profile_embed(member.id, row.profile.url, title),
+                view=public_link_view(row.profile.url),
+                allowed_mentions=NO_MENTIONS))
         except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
             await ctx.send(str(exc) if isinstance(exc, ProfileLinkError) else OPERATION_ERROR)
 
@@ -650,8 +678,9 @@ def register_opgg_commands(bot, admin_check, verified_role_name):
             await ctx.send(OPERATION_ERROR)
             return
         if url:
-            await ctx.send(embed=public_profile_embed(member.id, url, "Public OP.GG profile"),
-                           view=public_link_view(url), allowed_mentions=NO_MENTIONS)
+            await ctx.send(**pcl_ui.card(embed=public_profile_embed(member.id, url, 'Public OP.GG profile'),
+                view=public_link_view(url),
+                allowed_mentions=NO_MENTIONS))
         else:
             await ctx.send("No approved public OP.GG account is linked.")
 
