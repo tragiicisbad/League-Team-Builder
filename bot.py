@@ -2012,6 +2012,21 @@ class CaptainDraftView(discord.ui.View):
         drafted = set(self.teams[0] + self.teams[1])
         return [uid for uid in self.roster if uid not in drafted]
 
+    def available_player_display(self, uid):
+        player = self.roster[uid]
+        guild = self.channel.guild
+        member = guild.get_member(uid)
+        name = " ".join((member.display_name if member else player["name"]).split()) or "Player"
+        rating = player["rating"]
+        rank = rating_select_rank_label(rating)
+        configured_emoji = rank_emoji(rank)
+        emoji = bot.get_emoji(option_emoji(configured_emoji).id) if configured_emoji else None
+        if emoji and (not emoji.is_usable() or (
+            emoji.guild_id != guild.id and not self.channel.permissions_for(guild.me).external_emojis
+        )):
+            emoji = None
+        return name, rating, rank, emoji
+
     def pick_prompt(self):
         side = self.order[self.turn]
         captain = self.captains[side]
@@ -2060,7 +2075,16 @@ class CaptainDraftView(discord.ui.View):
             self.add_setup_controls()
         elif remaining and self.turn < len(self.order):
             turn = self.turn
-            select = discord.ui.Select(placeholder="Draft a player",options=[captain_player_option(uid,self.roster[uid]) for uid in remaining])
+            options = []
+            for uid in remaining:
+                name, rating, rank, emoji = self.available_player_display(uid)
+                options.append(discord.SelectOption(label=name[:100], value=str(uid),
+                                                    description=f"{rank} • {rating} PCL", emoji=emoji))
+            labels = [option.label for option in options]
+            for option in options:
+                if labels.count(option.label) > 1:
+                    option.description += f" • ID {option.value}"
+            select = discord.ui.Select(placeholder="Draft a player", options=options)
             async def pick(interaction):
                 async with self.mutex:
                     if not await self.valid(interaction): return
@@ -2233,9 +2257,20 @@ class CaptainDraftView(discord.ui.View):
             label = ("Blue", "Red")[side]
             embed.add_field(name=f"{label} Team — {name}" + (" - Confirmed" if self.confirmed[side] else ""),value="\n".join(captain_player_line(uid,self.roster[uid]) + (" (Captain)" if uid == captain else "") + next((f" - {role_display_name(r)}" for r,p in self.assignments[side].items() if p == uid), "") for uid in self.teams[side]))
         if self.started and self.turn < len(self.order):
-            embed.add_field(name="Available Players", inline=False, value="\n".join(
-                captain_player_line(uid, self.roster[uid]) for uid in self.remaining_players()
-            ))
+            remaining = self.remaining_players()
+            lines = []
+            for uid in remaining:
+                name, rating, rank, emoji = self.available_player_display(uid)
+                prefix = f"{emoji} " if emoji else ""
+                suffix = f" — {rank} ({rating})"
+                # Eight draftable players must fit in a 1,024-character field.
+                limit = 127 - len(prefix) - len(suffix)
+                name = discord.utils.escape_markdown(discord.utils.escape_mentions(name))
+                if len(name) > limit:
+                    name = name[:limit - 1].rstrip("\\") + "…"
+                lines.append(f"{prefix}{name}{suffix}")
+            embed.add_field(name=f"Available Players ({len(remaining)} Remaining)", inline=False,
+                            value="\n".join(lines))
         if self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(

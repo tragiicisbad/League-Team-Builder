@@ -8,6 +8,7 @@ import discord
 import psycopg
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from pcl_ratings import RANK_RATINGS, rank_for_rating
 
 
 class CaptainsTests(unittest.IsolatedAsyncioTestCase):
@@ -33,6 +34,11 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         option_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_option')
         role_view = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainRoleView')
         line_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_line')
+        display_helpers = [node for node in tree.body if getattr(node, "name", "") in
+                           {"rating_select_rank_label", "rank_emoji", "rank_role_name", "option_emoji"}]
+        emoji_mapping = next(node for node in tree.body if isinstance(node, ast.Assign)
+                             and any(isinstance(target, ast.Name) and target.id == "RANK_EMOJIS"
+                                     for target in node.targets))
         players = {uid:{'name':f'Player {uid}','rating':uid*100} for uid in range(10)}
         namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':asyncio,'psycopg':psycopg,
                      'player_queue':players,'ROLES':['Top','Jungle','Mid','ADC','Support'],
@@ -40,11 +46,80 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'QUEUE_THEMES':{'captains':('',0xFACC15)}, 'COLOR_WARNING':0xFACC15,
                      'queue_locked':False,'queue_test_mode':False,'is_admin_member':lambda user:False,
                      'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
-                     'stop_queue_expire_task':Mock(), 'logging':Mock()}
-        exec(compile(ast.Module(body=[selector,ratings,start,clear,option_helper,line_helper,role_view,cls],type_ignores=[]),'bot.py','exec'),namespace)
+                     'stop_queue_expire_task':Mock(), 'logging':Mock(),
+                     'bot':SimpleNamespace(get_emoji=Mock(return_value=None)),
+                     'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
+        exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear, option_helper,
+                                      line_helper, role_view, cls], type_ignores=[]), 'bot.py', 'exec'), namespace)
         namespace['stored_captain_ratings'] = namespace['captain_ratings']
         namespace['captain_ratings'] = lambda roster: {uid: players[uid].get('rating') for uid in roster}
         return namespace
+
+    def draft_channel(self):
+        return SimpleNamespace(send=AsyncMock(),
+                               guild=SimpleNamespace(id=10, me=object(), get_member=Mock(return_value=None)),
+                               permissions_for=Mock(return_value=SimpleNamespace(external_emojis=True)))
+
+    async def test_available_player_rating_display_uses_draft_snapshot_and_discord_limits(self):
+        class DraftEmoji(discord.PartialEmoji):
+            guild_id = 20
+
+            def is_usable(self):
+                return self.name != "iron"
+
+        namespace = self.draft_namespace()
+        channel = self.draft_channel()
+        players = namespace["player_queue"]
+        snapshot = [3001, 2600, 2800, 3000, 0, 0, 2600, 0, 2000, 1900]
+        for uid, rating in enumerate(snapshot):
+            players[uid].update(rating=rating, role_ratings={"Top": 9000}, season_rating_change=1000)
+        names = {0: "X" * 180, 1: "Same Name", 6: "Same Name"}
+        channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
+            display_name=names.get(uid, f"Player {uid}"))
+        emojis = {}
+        for value in namespace["RANK_EMOJIS"].values():
+            emoji = DraftEmoji.from_str(value)
+            emojis[emoji.id] = emoji
+        namespace["bot"].get_emoji.side_effect = emojis.get
+        namespace["random"] = SimpleNamespace(shuffle=lambda group: None)
+        lookup = Mock(side_effect=namespace["captain_ratings"])
+        namespace["captain_ratings"] = lookup
+        view = namespace["CaptainDraftView"](channel)
+        self.addCleanup(view.stop)
+        self.assertEqual(view.captains, [4, 5])
+        view.started, view.order = True, [0, 1, 1, 0, 0, 1, 1, 0]
+        view.priority_captain = view.captains[0]
+        players[1]["rating"] = 700
+        view.refresh_controls()
+        field = view.embed().fields[-1]
+        self.assertEqual(field.name, "Available Players (8 Remaining)")
+        lines = field.value.splitlines()
+        options = view.children[0].options
+        self.assertEqual([option.value for option in options], ["0", "1", "2", "3", "6", "7", "8", "9"])
+        self.assertEqual([option.label for option in options if option.value in ("1", "6")], ["Same Name"] * 2)
+        self.assertEqual(options[1].description, "Diamond II • 2600 PCL • ID 1")
+        self.assertEqual(options[4].description, "Diamond II • 2600 PCL • ID 6")
+        self.assertEqual(options[1].emoji.name, "diamond")
+        self.assertTrue(lines[1].startswith(namespace["RANK_EMOJIS"]["Diamond"]))
+        self.assertEqual(options[5].description, "Iron IV • 0 PCL")
+        self.assertIsNone(options[5].emoji)
+        self.assertIn("Master +201 (3001)", lines[0])
+        self.assertEqual(options[2].description, "Master • 2800 PCL")
+        self.assertEqual(options[3].description, "Master +200 • 3000 PCL")
+        self.assertEqual(len(options[0].label), 100)
+        self.assertTrue(all(len(option.description) <= 100 for option in options))
+        self.assertLessEqual(len(field.value), 1024)
+        for line, option in zip(lines, options):
+            rank, points = option.description.split(" • ")[:2]
+            self.assertTrue(line.endswith(f"— {rank} ({points.split()[0]})"))
+        channel.permissions_for.return_value.external_emojis = False
+        view.refresh_controls()
+        self.assertIsNone(view.children[0].options[1].emoji)
+        self.assertIn("Same Name — Diamond II (2600)", view.embed().fields[-1].value)
+        lookup.assert_called_once()
+        later_draft = namespace["CaptainDraftView"](channel)
+        self.addCleanup(later_draft.stop)
+        self.assertEqual(later_draft.available_player_display(1)[1:3], (700, "Bronze I"))
 
     async def test_lowest_captains_and_draft_controls(self):
         namespace = self.draft_namespace()
@@ -53,7 +128,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Primary: Mid',option.description)
         self.assertIn('Secondary: Top',option.description)
         self.assertIn('Avoid: Support',option.description)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.assertEqual(len(set(view.captains)),2)
         self.assertTrue(set(view.captains) <= set(players))
         self.assertLessEqual(players[view.captains[0]]['rating'], players[view.captains[1]]['rating'])
@@ -104,7 +179,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(winner=winner, first_pick=first_pick, side=side):
                     draw = Mock(return_value=winner)
                     namespace['random'] = SimpleNamespace(choice=draw)
-                    view = namespace['CaptainDraftView'](None)
+                    view = namespace['CaptainDraftView'](self.draft_channel())
                     self.addCleanup(view.stop)
                     namespace['captain_draft'] = view
                     start = view.children[-1]
@@ -161,7 +236,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         draw = Mock(return_value=2)
         namespace.update(random=SimpleNamespace(choice=draw),
                          is_admin_member=lambda user: user.id == 99)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         replacement = view.children[0]
@@ -216,7 +291,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         stored.update({2: None, 3: -1, 4: False, 5: '500', 6: float('nan'), 7: 700.5, 8: 2**31})
         load = Mock(side_effect=lambda roster: dict(stored))
         namespace.update(captain_ratings=load, is_admin_member=lambda user: user.id == 99)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         self.assertEqual(view.captains, [])
@@ -262,7 +337,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
         shuffle.side_effect = reverse_second_draft
         namespace.update(random=SimpleNamespace(shuffle=shuffle), is_admin_member=lambda user: user.id == 99)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         self.assertEqual(view.eligibility_order, list(range(10)))
@@ -291,7 +366,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.eligibility_order, list(range(10)))
         shuffle.assert_called_once()
 
-        second_view = namespace['CaptainDraftView'](None)
+        second_view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(second_view.stop)
         self.assertEqual(second_view.captains, [8, 9])
         self.assertEqual(shuffle.call_count, 2)
@@ -316,7 +391,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         stored = namespace['captain_ratings'](namespace['player_queue'])
         namespace.update(captain_ratings=Mock(side_effect=[psycopg.OperationalError(), stored]),
                          is_admin_member=lambda user: user.id == 99)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         self.assertIn('lookup failed', view.embed().description)
@@ -328,7 +403,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         namespace = self.draft_namespace()
         draw = Mock(return_value=8)
         namespace.update(random=SimpleNamespace(choice=draw), is_admin_member=lambda user: user.id == 99)
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         for turn in range(8):
@@ -347,7 +422,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         namespace.update(is_admin_member=lambda user: user.id == 99,
                          clear_5v5_queue_state=AsyncMock(), delete_queue_message=AsyncMock(),
                          update_queue_message=AsyncMock(), ensure_queue_launcher=AsyncMock())
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         retry = view.children[0]
@@ -371,7 +446,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         namespace.update(is_admin_member=lambda user: user.id == 99, waitlist_queue={},
                          cancel_ready_check=Mock(), riot=SimpleNamespace(enabled=lambda: False),
                          refund_active_betting=AsyncMock(return_value=0))
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         retry = view.children[0]
@@ -391,7 +466,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_draft_keeps_its_established_order(self):
         namespace = self.draft_namespace()
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
         blue, red = view.captains
@@ -412,7 +487,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_cancels_pending_side_decision(self):
         namespace = self.draft_namespace()
-        view = namespace['CaptainDraftView'](None)
+        view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)
         winner, other = view.captains
         namespace.update(captain_draft=view, random=SimpleNamespace(choice=Mock(return_value=winner)),
@@ -434,7 +509,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
 
     async def check_draft_through_match_confirmation(self, first_side, test_mode=False, choose_first_pick=True):
         namespace = self.draft_namespace()
-        channel = SimpleNamespace(send=AsyncMock(), guild=object())
+        channel = self.draft_channel()
         view = namespace['CaptainDraftView'](channel)
         self.addCleanup(view.stop)
         generate = AsyncMock()
@@ -465,7 +540,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.order, expected_sides)
         self.assertIn(f'<@{first_captain}>,', side_choice.response.edit_message.call_args.kwargs['content'])
         self.assertIn('Pick 1/8', view.embed().description)
-        self.assertEqual(view.embed().fields[-1].name, 'Available Players')
+        self.assertEqual(view.embed().fields[-1].name, 'Available Players (8 Remaining)')
 
         first_menu = view.children[0]
         first_menu._values = [str(available[0])]
@@ -482,6 +557,9 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             if turn == 1:
                 duplicate = interaction(uid)
                 self.assertNotIn(str(available[0]), {option.value for option in menu.options})
+                field = view.embed().fields[-1]
+                self.assertEqual(field.name, 'Available Players (7 Remaining)')
+                self.assertNotIn(f'Player {available[0]} —', field.value)
                 menu._values = [str(available[0])]
                 await menu.callback(duplicate)
                 duplicate.response.send_message.assert_awaited_once_with(
