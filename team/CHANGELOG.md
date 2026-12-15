@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-match-card-01 — Unified match history card
+- By — @70xrightt • Claim #108 • Builds on #109
+- Changed — One teal Components V2 container holds the match reference, mode, time, both rosters and victory buttons. The same post shows the winner, applicable signed changes and recorder after confirmation. Test matches and automatic results are labeled. Retries verify the match marker and protect finalized cards. The shared layout helper and unrelated panels are unchanged.
+- Verified — 497 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL match lifecycle and relationship tests passed, including interrupted delivery, concurrent results, swaps and rollback. Discord and Riot were simulated.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01, including the [history card checks](../docs/ui-modernization.md#match-history-acceptance).
+
 ## 2026-12-15 — 70xrightt-queue-buttons-01-history — Post-match launcher and history-only results
 - By — @70xrightt • Follow-up to #106 and #107
 - Changed — Staff confirm results in #match-history. The managed roster becomes the final card there, including test notices and rank changes. Matches links to the result and can repair delivery. Idle queues get a new five-option launcher. Waiting players retain priority. Restart recovery uses the existing queue snapshot and Mayrams result records.

@@ -1,9 +1,11 @@
 """One staff result surface per active queue generation."""
 
+import asyncio
 import logging
 
 import discord
 
+import match_history_ui
 import pcl_ui
 
 
@@ -62,7 +64,17 @@ async def owned(channel, message_id):
             return message
 
 
-async def render(channel, match, mid, embed, controller=None):
+# A repair and a reconnect can both arrive without the saved history ID.
+# Serialize discovery and publication together, not just the final edit.
+_publication = asyncio.Lock()
+
+
+async def render(channel, match, mid, embed, controller=None, *, reopen=False):
+    async with _publication:
+        return await _render(channel, match, mid, embed, controller, reopen)
+
+
+async def _render(channel, match, mid, embed, controller, reopen):
     """Adopt a lost send by identity, and always finalize the same post in place."""
     marker = f"PCL result {match}"
     message = await owned(channel, mid)
@@ -73,10 +85,15 @@ async def render(channel, match, mid, embed, controller=None):
             if post.author.id == channel.guild.me.id and pcl_ui.marked(post, marker):
                 message = post
                 break
-    payload = pcl_ui.card(
-        embed, controller, split=True, marker=marker, edit=bool(message)
-    )
+    if message:
+        if not pcl_ui.marked(message, marker):
+            raise ValueError("Saved result post belongs to a different match")
+        if match_history_ui.completed(message, marker) and not reopen:
+            if controller:
+                raise ValueError("Result already recorded")
+            return message
+    payload = match_history_ui.payload(embed, controller, marker=marker, edit=bool(message))
     if message:
         await message.edit(**payload)
         return message
-    return await channel.send(**payload)
+    return await channel.send(nonce=f'pcl:{match}', **payload)

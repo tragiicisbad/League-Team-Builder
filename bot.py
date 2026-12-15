@@ -1,4 +1,5 @@
 import match_posts
+import match_history_ui
 import pcl_ui
 import os
 import time
@@ -1396,35 +1397,12 @@ def build_teams_embed(title="Balanced Teams Generated", description=None):
     return embed
 
 
-def simple_match_history_team_lines(team):
-    if active_queue_type == "mayram":
-        return "\n".join(f"<@{p['discord_id']}> • {p['rating']}" for p in team)
-    return "\n".join(
-        f"{role_emoji(player['assigned_role'])} **{role_display_name(player['assigned_role'])}** — {player['name']}"
-        for player in team
+def build_match_history_teams_embed(*, winner=None, actor=None, changes=None):
+    return match_history_ui.build(
+        last_teams_message_id, QUEUE_TYPES[active_queue_type], last_blue_team, last_red_team,
+        role_emoji, role_display_name, mayram=active_queue_type == "mayram", testing=queue_test_mode,
+        winner=winner, actor=actor, changes=changes,
     )
-
-
-def build_match_history_teams_embed(title="New Match Generated", description="Admins can report the winner using the buttons below."):
-    embed = discord.Embed(
-        title=title,
-        description=description,
-        color=COLOR_QUEUE
-    )
-
-    embed.add_field(
-        name="Blue Team",
-        value=simple_match_history_team_lines(last_blue_team),
-        inline=True
-    )
-
-    embed.add_field(
-        name="Red Team",
-        value=simple_match_history_team_lines(last_red_team),
-        inline=True
-    )
-
-    return embed
 
 
 def history_footer(guild):
@@ -1432,16 +1410,16 @@ def history_footer(guild):
     return f"Staff can adjust teams using !swap. Results are recorded in {channel.mention if channel else '#match-history'}."
 
 
-async def sync_history(guild, *, closing=None):
+async def sync_history(guild, *, closing=None, reopen=False):
     # Team generation and result handling may enter through different locks.
     expected = last_teams_message_id
     async with history_lock:
         if expected != last_teams_message_id:
             return False
-        return await sync_history_locked(guild, closing)
+        return await sync_history_locked(guild, closing, reopen)
 
 
-async def sync_history_locked(guild, closing):
+async def sync_history_locked(guild, closing, reopen):
     global last_match_history_message_id, last_match_history_channel_id, history_problem
     channel = match_posts.history(guild)
     if (not last_teams_message_id or not queue_locked or not guild
@@ -1453,7 +1431,7 @@ async def sync_history_locked(guild, closing):
             if closing and not mid:
                 return False
             message = await match_posts.render(channel, last_teams_message_id, mid,
-                closing or build_match_history_teams_embed(), None if closing else MatchResultView())
+                closing or build_match_history_teams_embed(), None if closing else MatchResultView(), reopen=reopen)
             last_match_history_message_id, last_match_history_channel_id = message.id, channel.id
             history_problem = False
             save_queue_snapshot()
@@ -1474,7 +1452,7 @@ async def post_generated_teams_to_match_history(guild):
 
 async def update_match_history_teams_message():
     guild = bot.get_guild(membership_guild_id() or 1515283503657259108)
-    return await sync_history(guild)
+    return await sync_history(guild, reopen=True)
 
 
 async def flush_results(guild):
@@ -3962,10 +3940,13 @@ async def restore_queue_snapshot():
     committed = state.get("committed_result") if row and queue_locked and last_teams_message_id else None
     if active_queue_type == "mayram" and queue_locked and last_teams_message_id:
         with connect() as conn:
-            completed = conn.execute("SELECT winner,changes FROM mayram_results WHERE message_id=%s",
-                                     (last_teams_message_id,)).fetchone()
+            completed = conn.execute(
+                """SELECT winner, changes, (SELECT actor FROM pcl_audit_events WHERE guild=%s
+                   AND game=message_id AND action='Mayrams result' ORDER BY created LIMIT 1)
+                   FROM mayram_results WHERE message_id=%s""",
+                (membership_guild_id() or 1515283503657259108, last_teams_message_id)).fetchone()
         if completed:
-            committed = mayram_summary(completed[0], json.loads(completed[1])).to_dict()
+            committed = mayram_summary(completed[0], json.loads(completed[1]), completed[2]).to_dict()
     queue_snapshot_restored = True
     if committed:
         async with result_lock:
@@ -6254,23 +6235,6 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
                                    "Matches", "Players swapped", game=last_teams_message_id)
     return True
 
-def format_result_change_lines(player_changes, sign):
-    lines = []
-
-    for player, change in player_changes:
-        role = player["assigned_role"]
-        name = player["name"]
-        rating = role_rating(player, role)
-        change_text = f"{sign}{change}"
-
-        lines.append(
-            f"{role_emoji(role)} **{name}**\n"
-            f"Role Rating: **{rating}** • Change: `{change_text}`"
-        )
-
-    return "\n\n".join(lines)
-
-
 def build_short_rating_formula(lobby_average, base_rating_change):
     return (
         f"**Lobby Avg:** {lobby_average}  •  "
@@ -6303,41 +6267,15 @@ async def result(ctx, winner: str):
             await record_result(ctx, winner)
 
 
-def mayram_summary(winner, changes):
-    summary = "\n".join(f"<@{p['id']}>: **{p['rating']}** ({p['change']:+}) {streak_display(p['streak'])}" for p in changes)
-    return discord.Embed(title="Mayrams Finished", color=COLOR_SUCCESS,
-        description=f"{winner.title()} team won. Regular ratings were not changed.\n{summary}")
+def mayram_summary(winner, changes, actor):
+    ratings = {int(row["id"]): (row["rating"], row["change"]) for row in changes}
+    return build_match_history_teams_embed(winner=winner, actor=actor, changes=ratings)
 
 
-def result_summary(winner, winner_changes, loser_changes, lobby_average, base_rating_change,
+def result_summary(winner, actor, rating_changes, lobby_average, base_rating_change,
                    blue_rating, red_rating, promoted_players, demotions):
-    color = COLOR_BLUE_TEAM if winner == "blue" else COLOR_RED_TEAM
-
-    embed = discord.Embed(
-        title=f"{winner.capitalize()} Team Wins",
-        color=color
-    )
-    winner_change_text = format_result_change_lines(winner_changes, "+")
-    loser_change_text = format_result_change_lines(loser_changes, "-")
-
-    embed.add_field(
-        name="Match Rating Info",
-        value=build_short_rating_formula(lobby_average, base_rating_change),
-        inline=False
-    )
-
-    embed.add_field(
-        name=f"{winner.title()} Team • Victory",
-        value=winner_change_text,
-        inline=True
-    )
-
-    embed.add_field(
-        name=f"{'Red' if winner == 'blue' else 'Blue'} Team • Defeat",
-        value=loser_change_text,
-        inline=True
-    )
-
+    embed = build_match_history_teams_embed(winner=winner, actor=actor, changes=rating_changes)
+    embed.add_field(name="Match Rating Info", value=build_short_rating_formula(lobby_average, base_rating_change))
     embed.add_field(name="Team ratings", value=f"Blue {blue_rating} • Red {red_rating}")
 
     if promoted_players:
@@ -6391,11 +6329,11 @@ async def apply_result(ctx, winner: str):
         await send_embed(ctx, "No Teams Found", "Use `!teams` before recording a result.", COLOR_WARNING)
         return
 
+    actor = getattr(getattr(ctx, "author", None), "id", None)
     if queue_test_mode:
         last_result_rollback = None
         await refund_active_betting("Test result ignored.")
-        await finish_match(ctx.guild, discord.Embed(title="Test Result Ignored", color=COLOR_WARNING,
-            description="Test-filled queue. No ratings or official match records changed."))
+        await finish_match(ctx.guild, build_match_history_teams_embed(winner=winner, actor=actor))
         return True
 
     if active_queue_type == "mayram":
@@ -6408,7 +6346,7 @@ async def apply_result(ctx, winner: str):
             await ctx.send(str(exc))
             return False
         last_result_rollback = None
-        await finish_match(ctx.guild, mayram_summary(winner, changes))
+        await finish_match(ctx.guild, mayram_summary(winner, changes, actor))
         return True
 
     # Save the current match and queue state so !rollback can undo a wrong result.
@@ -6449,8 +6387,7 @@ async def apply_result(ctx, winner: str):
         winning_team = last_red_team
         losing_team = last_blue_team
 
-    winner_changes = []
-    loser_changes = []
+    rating_changes = {}
     promoted_players = []
     demotions = []
 
@@ -6486,13 +6423,12 @@ async def apply_result(ctx, winner: str):
                         promotion = check_role_promotion(player, role, delta)
                         if promotion:
                             promoted_players.append(promotion)
-                        winner_changes.append((player, delta))
                     else:
                         before = role_rating(player, role)
                         after = rank_for_rating(before + delta)
                         if delta < 0 and after != rank_for_rating(before):
                             demotions.append(f"<@{uid}> • {role_display_name(role)} → {after}")
-                        loser_changes.append((player, abs(delta)))
+                    rating_changes[uid] = (None, delta)
                     sync.append((uid, update_overall_rating_from_selected_roles(uid, transaction=conn)))
 
             wrapped_store.after_result(conn, observations, saved_match_id)
@@ -6501,7 +6437,7 @@ async def apply_result(ctx, winner: str):
                                "Matches", "Match result", game=saved_match_id, resulting={"winner": winner},
                                key=f"result:{saved_match_id}")
 
-            embed = result_summary(winner, winner_changes, loser_changes, lobby_average,
+            embed = result_summary(winner, actor, rating_changes, lobby_average,
                                    base_rating_change, blue_rating, red_rating, promoted_players, demotions)
             if queue_snapshot_restored:
                 # A crash before Discord delivery must not restore a writable game.

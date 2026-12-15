@@ -184,7 +184,8 @@ class Cards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(actions), 2)
         for _ in range(2):
             client = commands.Bot(command_prefix="!", intents=discord.Intents.none())
-            listener = controller(last_match_history_message_id=post.id, queue_locked=True, match_revision=7,
+            listener = controller(last_match_history_message_id=post.id, queue_locked=True, queue_test_mode=False,
+                                  match_revision=7,
                                   last_match_history_channel_id=server.history.id, match_posts=match_posts,
                                   is_admin_member=lambda member: member == server.staff)
             client.add_view(listener)
