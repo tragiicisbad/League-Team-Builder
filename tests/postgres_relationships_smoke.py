@@ -135,6 +135,7 @@ async def verify_result_writer():
                "achievementreconcile achievementlog achievementadmin")
     assert not set(removed.split()).intersection(bot.bot.all_commands)
     assert all(bot.bot.get_command(name) for name in ("title", "titles", "halloffame", "hof", "seasonalaudit"))
+    assert all(bot.bot.get_command(name) for name in ("move","recall","vcsetup","vclobby","vcstatus","repairvc","resetvc"))
     before = report().summary.games
     roster = [dict(database.get_player(p["discord_id"]), assigned_role=p["assigned_role"]) for p in TEAM]
     ctx = SimpleNamespace(guild=None, channel=None, send=AsyncMock())
@@ -147,7 +148,12 @@ async def verify_result_writer():
                         sync_member_rank_role=AsyncMock(), send_promotion_announcement=AsyncMock(),
                         delete_queue_message=AsyncMock(), create_queue_message=AsyncMock(),
                         update_winrate_channel=AsyncMock(), settle_active_betting=AsyncMock(return_value=None)):
-        await bot.record_result(ctx, "red")
+        with patch.object(bot, "voice_game", {"id":12345}), patch.object(bot.bot.voice_service, "result", return_value=1999999999) as signal:
+            await bot.record_result(ctx, "invalid")
+            signal.assert_not_called()
+            await bot.record_result(ctx, "red")
+            signal.assert_called_once_with({"id":12345})
+            assert "<t:1999999999:R>" in str(ctx.send.await_args.kwargs["view"].to_components())
         mid = bot.last_result_rollback["match_id"]
         with database.connect() as conn:
             ids, roles, mode = conn.execute("""SELECT relationship_ids, relationship_roles, relationship_mode
@@ -158,7 +164,9 @@ async def verify_result_writer():
         assert after != prior
         bot.last_blue_team, bot.last_red_team = roster[:5], roster[5:]
         bot.last_teams_message_id = 12345
-        await bot.record_result(ctx, "red")
+        with patch.object(bot,"voice_game",{"id":12345}), patch.object(bot.bot.voice_service,"result") as signal:
+            await bot.record_result(ctx, "red")
+            signal.assert_not_called()
         assert counters() == after and bot.last_result_rollback["match_id"] == mid
         with patch.multiple(bot, require_admin=AsyncMock(return_value=True),
                             update_queue_message=AsyncMock(), create_queue_message_unlocked=AsyncMock(),

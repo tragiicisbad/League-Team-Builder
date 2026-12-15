@@ -3695,7 +3695,7 @@ def save_queue_snapshot():
                      "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
     last_queue_snapshot = payload
     if voice := getattr(bot, "voice_service", None):
-        voice.request()
+        voice.checkpoint(globals().get("voice_game"), queue_locked, last_teams_message_id)
     if panel := getattr(bot, "staff_dashboard", None):
         panel.wake.set()
 
@@ -4048,6 +4048,8 @@ def website_voice_channels():
         return None
     verified = discord.utils.get(guild.roles, name="Verified")
     channels = []
+    if guild.id == membership_guild_id() and not bot.voice_service.loaded:
+        return None
     managed = bot.voice_service.managed
     for channel in guild.voice_channels:
         if voice_access.private_voice(channel, managed):
@@ -6002,11 +6004,11 @@ async def teams(ctx):
 
 
 async def generate_teams(ctx, drafted=None):
-    global voice_game
     """
     Builds teams from the active queue, locks the queue, posts result buttons,
     and opens betting on the same teams embed.
     """
+    global voice_game
     global last_blue_team, last_red_team, queue_locked, last_teams_message_id, last_teams_channel_id
     global last_teams_embed_title, last_teams_embed_description
 
@@ -6209,7 +6211,11 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
         last_teams_channel_id = ctx.channel.id
 
     if globals().get("voice_game"):
-        bot.voice_service.swapped(voice_game)
+        try:
+            save_queue_snapshot()
+            bot.voice_service.swapped(voice_game)
+        except Exception as exc:
+            voice_lobbies.failure("swap", exc)
     await open_betting_for_current_match(ctx.guild)
     return True
 
@@ -6257,11 +6263,11 @@ async def result(ctx, winner: str):
 
 
 async def record_result(ctx, winner: str):
-    global voice_game
     """
     Records the winner, updates ratings and streaks, settles betting,
     awards coins, clears played users from queue, and prepares rollback data.
     """
+    global voice_game
     global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id, last_match_history_message_id, last_match_history_channel_id, last_result_rollback, active_betting_id
     global queue_test_mode
 

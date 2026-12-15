@@ -16,6 +16,7 @@ ACTIONS = {
     "restart": "Restart countdown",
     "recall": "Recall everyone",
     "repair": "Repair permissions & recreate missing channels",
+    "settings": "Apply confirmed destinations to this lobby",
     "reset": "Emergency cleanup",
 }
 
@@ -147,7 +148,7 @@ async def setup(parent, i, cfg=None, stage=0):
                         if not (cfg["balanced"] or cfg["captains"]):
                             raise Denied("Enable at least one supported mode.")
                         validate(svc.bot, g, cfg, page.app.STAFF_ROLE_NAMES)
-                        if cfg["general"] in svc.managed:
+                        if any(cfg["general"] in r["rooms"].values() for r in await db.games()):
                             raise Denied("Choose permanent General, not a team channel.")
                     await page.guard(j)
                     await db.reserve(j.id, page.actor, None, "enable" if cfg["enabled"] else "disable")
@@ -207,7 +208,7 @@ async def perform(page, i, game, action):
 
     async def auth():
         await page.guard(i)
-        await page.service.authorize(page.guild, page.actor, action == "reset")
+        await page.service.authorize(page.guild, page.actor, action in ("reset", "settings"))
 
     try:
         result = await svc.act(page.guild, page.actor, i.id, action, game["id"], game["revision"], auth)
@@ -267,6 +268,27 @@ async def management(page, i, target=None, status=None):
         async def choose(j, key):
             if key == "reset":
                 await reset(page, j, game)
+            elif key == "settings":
+                confirm = home(page, True)
+                await confirm.guard(j)
+                cfg = svc.config
+                if not cfg.get("enabled"):
+                    raise Denied("Confirm valid destinations through setup first.")
+                confirm.embed = card(
+                    "Confirm voice destinations",
+                    f"Game {game['id']} · replace this lobby’s settings with:\n"
+                    + describe(cfg)
+                    + "\nExisting deadlines are unchanged.",
+                )
+
+                async def update(k):
+                    if cfg != svc.config:
+                        raise Denied("Configuration changed. Refresh.")
+                    await perform(confirm, k, game, "settings")
+
+                confirm.button("Apply settings", update, 0, danger=True)
+                confirm.button("Cancel", confirm.refresh, 0)
+                await confirm.show(j)
             elif key in ACTIONS:
                 await perform(page, j, game, key)
 
@@ -296,6 +318,22 @@ def register(bot, app):
     svc = bot.voice_service = Service(bot, app)
     dashboard.routes[MODULE] = management
 
+    async def deleted(channel):
+        if channel.id in svc.managed or channel.id in [
+            svc.config.get(k) for k in ("general", "category", "log")
+        ]:
+            svc.request()
+
+    async def changed_role(*roles):
+        if svc.games and any(
+            r.name in app.STAFF_ROLE_NAMES or r.id == svc.config.get("verified") for r in roles
+        ):
+            svc.request()
+
+    bot.add_listener(deleted, "on_guild_channel_delete")
+    for event in ("on_guild_role_update", "on_guild_role_delete", "on_guild_role_create"):
+        bot.add_listener(changed_role, event)
+
     def command(name):
         @bot.command(name=name, help=COMMANDS[name])
         async def launch(ctx):
@@ -311,9 +349,11 @@ def register(bot, app):
                         raise Denied("Select an open game through !vclobby.")
                     game = next(iter(svc.games.values()))
                     key = {"repairvc": "repair"}.get(name, name)
-                    await svc.act(
+                    result = await svc.act(
                         ctx.guild, ctx.author.id, ctx.message.id, key, game["id"], game["revision"], auth
                     )
+                    if "VC-" in result:
+                        raise Denied("Voice action incomplete. Open !vclobby for recovery details.")
                     await ctx.send("Voice request processed. Check !vclobby for private details.")
                     return
             except (Denied, Issue, store.Busy) as exc:

@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import json
+import math
 import time
 import uuid
 
@@ -81,7 +83,9 @@ def initial(q, cfg):
 def timing(game):
     phase = game["phase"]
     if phase in ("pending", "recall"):
-        label = "From General" if phase == "pending" else "Returning everyone to General"
+        label = (
+            "Players in General move automatically" if phase == "pending" else "Returning everyone to General"
+        )
         return f"{label} <t:{game['deadline']}:R>"
     return {
         "cancelled": "Manual joining only",
@@ -107,8 +111,6 @@ async def publish(bot, game):
     value = announcement(game)
     if msg.flags.components_v2:
         # Preserve original component IDs and callbacks. Do not register a deserialized view.
-        from discord.http import handle_message_parameters
-
         view = discord.ui.LayoutView.from_message(msg)
         box = next(c for c in view.children if isinstance(c, discord.ui.Container))
         heading = "### " + FIELD + "\n"
@@ -116,8 +118,12 @@ async def publish(bot, game):
             if isinstance(item, discord.ui.TextDisplay) and item.content.startswith(heading):
                 box.remove_item(item)
         box.add_item(discord.ui.TextDisplay(heading + value))
-        with handle_message_parameters(view=view, allowed_mentions=discord.AllowedMentions.none()) as params:
-            await bot.http.edit_message(channel.id, msg.id, params=params)
+        require(
+            view.total_children_count <= 40 and view.content_length() <= 4000,
+            "Team message has no room for a countdown.",
+        )
+        view.stop()
+        await msg.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
     else:
         require(msg.embeds, "Restore the game announcement.")
         embed = msg.embeds[0].copy()
@@ -175,7 +181,7 @@ class Lobby:
                 f"Voice · game {self.game['id']} · {text}", allowed_mentions=discord.AllowedMentions.none()
             )
         except Exception as exc:
-            log.warning("voice log unavailable type=%s", type(exc).__name__)
+            failure("staff_log", exc)
 
     async def recover_receipts(self):
         game = self.game
@@ -217,13 +223,13 @@ class Lobby:
 
     async def create(self, side, category, rules):
         game = self.game
+        require(self.current(), "Game changed during creation. Waiting for reconciliation.")
+        label = name(self.g, game, side)
         reason = "PCL voice " + uuid.uuid4().hex
         game["intent"][side] = reason
         await self.save()
         try:
-            ch = await self.g.create_voice_channel(
-                name(self.g, game, side), category=category, overwrites=rules, reason=reason
-            )
+            ch = await self.g.create_voice_channel(label, category=category, overwrites=rules, reason=reason)
         except discord.HTTPException as exc:
             if exc.status in (400, 401, 403, 404, 429):
                 del game["intent"][side]
@@ -244,12 +250,24 @@ class Lobby:
             m = g.get_member(cap)
             if m:
                 game["names"][SIDES[i]] = m.display_name
-        category = validate(self.service.bot, g, self.cfg, self.names, 2 - len(self.rooms))
+        # Withdraw old grants on both sides before granting the new side, even on retry.
+        if game.get("previous"):
+            for side, ch in list(self.rooms.items()):
+                rules = ch.overwrites
+                for uid in set(game["previous"][side]) - set(teams[side]):
+                    member = g.get_member(uid) or discord.Object(uid)
+                    rules[member] = discord.PermissionOverwrite(
+                        view_channel=False, connect=False, speak=False, stream=False
+                    )
+                if signature(ch.overwrites) != signature(rules):
+                    self.rooms[side] = await ch.edit(overwrites=rules, reason="PCL revoke former assignments")
+        category = validate(self.service.bot, g, self.cfg, self.names, 2 - len(self.rooms), setup=False)
         if not self.rooms and game["phase"] == "creating":
             for uid in teams["blue"] + teams["red"]:
                 member = g.get_member(uid) or await g.fetch_member(uid)
                 require(not member.bot, "Bot accounts cannot be participants.")
         for side in SIDES:
+            require(self.current(), "Roster changed. Waiting for reconciliation.")
             rules = policy(g, game, side, self.names)
             if side not in self.rooms:
                 await self.create(side, category, rules)
@@ -269,6 +287,9 @@ class Lobby:
             source = self.rooms[side]
             for uid in list(source.voice_states):
                 if uid in teams[other]:
+                    m = g.get_member(uid)
+                    if m and m.guild_permissions.administrator and not game.get("previous"):
+                        continue
                     await relocate(g, uid, source, self.rooms[other], "PCL team swap", self.current)
                 elif uid not in teams[side]:
                     m = g.get_member(uid) or await g.fetch_member(uid)
@@ -276,7 +297,7 @@ class Lobby:
                         await relocate(g, uid, source, None, "PCL access removed", self.current)
         game.pop("previous", None)
         if game["phase"] == "creating":
-            await self.save(phase="pending", deadline=int(time.time()) + self.cfg["delay"])
+            await self.save(phase="pending", deadline=math.ceil(time.time()) + self.cfg["delay"])
 
     def current(self):
         return self.service.current(self.game)
@@ -352,9 +373,13 @@ class Lobby:
         game = self.game
         now = int(time.time())
         ending = game["phase"] in END
+        if not ending and not q and action != "reset" and not await self.db.recorded(game["message"]):
+            raise Issue("No authoritative queue snapshot. Verify the game before emergency cleanup.")
         if action == "reset":
             await self.save(phase="cleanup", deadline=None)
         elif not ending:
+            if (q.get("voice") or {}).get("id") == game["id"] and q.get("teams_message"):
+                game.update(message=q["teams_message"], channel=q["teams_channel"])
             marker = self.service.finished.get(game["id"])
             if marker or await self.db.recorded(game["message"]):
                 await self.save(phase="recall", deadline=marker or now + self.cfg["recall"])
@@ -364,13 +389,16 @@ class Lobby:
                 if not self.service.same_game(game):
                     return
                 teams = roster(q)
-                if not self.service.matches(teams):
+                if not self.service.matches(game["id"], teams):
                     return
-                game.update(message=q["teams_message"], channel=q["teams_channel"])
+                if action in ("cancel", "restart"):
+                    require(game["phase"] != "creating", "Wait for both rooms or run repair first.")
                 if action == "cancel":
                     await self.save(phase="cancelled", deadline=None)
                 if action == "restart":
-                    await self.save(phase="pending", deadline=now + self.cfg["delay"], failed=0)
+                    await self.save(
+                        phase="pending", deadline=math.ceil(time.time()) + self.cfg["delay"], failed=0
+                    )
                 if not q["locked"] and action != "recall":
                     return
                 await self.load()
@@ -426,11 +454,15 @@ class Lobby:
 def failure(operation, exc):
     ref = "VC-" + uuid.uuid4().hex[:8].upper()
     log.warning(
-        "voice operation=%s ref=%s type=%s code=%s",
-        operation,
-        ref,
-        type(exc).__name__,
-        getattr(exc, "code", None) or getattr(exc, "sqlstate", None),
+        json.dumps(
+            dict(
+                operation="voice." + operation,
+                time=int(time.time()),
+                ref=ref,
+                error=type(exc).__name__,
+                code=getattr(exc, "code", None) or getattr(exc, "sqlstate", None),
+            )
+        )
     )
     return ref
 
@@ -442,9 +474,11 @@ class Service:
         self.task = None
         self.games = {}
         self.finished = {}
+        self.sources = {}
         self.config = {}
         self.error = None
         self.ready = False
+        self.loaded = False
         self.dirty = True
 
     @property
@@ -470,63 +504,106 @@ class Service:
         self.dirty = True
         self.wake.set()
 
+    def checkpoint(self, meta, locked, message):
+        # Waitlist, ready check and unrelated queue writes do not refresh rooms.
+        state = ((meta or {}).get("id"), locked, message)
+        if meta and message:
+            state += tuple(
+                frozenset(p.get("discord_id") for p in team)
+                for team in (self.app.last_blue_team, self.app.last_red_team)
+            )
+        if state != getattr(self, "checkpoint_key", None):
+            self.checkpoint_key = state
+            if self.games or (self.config.get("enabled") and meta):
+                self.request()
+
     def result(self, meta):
         game = self.games.get(meta["id"]) if meta else None
         self.request()
         if game and game["phase"] not in END:
-            deadline = int(time.time()) + game["cfg"]["recall"]
+            deadline = math.ceil(time.time()) + game["cfg"]["recall"]
             self.finished[meta["id"]] = deadline
             return deadline
-
-    def matches(self, teams):
-        return all(
-            sorted(p["discord_id"] for p in getattr(self.app, "last_" + s + "_team")) == teams[s]
-            for s in SIDES
-        )
 
     def swapped(self, meta):
         self.repost = meta["id"]
         self.request()
 
+    def live(self, key):
+        # The bot has one signup slot. Services with additional slots can supply
+        # independent current snapshots keyed by original announcement snowflake.
+        if key in self.sources:
+            return self.sources[key]()
+        a = self.app
+        if (a.voice_game or {}).get("id") != key:
+            return None
+        return dict(
+            voice=a.voice_game,
+            teams_message=getattr(a, "last_teams_message_id", key),
+            locked=a.queue_locked,
+            test_mode=a.queue_test_mode,
+            queue_type=a.active_queue_type,
+            blue=a.last_blue_team,
+            red=a.last_red_team,
+        )
+
+    def matches(self, key, teams):
+        current = self.live(key)
+        return bool(current and roster(current) == {side: teams[side] for side in SIDES})
+
     def current(self, game):
-        return self.same_game(game) and self.matches(game)
+        return self.same_game(game) and self.matches(game["id"], game)
 
     def same_game(self, game):
-        return (
-            self.bot.is_ready()
-            and self.app.queue_locked
-            and not self.app.queue_test_mode
-            and self.app.active_queue_type != "mayram"
+        current = self.live(game["id"])
+        return bool(
+            current
+            and self.bot.is_ready()
+            and current["locked"]
+            and current.get("teams_message") == game["message"]
+            and not current.get("test_mode")
+            and current["queue_type"] != "mayram"
             and game["id"] not in self.finished
-            and (self.app.voice_game or {}).get("id") == game["id"]
+            and (current.get("voice") or {}).get("id") == game["id"]
         )
+
+    def snapshots(self, primary):
+        snapshots = {key: source() for key, source in self.sources.items()}
+        if primary.get("voice"):
+            snapshots[primary["voice"]["id"]] = primary
+        return snapshots
 
     async def tick(self, g, force=False):
         async with store.session(g.id) as db:
             cfg = self.config = await db.config()
             games = await db.games()
-            q = await db.queue() if cfg.get("enabled") or games else {}
-            meta = q.get("voice")
+            primary = await db.queue() if cfg.get("enabled") or games else {}
+            snapshots = self.snapshots(primary)
             self.games = {v["id"]: dict(v) for v in games}
-            if (
-                meta
-                and meta["guild"] == g.id
-                and cfg.get("enabled")
-                and cfg.get(meta["mode"])
-                and q.get("locked")
-                and meta["id"] > cfg.get("since", 0)
-                and meta["id"] not in self.games
-                and not await db.recorded(q["teams_message"])
-            ):
-                new = initial(q, cfg)
-                if self.current(new) and await db.insert(new):
-                    games.append(new)
-                    self.changed(new)
+            self.loaded = True
+            for key, q in snapshots.items():
+                meta = q.get("voice") if q else None
+                if (
+                    meta
+                    and meta["id"] == key
+                    and meta["guild"] == g.id
+                    and cfg.get("enabled")
+                    and cfg.get(meta["mode"])
+                    and q.get("locked")
+                    and key > cfg.get("since", 0)
+                    and key not in self.games
+                    and not await db.recorded(q["teams_message"])
+                ):
+                    new = initial(q, cfg)
+                    if self.current(new) and await db.insert(new):
+                        games.append(new)
+                        self.changed(new)
             for game in games:
+                q = snapshots.get(game["id"], primary) or {}
                 now = time.time()
                 due = game.get("deadline") and now >= game["deadline"]
                 end = game["phase"] not in END and (
-                    game["id"] in self.finished or not meta or meta["id"] != game["id"]
+                    game["id"] in self.finished or (q.get("voice") or {}).get("id") != game["id"]
                 )
                 if not end and not force:
                     if game.get("retry", 0) > now:
@@ -537,12 +614,16 @@ class Service:
                         and now - game.get("last", 0) < 60
                     ):
                         continue
-                if getattr(self, "repost", None) == game["id"]:
+                if getattr(self, "repost", None) == game["id"] and self.current_snapshot_matches(q, game):
                     game.pop("posted", None)
                     self.repost = None
                 await Lobby(self, db, g, game).run(q)
 
+    def current_snapshot_matches(self, q, game):
+        return (q.get("voice") or {}).get("id") == game["id"] and self.matches(game["id"], roster(q))
+
     async def worker(self):
+        failures = 0
         while not self.bot.is_closed():
             self.wake.clear()
             force, self.dirty = self.dirty, False
@@ -554,13 +635,20 @@ class Service:
                 if g and self.bot.is_ready() and not g.unavailable and self.app.queue_snapshot_restored:
                     await self.tick(g, force)
                     self.error = None
+                    failures = 0
             except store.Busy:
                 self.dirty = True
             except Exception as exc:
                 self.error = failure("worker", exc)
+                failures = min(6, failures + 1)
                 self.dirty = True
+            delay = 2**failures if failures else (2 if self.dirty else 30)
+            if not failures:
+                for game in self.games.values():
+                    due = game.get("retry") or game.get("deadline") or (game.get("last", 0) + 60)
+                    delay = min(delay, max(1, due - time.time()))
             try:
-                await asyncio.wait_for(self.wake.wait(), timeout=2 if self.games or self.dirty else 30)
+                await asyncio.wait_for(self.wake.wait(), timeout=delay)
             except TimeoutError:
                 pass
 
@@ -568,17 +656,30 @@ class Service:
         async with store.session(g.id) as db:
             game = next((r for r in await db.games() if r["id"] == target), None)
             require(game and game["revision"] == revision, "Lobby changed. Refresh before acting.")
-            require(action in ("reset", "repair") or game["phase"] not in END, "Game already ended.")
-            q = await db.queue()
-            if action not in ("reset", "repair"):
+            require(
+                action in ("reset", "repair", "settings") or game["phase"] not in END, "Game already ended."
+            )
+            primary = await db.queue()
+            q = self.snapshots(primary).get(target, primary) or {}
+            if action not in ("reset", "repair", "settings"):
                 require(
                     self.current(game)
                     and (q.get("voice") or {}).get("id") == target
                     and not await db.recorded(game["message"]),
                     "Match no longer active.",
                 )
+            if action == "settings":
+                cfg = await db.config()
+                require(
+                    cfg == self.config and cfg.get("enabled"), "Configuration changed. Reopen management."
+                )
+                validate(self.bot, g, cfg, self.app.STAFF_ROLE_NAMES, needed=0)
+                require(cfg["general"] not in self.managed, "Choose permanent General.")
             await authorize()
             await db.reserve(interaction, uid, target, action)
+            if action == "settings":
+                game["cfg"] = cfg
+                await db.save(game)
             lobby = Lobby(self, db, g, game)
             error = await lobby.run(q, action)
             await lobby.notify(f"Staff {uid} · {action} · {error or timing(game)}")
@@ -588,6 +689,8 @@ class Service:
         games = list(self.games.values())
         failures = sum(bool(r.get("error") or r.get("failed") or r.get("notice")) for r in games)
         return (
-            f"🔊 {len(games)} lobby · {timing(games[0])}" if games else "",
+            f"🔊 {len(games)} {'lobby' if len(games) == 1 else 'lobbies'} · {timing(games[0])}"
+            if games
+            else "",
             failures + int(bool(self.error)),
         )

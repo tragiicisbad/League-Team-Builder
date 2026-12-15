@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-voice-lobbies-01 — Automated game voice lobbies
+- By — @70xrightt • Claim #81
+- Changed — Opt-in team voice for balanced and confirmed draft games. Individual permissions, integrated timers, staff controls, durable recovery, website exclusions and empty-only cleanup. See [setup and rollback](../docs/voice-lobbies.md).
+- Verified — 403 Python tests, 12 isolated PostgreSQL suites, frontend regression, compileall and diff validation passed. Simulated Discord only. No production configuration or live voice actions.
+- Follow-up — 70xrightt-voice-lobbies-acceptance-01
+
 ## 2026-12-15 — 70xrightt-discord-ui-01 — Integrated Discord game and registration interfaces
 - By — @70xrightt • Claim #79
 - Changed — Shared native layouts for queue signup, ready checks, drafting, results, standings, accounts, tickets, moderation, editing, history and help. Preserve nested transcript text, old message ownership and profile navigation. See [inventory and recovery](../docs/ui-modernization.md).

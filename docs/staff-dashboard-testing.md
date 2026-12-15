@@ -47,3 +47,7 @@ After deployment approval, use fictional data and an existing private legacy pan
 5. Start with no alerts. Add two review reasons to one fictional ticket through supported test workflows. Confirm Review counts it once, opens the correct private category and respects ticket permissions. Resolve all tasks and wait for the section to disappear. Repeat with attention hidden, then restore the preference.
 6. Trigger a queue change. Wait for an automatic edit and run `!staffpanel refresh`. Verify the original link and one active post. Repeat steps 2 and 3 after a gateway reconnect and a Railway restart or redeployment. Check fresh process diagnostics after clicking.
 7. Run `!staffpanel disable`. Verify only an inactive notice remains. Run `!staffpanel publish` and verify the same link and settings. Record version, times and redacted references. See [recovery](staff-dashboard.md#components-v2-migration-and-rollback) before rolling back.
+
+## Voice management
+
+Exercise the [isolated voice checklist](voice-lobbies.md#isolated-discord-acceptance). Verify an idle panel shows no voice counts. Confirm that active timers appear in Queue & Matches and unresolved failures open the private Voice Management route through Attention. Revoke a staff role before confirming and verify access is denied.

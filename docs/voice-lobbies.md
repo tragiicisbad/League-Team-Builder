@@ -1,0 +1,73 @@
+# PCL game voice lobbies
+
+Voice starts disabled. Deploying this code only initializes storage and starts the worker. A Discord Administrator must confirm an enabled configuration. Only teams finalized after that confirmation can start new lobbies. Current games keep their saved destinations through cleanup. No team roles, audio capture, streaming capture or voice chat archiving are involved.
+
+## Before enabling
+
+Use the existing PCL membership guild setting and PostgreSQL connection. The bot needs its existing Guilds, Server Members and Voice States intents and normal prefix command access. Use the pinned discord.py. No voice connection, audio library, new role or external service is needed.
+
+- Give the bot View Channel, Connect, Move Members, Manage Channels and Manage Roles (Manage Permissions). Check the destination category and General separately. General must also allow Verified members to view and connect. Leave space for everyone returning. An unlimited General is simplest.
+- Discord restricts which permission bits a bot can set in overrides. Grant the individual permissions reported by the setup preflight at server level, including Speak, Stream, Use Voice Activity, Soundboard, External Sounds and the communication permissions the bot restricts. Check the [permission list](../voice_access.py) when diagnosing a missing bit. Administrator is unnecessary. Grant View Audit Log to support automatic recovery if creation succeeds without a saved receipt.
+- Choose a category with two free slots, room under the server limit and bot access. Each new channel receives a complete explicit override set at creation. Do not sync it to the category or move unrelated channels into its place.
+- Choose a private text log. Deny View Channel to everyone except authorized staff and the bot. Allow the bot View, Send Messages, Embed Links and Read Message History. Keep ordinary member grants off. Ensure the bot can read and edit its own game announcements.
+- The current staff roles are Customs Admin and Moderator. At least one must exist. Discord owners and Administrators always bypass channel restrictions. Check for elevated permissions or duplicate staff role names before rollout. The bot cannot provide opponent isolation against administrators.
+
+## Setup
+
+1. In the configured guild, run `!vcsetup` and press **Open privately**. Alternatively open the existing staff dashboard → **Queue & Matches** → **Voice Management** → **Configuration**.
+2. Select the existing General voice channel, destination category and Verified role. Confirm the suggested role or use the picker. Choose **Continue**.
+3. Select the private staff log. Use **Timing** for movement and recall delays in seconds, from 1 through 3600. Defaults are 60 and 15. Leave Balanced and Draft on for a normal game night.
+4. Choose **Preview enabling**. Review the destinations, roles, delays and preflight. Fix any warnings before **Confirm enable**. Reopen `!vcstatus` and inspect **Diagnostics**. No channels are created by setup.
+5. To pause new games use **Preview disabling** → **Confirm disable**. Existing games remain managed. After correcting a deleted destination, confirm the new configuration, then explicitly choose **Apply confirmed destinations to this lobby** on the affected game and confirm the preview. Saved deadlines stay unchanged.
+
+## During play
+
+Open, Emerald and Diamond balanced queues create 🔵 Blue Team and 🔴 Red Team. Captains Draft adds the confirmed captain's name after • on each side. Both captains must confirm. Mayrams, incomplete games, test mode and synthetic signups are excluded.
+
+The same team post and dashboard show the movement deadline. Players can join their own room early. At movement, only current participants in General are eligible. The bot rechecks the source before each move. Disconnected players can join later. Returning to General or joining late does not trigger another move. Same-team role swaps leave voice assignments alone. Cross-team swaps revoke former grants and transfer affected occupants between the two managed rooms.
+
+Individual team grants permit speaking and streaming. Individual opposing denies override normal Verified and staff access. Verified spectators can switch freely, listen and watch. Channel overrides restrict speaking, video, streams, sounds, activity and text interaction. Staff spectators may speak. No server mute or deafen state changes. The website omits managed room IDs and channels with individual visibility overrides, including while Discord creation is being reconciled.
+
+A committed standard result starts recall, including button, dashboard, manual and tournament results. The result card and dashboard show the deadline. Failed and duplicate results do not start a new recall. Everyone still inside both rooms, including staff and spectators, returns to General. The worker closes access and checks occupancy before deleting each room. A confirmed queue termination or replacement starts cleanup without waiting for a result. Unlocking an active queue alone is not a termination. A rating rollback does not reopen finished rooms.
+
+## Staff reference
+
+| Command | Action |
+| --- | --- |
+| `!vcsetup` | Administrator preview and enable or disable |
+| `!vclobby` | Private roster, missing players, spectators, countdown and controls |
+| `!vcstatus` | Worker, configuration, open games, failures and Diagnostics |
+| `!move` | Move remaining eligible players from General now |
+| `!recall` | Cancel pending movement, return occupants and leave rooms open |
+| `!repairvc` | Recheck ownership and permissions, recreate confirmed missing rooms for an active game or retry cleanup |
+| `!resetvc` | Administrator preview of game, rooms and destination, then confirmed emergency cleanup |
+
+The dashboard uses the same actions. **Cancel countdown** keeps rooms open for manual joining. **Restart countdown** schedules a new full delay. **Move now** consumes the pending timer. Select a specific game in Voice Management when several records are open. Interactive controls recheck current membership and permissions. Expired or changed previews require refreshing. Commands open private guild interactions so channel and role pickers work. Only the launcher or a brief acknowledgement appears in the invoking channel.
+
+## Recovery and troubleshooting
+
+- Check **Attention required**, then **Voice Management**, **Diagnostics** and the private log. Use the VC reference to correlate a sanitized failure. Check the bot's effective permissions in General, both rooms, the category and the log. A timed-out member can remain restricted.
+- If movement fails for one player, others continue. Fix access and use `!move` or have the player join manually. If General is full or unavailable, free capacity or explicitly correct the destination. Do not delete occupied channels. Retry **Repair**. Cleanup retries back off up to five minutes between attempts.
+- Restart recovery waits for the gateway and queue/tournament restoration. It checks committed result receipts, active game identity, roster and persisted absolute deadlines. Movement attempts are consumed before each request. A crash may skip a single pending move rather than pull a player twice. Verify missing players after a restart.
+- Each creation records a unique reason before the Discord request. If receipt storage fails, recovery requires exactly one matching bot-authored channel creation among the latest 200 matching audit entries. Grant View Audit Log and retry repair. If ownership remains uncertain, leave the channel alone, retain the reference and have the operator inspect the audit trail and database before any corrective work. Neither matching names nor a missing receipt authorize adoption, duplicate creation or deletion.
+- Discord has no atomic move-if-still-in-source or delete-only-if-empty operation. The service checks live voice state before moves, blocks normal new joins on cleanup and rechecks gateway occupancy before deletion. Avoid manual overrides and administrator joins during teardown.
+
+## Storage and rollback
+
+`voice_config` stores per-guild settings. `voice_games` stores one record per guild and original team message ID, with mode, rosters, captain IDs, delivery destination, channel receipts, overrides source configuration, timestamps, retries and lifecycle state. A partial index covers unresolved games. Completed rows prevent replay. `voice_actions` deduplicates staff requests and records the actor, time, target and operation. The existing queue JSON carries the original message key and captain identities. No changes to ratings, results or registration tables are required.
+
+One service starts after queue restoration. A per-guild PostgreSQL session advisory lock serializes workers and commands without holding a SQL transaction across Discord calls. Use a direct connection or session pooling. Voice failures are independent of result commits. The current bot still runs one game at a time. The service isolates games by key, including overlaps with previous cleanup.
+
+Before reverting, disable new lobbies, finish or reset all outstanding lobbies and confirm zero open games. Stop the new worker before running the previous build. Preserve the tables and queue state. Resolve pending cleanup before rolling back website filtering.
+
+## Isolated Discord acceptance
+
+Use a separate bot, test guild, disposable database and consenting accounts. Use a real ready check with ten registered players in this isolated environment. Production test signups intentionally cannot create rooms.
+
+1. Verify default-off behavior, setup denial for a moderator and missing-permission diagnostics. Confirm settings as an Administrator. Inspect desktop and mobile dashboard controls.
+2. Finalize balanced teams. Check both names, the single existing countdown post, staff panel and result buttons. Check that the public voice response has neither team nor spectators.
+3. Test a Verified spectator switching rooms, a staff spectator speaking, an unverified account and a staff participant denied the opposing room. Use non-Administrator accounts for restriction tests.
+4. Cancel, restart and let movement fire. Include an early join, one disconnected player and one player in another channel. Return someone to General and verify no second automatic move.
+5. Swap roles, then sides. Restart during a countdown. Verify one pair, original deadlines and correct access. Try manual recall, repair and a confirmed cancellation.
+6. Repeat with a confirmed Captains Draft. Verify the captain labels. Confirm Mayrams creates nothing. Record one manual result, then an isolated tournament result where configured. Verify one recall, spectator return and empty-only deletion.
+7. Block General access, restart during cleanup, restore access and confirm recovery. Test a missing room and unrelated similarly named room. Confirm duplicate results and rollback cannot recreate a finished lobby. Disable and drain before ending the pilot.

@@ -75,7 +75,7 @@ def general(g, cfg):
     return channel
 
 
-def validate(bot, g, cfg, names, needed=2):
+def validate(bot, g, cfg, names, needed=2, *, setup=True):
     require(
         bot.is_ready() and g.me and not g.unavailable,
         "Wait for the Discord gateway and guild to synchronize.",
@@ -86,8 +86,12 @@ def validate(bot, g, cfg, names, needed=2):
     )
     require(1 <= cfg["delay"] <= 3600 and 1 <= cfg["recall"] <= 3600, "Delays must be 1–3600 seconds.")
     verified, staff = roles(g, cfg, names)
-    room = general(g, cfg)
-    require_perms(room.permissions_for(verified), ("view_channel", "connect"), "General for Verified members")
+    if setup or needed:
+        room = general(g, cfg)
+        require(
+            room.permissions_for(verified).view_channel and room.permissions_for(verified).connect,
+            "Grant Verified members View Channel and Connect in General.",
+        )
     category = g.get_channel(cfg.get("category"))
     require(isinstance(category, discord.CategoryChannel), "Select a destination category.")
     require_perms(
@@ -98,7 +102,8 @@ def validate(bot, g, cfg, names, needed=2):
         len(category.channels) + needed <= 50 and len(g.channels) + needed <= 500,
         "Free channel capacity in the category or server.",
     )
-    log_channel(g, cfg, names)
+    if setup:
+        log_channel(g, cfg, names)
     return category
 
 
@@ -159,7 +164,7 @@ def check(g, ch, game, side, rules):
     for team in SIDES:
         for uid in game[team]:
             member = g.get_member(uid)
-            if member and not member.guild_permissions.administrator:
+            if member and not member.guild_permissions.administrator and not member.is_timed_out():
                 p = ch.permissions_for(member)
                 require(
                     (p.connect and p.view_channel and p.speak and p.stream)
