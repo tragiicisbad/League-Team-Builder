@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-staff-dashboard-v2-01 — Integrated staff dashboard
+- Owner and branch — @70xrightt • 70xrightt-staff-dashboard-v2-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Staff dashboard Components V2 container, migration, private navigation, attention aggregation, dispatch tests and UI standard. Dashboard files, tests and docs.
+- Handoff — Preserve PR #75 dispatch and domain workflows. Live verification pending.
