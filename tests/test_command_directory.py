@@ -295,6 +295,8 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         panel = i.edit_original_response.await_args.kwargs["view"]
         controls = {b.label: b for b in panel.walk_children() if isinstance(b, discord.ui.Button)}
         self.assertTrue({"Back to Settings", "Fix permissions", "Preview changes", "Repair"} <= controls.keys())
+        await controls["Review permissions"].callback(i)
+        self.assertIn("No changes", str(i.followup.send.await_args.kwargs["view"].to_components()))
         await controls["Setup / destinations"].callback(i)
         wizard = i.edit_original_response.await_args.kwargs["view"]
         self.assertEqual(sum(isinstance(x, discord.ui.ChannelSelect) for x in wizard.walk_children()), 2)
@@ -541,7 +543,7 @@ class ExistingChannels(unittest.IsolatedAsyncioTestCase):
                 f.change(70, 43, "0", "1024", 0)
                 raise OSError()
         f.http.edit_channel_permissions.side_effect = interrupted
-        with self.assertRaisesRegex(pub.Unsafe, "partial"):
+        with self.assertRaisesRegex(pub.Unsafe, "Some changes need review"):
             await f.setup()
         self.assertEqual(f.state["permission_attempt"]["skipped"], [["player", "0:43"]])
         self.assertEqual(pub.permissions.snapshot(await f.guild.fetch_channel(70))["0:43"], [0, 1024])

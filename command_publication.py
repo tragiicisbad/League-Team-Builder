@@ -225,7 +225,8 @@ async def adopt(guild, app, state, plan, save):
         await save()
         reason = str(exc) if isinstance(exc, Unsafe) else (
             f"Check Manage Roles and the bot's permissions in <#{item['id']}>.")
-        raise Unsafe(f"{reason} Permission rollback {attempt['status']}. Reopen setup.") from exc
+        outcome = "Some changes need review." if attempt["skipped"] else "Changes rolled back."
+        raise Unsafe(f"{reason} {outcome} Reopen setup.") from exc
 
 
 async def configure(guild, app, state, plan, save):
@@ -304,7 +305,11 @@ async def reconcile(guild, app, state, inventory, save, *, audit=False):
     except Unsafe as exc:
         cache_error = exc
     for audience in ("staff", "player"):
-        channel = await fetch(guild, state[audience])
+        try:
+            channel = await fetch(guild, state[audience])
+        except discord.Forbidden:
+            issue = Unsafe(f"The bot cannot read the {audience} directory. Restore View Channel in <#{state[audience]}>.")
+            continue
         if channel is None:
             issue = Unsafe("Channel missing. Use setup to select or create its replacement.")
             continue

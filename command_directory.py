@@ -99,7 +99,7 @@ class Console(ui.LayoutView):
         box.add_item(ui.Separator())
         box.add_item(ui.ActionRow(self.action("Setup / destinations", "setup"),
                                   self.action("Preview changes", "preview"),
-                                  self.action("Review permissions", "setup")))
+                                  self.action("Review permissions", "review")))
         if channels:
             box.add_item(ui.ActionRow(self.action("Sync now", "refresh"), self.action("Repair", "repair"),
                                       self.action("Fix permissions", "setup"),
@@ -166,9 +166,9 @@ class Console(ui.LayoutView):
         row.add_item(self.action("Cancel", "back"))
         box.add_item(row)
 
-    async def details(self, i):
+    async def details(self, i, review):
         pages = []
-        for name, item in self.plan["review"].items():
+        for name, item in review.items():
             title = f"**{name.title()} commands** · <#{item['id']}>"
             lines = list(permissions.differences(item, self.guild))
             info = item["problem"] or "Bot access checked."
@@ -197,8 +197,16 @@ class Console(ui.LayoutView):
                 return
             plan = copy.deepcopy(self.plan)
             if action == "details":
-                await self.details(i)
+                await self.details(i, plan["review"])
                 return
+            if action == "review":
+                current = await self.service.read(self.guild)
+                if current.get("roles"):
+                    if publish.roles(self.guild, self.service.app, current.get("choices")) != current["roles"]:
+                        raise Unsafe("Directory roles changed. Use Fix permissions to review their replacements.")
+                    await self.details(i, await publish.review(self.guild, current))
+                    return
+                action = "setup"
             if selected:
                 if action.startswith("role:"):
                     name = action.split(":", 1)[1]
@@ -439,7 +447,8 @@ def register(bot, app):
                     await ctx.send(view=Launch(service, ctx, action), delete_after=120,
                                    allowed_mentions=pcl_ui.NONE)
             except Exception as exc:
-                await ctx.send("Directory unavailable. Open !commandstatus for private diagnostics.", delete_after=15, allowed_mentions=pcl_ui.NONE)
+                await ctx.send("Directory unavailable. Open !commandstatus for private diagnostics.",
+                               delete_after=15, allowed_mentions=pcl_ui.NONE)
 
     for action in ("setup", "refresh", "status", "repair", "preview"):
         install(action)
