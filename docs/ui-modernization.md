@@ -26,6 +26,7 @@ Illustrative data only. Brackets represent native controls within each card. Dis
 | Ready post and reaction | Ready Check · 8/10 confirmed · closes in 2 minutes → Waiting · 2 → Confirmed · 8 → [READY] [DECLINE] |
 | Draft fields above separate choices | Captain and current decision → blue and red rosters → available players and pick selector inside the card |
 | Team embed with result buttons below | Blue and red cards with lane icons, player ratings and team information in #queues → roster and confirmed victory controls in #match-history |
+| Split match-history panels | One Match Result card with the match reference, mode, Discord-local time, both rosters and a single victory row. Confirmation replaces the controls with a winner, signed changes and recording credit. |
 | Static standings pages | Ordered standings and eligibility → [Previous] [Next] with owner checks |
 | OP.GG progress and detached row | Compact coverage → submission instructions beside submit action → personal status action |
 | Registration embed with detached staff row | Verification Progress → Next step beside [Sign Up] when available → staff actions → verified ratings and relative countdown |
@@ -53,3 +54,13 @@ Use a disposable database, fictional registrations and a private test guild with
 - [ ] Submit a fictional account, check private status, reject and resubmit, then approve. Check missing-account counts. Confirm a player cannot operate the review card.
 - [ ] Use Sign Up twice. Verify one private channel. Claim, review evidence, preview ratings, approve and check the pinned next step. Cancel and resume the countdown. Restart while pending. Simulate archive denial, confirm the channel survives, restore access and verify one private transcript with card text before cleanup. Repeat with a returning player requiring reassessment.
 - [ ] Open staff editing, queue review and historical preview. Cancel without changes. Verify a second moderator has an independent session and removed staff lose access. Check !staffpanel diagnose and the dashboard after automatic refresh. Record visual clipping, failed acknowledgements or duplicate posts before rollout.
+
+## Match history acceptance
+
+The match reference and timestamp come from the original teams post. They stay the same after roster edits and restart recovery. The history message has its own managed Discord ID. The result view uses the existing private staff confirmation. Completed records stay in place. No historical posts need to be migrated.
+
+1. In an isolated guild, start Open, Emerald, Diamond, Captains Draft and Mayrams matches. Repeat with test fill. Check one teal container in #match-history with ten players and exactly two victory buttons. Mayrams has no assigned lanes.
+2. Note the message link. Swap players or refresh the roster, then restart with the same database. Verify that the rosters update at that link. Inspect mobile and desktop layouts.
+3. Check access as a player. Open competing winner confirmations as staff. Confirm once and replay the other confirmation. Expect one recorded result and no remaining buttons.
+4. Verify the winning side, recording staff member and signed changes against the test records. Automated results have system credit. Test matches show no rating changes. Mayrams displays only its own rating changes.
+5. Retry delivery and create another match. The previous result must remain unchanged. If publication fails, restore channel permissions and use the existing repair workflow before submitting a result again.
