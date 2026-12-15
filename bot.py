@@ -7,6 +7,8 @@ import queue_enforcement as penalties
 import queue_commands
 import staff_dashboard
 import command_directory
+import wrapped_store
+import wrapped_discord
 import voice_access
 import voice_lobbies
 import voice_controls
@@ -6384,6 +6386,7 @@ async def record_result(ctx, winner: str):
             result_message_id=last_teams_message_id or last_match_history_message_id,
         )
         if saved_match_id is not None:
+            observations = wrapped_store.before_result(conn, lobby_players)
             for team, won in ((winning_team, True), (losing_team, False)):
                 for player in team:
                     uid, role = player["discord_id"], player["assigned_role"]
@@ -6400,6 +6403,8 @@ async def record_result(ctx, winner: str):
                     else:
                         loser_changes.append((player, abs(delta)))
                     sync.append((uid, update_overall_rating_from_selected_roles(uid, transaction=conn)))
+
+            wrapped_store.after_result(conn, observations, saved_match_id)
 
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
@@ -6564,6 +6569,7 @@ async def rollback_latest(ctx):
             (rollback_data["match_id"], rollback_data["last_teams_message_id"] or
              rollback_data["last_match_history_message_id"])).rowcount == 1
         if deleted_match:
+            wrapped_store.rollback(conn, rollback_data["match_id"])
             for change in rollback_data["player_changes"]:
                 rollback_player_match_update(conn, **change)
                 uid = change["discord_id"]
@@ -7276,5 +7282,6 @@ voice_controls.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
+wrapped_discord.register(bot)
 command_directory.register(bot, sys.modules[__name__])
 bot.run(TOKEN)

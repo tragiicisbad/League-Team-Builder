@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-stats-season-01 — PCL Wrapped
+- By — @70xrightt • Claim #87
+- Changed — Added private seven-page recaps and downloadable graphics, manual release management, frozen final placements and prospective tracking at the next rollover. See [setup, migration and samples](../docs/pcl-wrapped.md).
+- Verified — 433 Python tests, 14 disposable PostgreSQL suites, Node frontend checks, compilation and diff validation. Synthetic graphics inspected. No live Discord, deployment or production rollover.
+- Follow-up — 70xrightt-stats-season-acceptance-01
+
 ## 2026-12-15 — 70xrightt-registration-card-01 — Progressive registration ticket
 - By — @70xrightt • Claim #86
 - Changed — The pinned registration card hides completed instructions, offers private OP.GG intake, keeps account links inline and adds a green staff Verify action for reviewed ratings. Existing ticket and countdown controls remain available. See [native ticket acceptance](../docs/native-tickets.md).

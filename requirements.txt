@@ -11,3 +11,4 @@ propcache==0.5.2
 python-dotenv==1.2.2
 typing_extensions==4.15.0
 yarl==1.24.2
+Pillow==13.0.0
