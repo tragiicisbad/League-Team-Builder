@@ -10,6 +10,10 @@ The designated PCL guild gets one managed top-ten message in #leaderboard. The b
 4. Deploy the reviewed branch with the existing PostgreSQL DATABASE_URL. The bot creates pcl_leaderboard_posts on first publication and stores guild_id, channel_id and message_id only. The database user needs table creation and read/insert/update access. Use a direct or session-pooled connection for the PostgreSQL advisory lock. No new variables, packages, commands or slash sync.
 5. Existing optional player links use WEBSITE_ENABLED=true and WEBSITE_PUBLIC_URL set to the bot's public HTTPS origin, or an already running Riot web service with that origin. Players opt in with /sharehistory share:True. False revokes the card. OP.GG links require approved accounts. Unavailable ranks show N/A.
 
+## Role filters
+
+In Browse Leaderboard or !leaderboard, choose Top, Jungle, Mid, ADC or Support. The record, game count, win rate, sorting, minimum games and Find My Rank use confirmed current-season assignments for that role. For example, four Mid games and six Support games qualify for Support at the default five-game minimum. Lower the minimum to one to see the Mid record. Games without a reliable identity or assignment are omitted. Overall and the public top ten keep their season totals.
+
 ## Behavior and checks
 
 - After startup, look for PCL Leaderboard in #leaderboard. Browse Leaderboard opens the existing interactive board privately. Find My Rank privately reports the viewer's position. Public buttons persist across restarts. Private browsing expires after five minutes. !leaderboard remains available.

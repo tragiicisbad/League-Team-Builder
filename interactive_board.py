@@ -1,5 +1,6 @@
 """Current-season leaderboard. Filters never write to season or title storage."""
 import asyncio
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from fractions import Fraction
 import logging
@@ -12,6 +13,8 @@ import discord
 from discord import ui
 
 from database import SEASONAL_PLAYER, connect
+from historical_identity_recovery import resolve
+from player_relationships import Record, tournament_evidence
 from profile_accounts import approved_profile_urls
 import queue_ranks
 from seasonal_title_storage import Changed
@@ -39,6 +42,7 @@ class Entry:
     wins: int
     losses: int
     token: str | None = None
+    role: str | None = None
 
     @property
     def games(self):
@@ -59,17 +63,44 @@ def ranked(entries, filters):
     return sorted((row for row in entries if row.games >= filters.minimum), key=key)
 
 
+def role_records(conn, role):
+    """Resolve current results once per board, using the same identities as pair stats."""
+    matches = conn.execute("""
+        SELECT m.id, m.date_played, lower(m.winner), 'Current season', '',
+               m.relationship_ids, m.relationship_roles, m.relationship_mode,
+               m.blue_team, m.red_team, m.id, l.fingerprint, l.identities, l.provenance
+        FROM matches m LEFT JOIN history_links l ON m.id = l.live_id
+    """, ()).fetchall()
+    evidence = (tournament_evidence(conn, None, live_only=True)
+                if any(row[5] is None and row[7] is None for row in matches) else {})
+    records = defaultdict(Record)
+    for _, _, game, _, _ in resolve(matches, evidence):
+        if game is None:
+            continue
+        for index, (uid, assigned) in enumerate(zip(game.ids, game.roles)):
+            if assigned == role:
+                records[uid].add((index < 5) == (game.winner == "blue"))
+    return records
+
+
 def read_rows(scope, filters):
     # Only identifiers from this closed set enter SQL. The staff query is separate.
     column = ("rating", "top_rating", "jungle_rating", "mid_rating",
               "adc_rating", "support_rating")[ROLES.index(filters.board)]
+    overall = filters.board == "Overall"
+    minimum = "AND p.wins + p.losses >= %s" if overall else ""
     with connect() as conn:
         rows = conn.execute(f"""
             SELECT p.discord_id, p.name, p.{column}, p.wins, p.losses,
                    CASE WHEN p.public_history THEN p.pcl_profile_key END
             FROM players p WHERE {SEASONAL_PLAYER} AND p.{column} IS NOT NULL
-              AND p.wins + p.losses >= %s
-        """, (*scope, filters.minimum)).fetchall()
+              {minimum}
+        """, (*scope, filters.minimum) if overall else scope).fetchall()
+        if not overall:
+            records = role_records(conn, filters.board)
+            return ranked((Entry(uid, name, rating, rec.wins, rec.losses, token, filters.board)
+                           for uid, name, rating, _, _, token in rows
+                           if (rec := records.get(uid))), filters)
     return ranked((Entry(*row) for row in rows), filters)
 
 
@@ -102,6 +133,8 @@ def lookup(rows, uid, filters):
         else:
             distance = f"{gap} " + {"PCL rating": "rating points", "Wins": "wins", "Games": "games"}[filters.sort]
         return info + f"\n{distance} behind #{i}."
+    if filters.board != "Overall":
+        return f"Unranked here. Check Verified membership and the minimum of {filters.minimum} {filters.board} games this season."
     return f"Unranked here. Check Verified membership and the {filters.minimum}-game season minimum."
 
 
@@ -115,6 +148,8 @@ def lines_for(page, offset, labels):
         if origin and row.token and re.fullmatch(r"[0-9a-f]{32}", row.token):
             name = f"[{name}]({origin}/players/{row.token})"
         record = f"{row.wins}W {row.losses}L · {float(row.rate):.0%}"
+        if row.role:
+            record += f" · {row.games} {'game' if row.games == 1 else 'games'}"
         lines.append(f"{medal} **{name}** · **{row.rating}**{labels.get(row.uid, ' — N/A')} · {record}")
     return lines
 
@@ -178,7 +213,8 @@ class Board(ui.LayoutView):
         title = f"## PCL Leaderboard\nCurrent season · {len(rows)} eligible players · Page {f.page} of {pages}"
         caption = "**Player · PCL rating · Solo/Duo (OP.GG) · Record · Win rate**"
         if f.board != "Overall":
-            caption += "\n-# Role rating · Record, win rate and minimum use all season games."
+            caption = (f"**Player · {f.board} rating · Solo/Duo (OP.GG) · Record · Win rate · Games**"
+                       f"\n-# Only confirmed {f.board} games count toward the record and minimum.")
         footer = "-# Only you can see your rank lookup."
         container = ui.Container(
             ui.TextDisplay(title),
