@@ -230,11 +230,17 @@ async def simulate():
                 )
             assert not app.queue_message_id and not app.queue_locked
             assert len(server.history.posts) == index and not controls(post)
-            assert {
-                "test": "Test Result Ignored",
-                "mayram": "Mayrams Finished",
-                "cancel": "Match cancelled",
-            }.get(mode, "Blue Team Wins") in pcl_ui.text(post)
+            assert len(post.components) == 1
+            result = pcl_ui.text(post)
+            if mode == "cancel":
+                assert "Match cancelled" in result
+            else:
+                assert "Blue Team · Victory" in result and str(match) in result
+                assert ("Recorded automatically" if mode == "riot" else "Recorded by <@99>") in result
+                if mode == "test":
+                    assert "no ratings changed" in result
+                else:
+                    assert result.count(chr(96) + "+") == result.count(chr(96) + "-") == 5
             assert old not in server.queues.posts
             await app.ensure_queue_launcher()
             idle(server)

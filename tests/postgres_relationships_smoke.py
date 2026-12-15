@@ -140,7 +140,9 @@ async def verify_result_writer():
     from queue_history_fixture import Server
     server = Server()
     ctx = server.context(server.history)
-    post = await server.history.send()
+    post = await bot.match_posts.render(server.history, 12345, None, bot.match_history_ui.build(
+        12345, "Captains Draft", roster[:5], roster[5:], bot.role_emoji, bot.role_display_name),
+        bot.MatchResultView())
 
     def counters():
         with database.connect() as conn:
@@ -156,9 +158,14 @@ async def verify_result_writer():
         with patch.object(bot, "voice_game", {"id":12345}), patch.object(bot.bot.voice_service, "result", return_value=1999999999) as signal:
             await bot.record_result(ctx, "invalid")
             signal.assert_not_called()
+            before_posts = set(server.history.posts)
             await bot.record_result(ctx, "red")
             signal.assert_called_once_with({"id":12345})
             assert "<t:1999999999:R>" in str(post.view.to_components())
+            assert set(server.history.posts) == before_posts and len(post.components) == 1
+            text = bot.pcl_ui.text(post)
+            assert "Recorded by <@99>" in text and "Red Team · Victory" in text
+            assert not any(c["type"] == 2 for c in bot.pcl_ui.walk(bot.pcl_ui.components(post)))
         mid = bot.last_result_rollback["match_id"]
         with database.connect() as conn:
             ids, roles, mode = conn.execute("""SELECT relationship_ids, relationship_roles, relationship_mode

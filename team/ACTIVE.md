@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-match-card-01 — Unified match history card
-- Owner and branch — @70xrightt • 70xrightt-match-card-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Dedicated match_history_ui.py single-container rendering, tests and documentation. Only wire into match_posts.render and bot.py history presentation after the history routing work lands.
-- Handoff — 70xrightt-queue-buttons-01-history retains routing, repair, delivery and launcher ownership. Keep its marker and controller contract. No shared panel redesign.

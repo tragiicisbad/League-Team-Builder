@@ -182,7 +182,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
             conn = ns["connect"].return_value.__enter__.return_value
             conn.execute.return_value.fetchone.side_effect = [
                 (json.dumps(state),),
-                ("blue", "[]") if completed else None,
+                ("blue", "[]", 99) if completed else None,
             ]
             await asyncio.wait_for(ns["restore_queue_snapshot"](), 1)
             await ns["queue_snapshot_task"]
