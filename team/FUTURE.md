@@ -70,12 +70,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Document account identity and region continuity, opt-in or retention decisions, polling cadence, quotas, history gaps, and whether the API access terms permit the design.
 - Notes — Reuse `riot_integration.py` and the [provider findings](../docs/ranked-history.md). Polling can miss short-lived peaks and cannot backfill the period before collection began. A highest observed rank does not satisfy the confirmed-peak gate for automatic verification.
 
-#### 70xrightt-onboarding-close-01 — Complete verification tickets after success
-- Status — Planned. High priority.
-- Goal — After verified success, show the assigned ratings, update the checklist, confirm verification to the player, archive the transcript, and record staff activity before completing closure.
-- Done when — Successful verification produces one confirmation and one archival/closure outcome; partial failures leave the ticket recoverable. Existing manual closure and departure cleanup remain available.
-- Notes — Depends on reliable completion from `70xrightt-onboarding-apply-01`; reuse `ticketing.py` and `ticket_activity.py`. Decide automatic closure delay, transcript retention duration, and closed-channel retention.
-
 #### 70xrightt-onboarding-return-01 — Decide returning-player verification policy
 - Status — Decision required. Medium priority.
 - Goal — Recognize returning Discord members while preserving lane and overall ratings, season statistics, matches, and registration details.
