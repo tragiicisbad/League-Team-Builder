@@ -23,4 +23,3 @@ Delivery runs on wake and checks every ten seconds. The dashboard flags failed d
 ## Isolated acceptance
 
 Use a test guild and separate database. Verify staff-only access, no backfill, a near-term cutoff, a missed cutoff after restart, the private draft hold, edit and exclusion, stale approval rejection, stable versions and one public post. Test both native and button polls, including wins, ties, incomplete counts, negative outcomes, deferral and a later decision. Compare message IDs. Remove and restore Send Messages and Read Message History. Confirm only the opt-in role is notified once, even with mentions in titles. Verify desktop and mobile presentation. Production release requires independent verification.
-
