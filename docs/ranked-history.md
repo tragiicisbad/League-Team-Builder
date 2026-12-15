@@ -42,7 +42,7 @@ Clear an existing test session with `!testsignup clear` before every scenario. O
 - `!testsignup peak` prefills Platinum I despite a current Gold II reading. Expect Top, Jungle and Support at 1500, Mid at 1900, ADC at 1700. Use **Change Peak** to select a different rank. No values are saved by previewing.
 - `!testsignup partial` shows an observed Platinum I with incomplete coverage and keeps manual rank selection.
 - `!testsignup decay` prefills the historical peak despite a lower current rank.
-- `!testsignup master` shows Master 401 LP and the 401–600 bracket. Lane deductions remain a manual review with the existing Master floor.
+- `!testsignup master` shows Master 401 LP and the 401–600 bracket. The preview prefills five ratings using the 3200 bracket and the 2800 Master floor. Staff review is still required.
 - `!testsignup providerdown` shows simulated unavailability. Manual peak entry and normal staff review still work.
 - Add a second fictional OP.GG account to a sandbox ticket and reopen **Set Peak Rank**. Confirm the old fixture is inapplicable, both links are visible under **View All Accounts**, and review is still required. Confirm a public profile exposes no private account links. Exercise the missing-evidence fallback separately with `!testsignup noopgg`.
 

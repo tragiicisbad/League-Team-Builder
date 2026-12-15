@@ -52,9 +52,41 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             validate_review((self.player, [self.profile], ["Conflict"], 1), 7, fill, self.ratings, None)
         master = calculate_peak_proposal(7, self.player, "Master", lp=201)
-        self.assertFalse(master.lanes)
+        self.assertEqual([lane.rating for lane in master.lanes], [2800, 2800, 3000, 2800, 2800])
         with self.assertRaises(ValueError):
             validate_review(context, 7, master, dict.fromkeys(ROLES, 2800), None)
+
+    async def test_master_lp_prefills_before_review_without_applying(self):
+        player = dict(self.player, secondary_role="Top", avoided_role="Support")
+        context = (player, [self.profile], ["Profile submission message was edited or deleted"], 2)
+        service = NS(target=7, peak_context=AsyncMock(return_value=context), apply=AsyncMock())
+        view = PeakRatingView(service, None, 99, context)
+        self.addCleanup(view.stop)
+        click = NS(user=NS(id=99), response=NS(edit_message=AsyncMock(), send_modal=AsyncMock()))
+
+        def button(label):
+            return next(b for b in view.children if getattr(b, "label", None) == label)
+
+        tier = view.children[0]
+        tier._values = ["Master"]
+        await tier.callback(click)
+        await view.children[1].callback(click)
+        modal = click.response.send_modal.call_args.args[0]
+        modal.lp._value = "429"
+        await modal.on_submit(click)
+        self.assertEqual(view.ratings, dict(Top=3000, Jungle=2800, Mid=3200, ADC=2800, Support=2800))
+        self.assertTrue(button("Apply & Verify").disabled)
+        self.assertFalse(button("Resolve Review").disabled)
+        await button("Adjust Ratings").callback(click)
+        adjust = click.response.send_modal.call_args.args[0]
+        self.assertEqual([item.default for item in adjust.children], ["3000", "2800", "3200", "2800", "2800"])
+        await button("Resolve Review").callback(click)
+        review = click.response.send_modal.call_args.args[0]
+        review.note._value = "Checked the account and all role ratings"
+        await review.on_submit(click)
+        self.assertFalse(button("Apply & Verify").disabled)
+        self.assertEqual(player["role_ratings"], dict.fromkeys(ROLES, 900))
+        service.apply.assert_not_awaited()
 
     async def test_fill_preview_override_and_change_peak(self):
         self.player["secondary_role"] = "Fill"

@@ -172,7 +172,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 elif scenario == "master":
                     self.assertEqual(preview.proposal.minimum_rating, 2800)
                     self.assertEqual(preview.history.peak.lp, 401)
-                    self.assertFalse(preview.ratings)
+                    self.assertEqual(preview.ratings, dict(Top=2800, Jungle=2800, Mid=3200, ADC=3000, Support=2800))
                 else:
                     self.assertIsNone(preview.proposal)
                     self.assertTrue(any(isinstance(item, discord.ui.Select) for item in preview.children))
@@ -366,7 +366,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         modal.lp._value = "201"
         await modal.on_submit(self.interaction(channel))
         self.assertEqual(view.proposal.peak_rating, 3000)
-        self.assertFalse(view.proposal.lanes)
+        self.assertEqual(view.ratings, dict(Top=2800, Jungle=2800, Mid=3000, ADC=2800, Support=2800))
         await view.children[-1].callback(self.interaction(channel))
         self.assertTrue(view.is_finished())
 
