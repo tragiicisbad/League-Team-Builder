@@ -4,6 +4,7 @@ import json
 import copy
 import asyncio
 import random
+import re
 import logging
 import mayram_ratings
 from types import SimpleNamespace
@@ -6543,7 +6544,7 @@ def get_winrate_page(limit=10, offset=0):
     cursor = conn.cursor()
 
     cursor.execute(f"""
-        SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change
+        SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change, p.discord_id
         FROM players p
         WHERE {ACTIVE_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
         ORDER BY
@@ -6575,25 +6576,48 @@ def format_season_rating_change(change):
     return str(change)
 
 
-def add_winrate_rows_to_embed(embed, rows, offset):
+def add_winrate_rows_to_embed(embed, rows, offset, *, link_names=False):
+    profiles = {}
+    if link_names:
+        try:
+            profiles = approved_profile_urls([row[-1] for row in rows])
+        except (psycopg.Error, RuntimeError):
+            logging.warning("Could not load approved #winrates OP.GG links", exc_info=True)
+    linked_fields = []
     for index, row in enumerate(rows, start=offset + 1):
-        name, stored_rank, rating, primary_role, secondary_role, wins, losses, season_rating_change = row
+        name, stored_rank, rating, primary_role, secondary_role, wins, losses, season_rating_change, uid = row
         games_played = wins + losses
         winrate_percent = round((wins / games_played) * 100, 1)
 
         current_rank = rank_for_rating(rating)
         medal = format_winrate_medal(index)
 
+        if link_names:
+            name = " ".join(name.split())
+            if len(name) > 96:
+                name = name[:95] + "…"
+            name = re.sub(r"([\\\[\]*_`~|<>])", r"\\\1", discord.utils.escape_mentions(name))
+        prefix = f"{medal} {rank_emoji(current_rank)}"
+        stats = (
+            f"`{winrate_percent}% WR`  •  `{wins}W - {losses}L`  •  `{games_played} GP`\n"
+            f"{role_emoji(primary_role)} {role_display_name(primary_role)} / "
+            f"{role_emoji(secondary_role)} {role_display_name(secondary_role)}  •  `{rating}` rating"
+            f"  •  `{format_season_rating_change(season_rating_change)}` season"
+        )
+        if url := profiles.get(uid):
+            linked_fields.append((len(embed.fields), f"{prefix} **[{name}]({url})**\n{stats}"))
         embed.add_field(
-            name=f"{medal} {rank_emoji(current_rank)} {name}",
-            value=(
-                f"`{winrate_percent}% WR`  •  `{wins}W - {losses}L`  •  `{games_played} GP`\n"
-                f"{role_emoji(primary_role)} {role_display_name(primary_role)} / "
-                f"{role_emoji(secondary_role)} {role_display_name(secondary_role)}  •  `{rating}` rating"
-                f"  •  `{format_season_rating_change(season_rating_change)}` season"
-            ),
+            name=f"{prefix} {name}",
+            value=stats,
             inline=False
         )
+    # Reserve space for all standings before adding links. Discord's field
+    # values support masked links and its total limit includes URL characters.
+    for index, value in linked_fields:
+        field = embed.fields[index]
+        size = len(embed) - len(field.name) - len(field.value) + len(value) + 1
+        if len(value) <= 1024 and size <= 6000:
+            embed.set_field_at(index, name="\u200b", value=value, inline=False)
 
 
 def build_winrate_embed(page=1, compact_top_10=False, auto_page=None):
@@ -6621,6 +6645,11 @@ def build_winrate_embed(page=1, compact_top_10=False, auto_page=None):
         color=COLOR_PROFILE
     )
 
+    if compact_top_10:
+        embed.set_footer(text="This #winrates message auto-updates after every !result.")
+    else:
+        embed.set_footer(text=f"Use !winrate {page + 1} for the next page.")
+
     if not rows:
         embed.add_field(
             name="No eligible players yet",
@@ -6628,12 +6657,7 @@ def build_winrate_embed(page=1, compact_top_10=False, auto_page=None):
             inline=False
         )
     else:
-        add_winrate_rows_to_embed(embed, rows, offset)
-
-    if compact_top_10:
-        embed.set_footer(text="This #winrates message auto-updates after every !result.")
-    else:
-        embed.set_footer(text=f"Use !winrate {page + 1} for the next page.")
+        add_winrate_rows_to_embed(embed, rows, offset, link_names=compact_top_10)
 
     return embed
 
