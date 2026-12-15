@@ -106,7 +106,7 @@ def timing(game):
     phase = game["phase"]
     if phase in ("pending", "recall"):
         label = (
-            "Players in General move automatically" if phase == "pending" else "Returning everyone to General"
+            "Players in General move automatically" if phase == "pending" else "Voice rooms close and players return to General"
         )
         return f"{label} <t:{game['deadline']}:R>"
     return {
@@ -162,7 +162,7 @@ async def publish(bot, game):
         await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
 
-async def relocate(g, uid, source, dest, reason, guard=None):
+async def relocate(g, uid, source, dest, reason, guard=None, *, closing_spectator=False):
     if uid not in source.voice_states:
         return False
     try:
@@ -176,9 +176,12 @@ async def relocate(g, uid, source, dest, reason, guard=None):
         return False
     if dest:
         p = dest.permissions_for(member)
-        require(
-            p.view_channel and p.connect, "A destination is inaccessible to a member. Check Connect and View."
-        )
+        if not (p.view_channel and p.connect):
+            if not closing_spectator:
+                raise Issue("A destination is inaccessible to a member. Check Connect and View.")
+            # Spectators may lack access to General. Never grant access or strand a closing room.
+            await member.move_to(None, reason="PCL spectator cleanup outside General")
+            return True
         require(
             not dest.user_limit or len(dest.voice_states) < dest.user_limit,
             "Destination full. Free capacity.",
@@ -376,7 +379,10 @@ class Lobby:
                     if uid in game.get("synthetic", ()):
                         continue
                     try:
-                        await relocate(g, uid, ch, dest, "PCL recall")
+                        await relocate(
+                            g, uid, ch, dest, "PCL recall",
+                            closing_spectator=cleanup and uid not in game["blue"] and uid not in game["red"],
+                        )
                     except (discord.HTTPException, Issue, OSError):
                         failures += 1
             require(

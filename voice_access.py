@@ -132,9 +132,10 @@ def closed(g):
 
 
 def policy(g, game, side, names):
-    verified, staff = roles(g, game["cfg"], names)
+    _, staff = roles(g, game["cfg"], names)
     rules = closed(g)
-    rules[verified] = discord.PermissionOverwrite(view_channel=True, connect=True)
+    # Open only active team rooms. Member overrides below still exclude the opposing roster.
+    rules[g.default_role].update(view_channel=True, connect=True, read_message_history=False)
     for role in staff:
         rules[role] = discord.PermissionOverwrite(
             view_channel=True, connect=True, speak=True, use_voice_activation=True
