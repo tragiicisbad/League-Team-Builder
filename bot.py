@@ -3,6 +3,7 @@ import time
 from uuid import uuid4
 import queue_recovery as recovery
 import queue_enforcement as penalties
+import queue_commands
 import itertools
 import json
 import copy
@@ -126,6 +127,15 @@ def queued_return(uid):
     guild_id = membership_guild_id()
     guild = bot.get_guild(guild_id) if guild_id else None
     return awaiting_return(uid, guild.get_member(uid) if guild else None)
+
+
+def admission_status(uid):
+    player = get_player(uid)
+    if not player:
+        return "Registration required."
+    if queued_return(uid):
+        return "Return review required."
+    return queue_eligibility(player)
 
 
 def queue_eligibility(player):
@@ -7239,6 +7249,7 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
 register_relationships(bot)
+queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 bot.run(TOKEN)
