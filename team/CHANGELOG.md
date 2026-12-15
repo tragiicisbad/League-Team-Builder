@@ -10,6 +10,11 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-voice-lobbies-acceptance-01 — Voice lobbies verified
+- By — @70xrightt • #115
+- Verified — The project owner confirmed live Discord voice lobby operation after the test-fill update.
+- Changed — Closed the pending voice acceptance item. The [voice checklist](../docs/voice-lobbies.md#isolated-discord-acceptance) remains available for future regression checks. No runtime or configuration changes.
+
 ## 2026-12-15 — 70xrightt-voice-test-01 — Test-filled game voice lobbies
 - By — @70xrightt • Claim #114
 - Changed — Enabled balanced and confirmed draft lobbies now create both rooms for test fills. Only real players receive team overrides and movement. Ignored results trigger recall and empty-room cleanup with a restart-safe deadline. No schema or competitive statistics changes.
