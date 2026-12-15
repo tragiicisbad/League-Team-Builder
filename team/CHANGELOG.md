@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-role-records-01 — Role records on the Discord leaderboard
+- By — @cxal-dev
+- Changed — Role boards use confirmed current-season assignments for wins, losses, game counts, win rate, minimum games and rank lookup. Overall and the public top ten retain season totals.
+- Verified — All 549 unit tests passed with a writable temp directory, including 11 interactive board and 25 command directory tests. Live Discord and production PostgreSQL checks pending.
+- Follow-up — Compare a mixed-role player's record at minimums of one and five, then return to Overall. DevHub tools unavailable during development.
+
 ## 2026-12-15 — 70xrightt-match-ready-01 — Compact Match Ready comparison
 - By — @70xrightt • [Claim #124](https://github.com/tragiicisbad/League-Team-Builder/pull/124)
 - Changed — New queue announcements pair Blue and Red in one native embed, preserving assigned ratings, Solo/Duo links, roleless Mayrams and voice status. Existing split V2 announcements consolidate in place on recovery. Result controls stay in #match-history.
