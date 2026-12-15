@@ -1092,7 +1092,7 @@ last_red_team = []
 last_teams_message_id = None
 match_revision = 0
 last_teams_channel_id = None
-last_teams_embed_title = "Balanced Teams Generated"
+last_teams_embed_title = "PCL | Match Ready"
 last_teams_embed_description = None
 last_match_history_message_id = None
 last_match_history_channel_id = None
@@ -1479,7 +1479,8 @@ async def post_generated_teams_to_match_history(guild):
         return
 
     embed = build_match_history_teams_embed()
-    msg = await channel.send(embed=embed, view=ResultView())
+    msg = await channel.send(**pcl_ui.card(split=True, embed=embed,
+        view=ResultView()))
 
     last_match_history_message_id = msg.id
     last_match_history_channel_id = channel.id
@@ -1500,7 +1501,9 @@ async def update_match_history_teams_message(title="Teams Shuffled", description
             title=title,
             description=description
         )
-        await msg.edit(embed=embed, view=ResultView())
+        await msg.edit(**pcl_ui.card(split=True, embed=embed,
+            view=ResultView(),
+            edit=True))
         return True
 
     except Exception as e:
@@ -1526,7 +1529,7 @@ async def update_teams_message(embed=None):
                 description="Teams were manually adjusted by an admin."
             )
 
-        await msg.edit(embed=embed)
+        await msg.edit(**pcl_ui.card(embed, MatchResultView(), split=True, edit=True))
         return True
 
     except Exception as e:
@@ -1792,7 +1795,7 @@ async def confirm_match_result(interaction, match_message_id, winner):
         if last_teams_message_id != match_message_id or not queue_locked:
             try:
                 message = await interaction.channel.fetch_message(match_message_id)
-                await message.edit(view=None)
+                await message.edit(view=pcl_ui.result_controls(message))
             except discord.HTTPException:
                 pass
             await interaction.followup.send("Result recorded.",ephemeral=True)
@@ -1800,7 +1803,7 @@ async def confirm_match_result(interaction, match_message_id, winner):
             await interaction.followup.send("The match is still awaiting a result. Check the bot's message in this channel.",ephemeral=True)
 
 
-class MatchResultConfirmView(discord.ui.View):
+class MatchResultConfirmView(pcl_ui.View):
     def __init__(self, match_message_id, winner):
         super().__init__(timeout=60)
         self.match_message_id = match_message_id
@@ -1823,7 +1826,8 @@ class MatchResultView(discord.ui.View):
         if interaction.message.id != last_teams_message_id or not queue_locked:
             await interaction.response.send_message("This is not the current active match.",ephemeral=True)
             return
-        await interaction.response.send_message(f"Record **{winner.title()} Team** as the winner? This updates player ratings.",view=MatchResultConfirmView(interaction.message.id,winner),ephemeral=True)
+        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content=f'Record **{winner.title()} Team** as the winner? This updates player ratings.',
+            view=MatchResultConfirmView(interaction.message.id, winner)))
 
     @discord.ui.button(label="Blue Won",emoji="🔵",style=discord.ButtonStyle.primary,custom_id="pcl_match_result_blue")
     async def blue(self,interaction,button):
@@ -1841,7 +1845,7 @@ async def restore_match_result_buttons():
     if channel:
         try:
             message = await channel.fetch_message(last_teams_message_id)
-            await message.edit(view=MatchResultView())
+            await message.edit(view=pcl_ui.result_controls(message, MatchResultView()))
         except discord.HTTPException:
             logging.exception("Could not restore match result buttons")
 
@@ -1926,7 +1930,7 @@ def captain_player_line(uid, player):
     return f"<@{uid}> {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
 
 
-class CaptainRoleView(discord.ui.View):
+class CaptainRoleView(pcl_ui.View):
     def __init__(self, draft, side):
         super().__init__(timeout=900)
         self.draft = draft
@@ -1964,14 +1968,19 @@ class CaptainRoleView(discord.ui.View):
                     draft.confirmed[side] = False
                     self.refresh_controls()
                     draft.refresh_controls()
-                    await interaction.response.edit_message(embed=self.embed(),view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
+                        view=self,
+                        edit=True))
                     if draft.message:
-                        await draft.message.edit(content="Captains: assign roles, then each confirm your team below.",embed=draft.embed(),view=draft)
+                        await draft.message.edit(**pcl_ui.card(content='Captains: assign roles, then each confirm your team below.',
+                            embed=draft.embed(),
+                            view=draft,
+                            edit=True))
             select.callback = assign
             self.add_item(select)
 
 
-class CaptainDraftView(discord.ui.View):
+class CaptainDraftView(pcl_ui.View):
     def __init__(self, channel):
         super().__init__(timeout=900)
         self.channel = channel
@@ -2072,7 +2081,8 @@ class CaptainDraftView(discord.ui.View):
                         if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                             await interaction.response.send_message("Only this team's captain can open its role menu.",ephemeral=True); return
                         view = CaptainRoleView(self,side)
-                        await interaction.response.send_message(embed=view.embed(),view=view,ephemeral=True)
+                        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=view.embed(),
+                            view=view))
                 button.callback = open_roles
                 self.add_item(button)
                 confirm = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'}: {'Confirmed' if self.confirmed[side] else 'Confirm Team'}",style=discord.ButtonStyle.success,row=1,disabled=self.confirmed[side] or len(self.assignments[side]) != 5)
@@ -2086,7 +2096,10 @@ class CaptainDraftView(discord.ui.View):
                         self.confirmed[side] = True
                         complete = all(self.confirmed)
                         self.refresh_controls()
-                        await interaction.response.edit_message(content="Both captains confirmed. Creating match." if complete else "Waiting for the other captain to confirm.",embed=self.embed(),view=None if complete else self)
+                        await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Both captains confirmed. Creating match.' if complete else 'Waiting for the other captain to confirm.',
+                            embed=self.embed(),
+                            view=None if complete else self,
+                            edit=True))
                         if complete:
                             self.completed = True
                             self.stop()
@@ -2126,7 +2139,10 @@ class CaptainDraftView(discord.ui.View):
                     content = ("Teams drafted. Captains: assign your players to roles below."
                                if self.turn == len(self.order) else self.pick_prompt())
                     self.refresh_controls()
-                    await interaction.response.edit_message(content=content, embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=content,
+                        embed=self.embed(),
+                        view=self,
+                        edit=True))
             select.callback = pick
             self.add_item(select)
 
@@ -2143,7 +2159,10 @@ class CaptainDraftView(discord.ui.View):
                         return
                     self.load_ratings()
                     self.refresh_controls()
-                    await interaction.response.edit_message(content=self.setup_content(), embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=self.setup_content(),
+                        embed=self.embed(),
+                        view=self,
+                        edit=True))
 
             retry.callback = retry_ratings
             self.add_item(retry)
@@ -2168,7 +2187,10 @@ class CaptainDraftView(discord.ui.View):
                     self.captains[side] = replacement
                     self.teams[side] = [replacement]
                     self.refresh_controls()
-                    await interaction.response.edit_message(content=self.setup_content(), embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=self.setup_content(),
+                        embed=self.embed(),
+                        view=self,
+                        edit=True))
 
             button.callback = excuse
             self.add_item(button)
@@ -2184,7 +2206,10 @@ class CaptainDraftView(discord.ui.View):
                     return
                 self.priority_captain = random.choice(self.captains)
                 self.refresh_controls()
-                await interaction.response.edit_message(content=f"<@{self.priority_captain}>, you won the draw. Choose first pick or a side.",embed=self.embed(),view=self)
+                await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=f'<@{self.priority_captain}>, you won the draw. Choose first pick or a side.',
+                    embed=self.embed(),
+                    view=self,
+                    edit=True))
 
         start.callback = begin
         self.add_item(start)
@@ -2232,7 +2257,10 @@ class CaptainDraftView(discord.ui.View):
                         self.started = True
                         content = self.pick_prompt()
                     self.refresh_controls()
-                    await interaction.response.edit_message(content=content, embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=content,
+                        embed=self.embed(),
+                        view=self,
+                        edit=True))
 
             button.callback = choose
             self.add_item(button)
@@ -2353,7 +2381,8 @@ class CaptainDraftView(discord.ui.View):
                 await delete_queue_message()
                 await update_queue_message()
                 if self.message:
-                    await self.message.edit(content="Draft timed out. Queue canceled.",view=None)
+                    await self.message.edit(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Draft timed out. Queue canceled.',
+                        edit=True))
                 await ensure_queue_launcher(repost=True)
 
 
@@ -2377,7 +2406,9 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
             if captain_draft is not draft:
                 draft.stop()
                 return
-        draft.message = await channel.send(content=draft.setup_content(), embed=draft.embed(), view=draft)
+        draft.message = await channel.send(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=draft.setup_content(),
+            embed=draft.embed(),
+            view=draft))
     except (discord.HTTPException, asyncio.CancelledError):
         if captain_draft is draft:
             captain_draft = None
@@ -2386,7 +2417,8 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
     if captain_draft is draft:
         stop_queue_expire_task()
     else:
-        await draft.message.edit(content="Draft canceled because the queue changed.", view=None)
+        await draft.message.edit(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Draft canceled because the queue changed.',
+            edit=True))
 
 
 class QueueLauncherView(discord.ui.View):
@@ -2617,7 +2649,8 @@ async def update_queue_message():
         old_draft.stop()
         if old_draft.message:
             try:
-                await old_draft.message.edit(content="Draft canceled because the queue changed.",view=None)
+                await old_draft.message.edit(**pcl_ui.card(content='Draft canceled because the queue changed.',
+                    edit=True))
             except discord.HTTPException:
                 pass
         restart_queue_expire_task()
@@ -2662,7 +2695,7 @@ async def close_check_post(check, embed):
     async with check["edit"]:
         if check["message"]:
             try:
-                await check["message"].edit(**pcl_ui.card(embed=embed,
+                await check["message"].edit(**pcl_ui.card(split=True, embed=embed,
                     edit=True))
             except discord.HTTPException:
                 logging.warning("Ready post unavailable for final edit")
@@ -3013,13 +3046,9 @@ async def update_betting_message(betting_id):
     try:
         msg = await channel.fetch_message(message_id)
         view = BettingView(betting_id) if betting_match["status"] == "open" else None
-        await msg.edit(
-            embed=build_teams_embed(
-                title=last_teams_embed_title,
-                description=last_teams_embed_description
-            ),
-            view=view
-        )
+        await msg.edit(**pcl_ui.card(embed=build_teams_embed(title=last_teams_embed_title, description=last_teams_embed_description),
+            view=view,
+            edit=True))
         return True
     except Exception as e:
         print(f"Could not update betting message: {e}")
@@ -3214,7 +3243,7 @@ class BetAmountModal(discord.ui.Modal):
         )
 
 
-class BettingView(discord.ui.View):
+class BettingView(pcl_ui.View):
     """
     Button row attached to the teams message while betting is open.
     """
@@ -5977,7 +6006,7 @@ class InteractionResultContext:
         return await self.interaction.followup.send(*args, **kwargs)
 
 
-class ResultView(discord.ui.View):
+class ResultView(pcl_ui.View):
     """
     Blue/Red winner buttons posted in #match-history for staff result reporting.
     """
@@ -6013,13 +6042,7 @@ class ResultView(discord.ui.View):
         result_command = bot.get_command("result")
 
         if result_command is None:
-            await interaction.followup.send(
-                embed=discord.Embed(
-                    title="Result Error",
-                    description="The result command could not be found.",
-                    color=COLOR_ERROR
-                )
-            )
+            await interaction.followup.send(**pcl_ui.card(embed=discord.Embed(title='Result Error', description='The result command could not be found.', color=COLOR_ERROR)))
             return
 
         try:
@@ -6027,13 +6050,7 @@ class ResultView(discord.ui.View):
         except Exception as e:
             print(f"Result button error: {e}")
 
-            await interaction.followup.send(
-                embed=discord.Embed(
-                    title="Result Error",
-                    description="Something went wrong while recording the match result. Check Railway logs.",
-                    color=COLOR_ERROR
-                )
-            )
+            await interaction.followup.send(**pcl_ui.card(embed=discord.Embed(title='Result Error', description='Something went wrong while recording the match result. Check Railway logs.', color=COLOR_ERROR)))
 
     @discord.ui.button(
         label="Blue Victory",
@@ -6128,7 +6145,7 @@ async def generate_teams(ctx, drafted=None):
     stop_queue_expire_task()
     await update_queue_message()
 
-    last_teams_embed_title = "Balanced Teams Generated"
+    last_teams_embed_title = "PCL | Match Ready"
     last_teams_embed_description = (
         f"Tournament lobby code: `{tournament_code}`\nJoin using this code and keep the displayed Blue/Red teams."
         if tournament_code else None
@@ -6138,7 +6155,8 @@ async def generate_teams(ctx, drafted=None):
         description=last_teams_embed_description
     )
 
-    msg = await ctx.send(embed=embed,view=MatchResultView())
+    msg = await ctx.send(**pcl_ui.card(split=True, embed=embed,
+        view=MatchResultView()))
     last_teams_message_id = msg.id
     last_teams_channel_id = ctx.channel.id
     save_queue_snapshot()
@@ -6252,7 +6270,7 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
         if react:
             await ctx.message.add_reaction("✅")
     else:
-        msg = await ctx.send(embed=embed)
+        msg = await ctx.send(**pcl_ui.card(embed, MatchResultView(), split=True))
         last_teams_message_id = msg.id
         last_teams_channel_id = ctx.channel.id
 
@@ -6471,19 +6489,18 @@ async def record_result(ctx, winner: str):
     )
 
     embed.add_field(
-        name="Winner Changes",
+        name=f"{winner.title()} Team • Victory",
         value=winner_change_text,
         inline=True
     )
 
     embed.add_field(
-        name="Loser Changes",
+        name=f"{'Red' if winner == 'blue' else 'Blue'} Team • Defeat",
         value=loser_change_text,
         inline=True
     )
 
-    embed.add_field(name="Blue Team Rating", value=str(blue_rating), inline=True)
-    embed.add_field(name="Red Team Rating", value=str(red_rating), inline=True)
+    embed.add_field(name="Team ratings", value=f"Blue {blue_rating} • Red {red_rating}")
 
     if betting_result and betting_result.get("settled"):
         embed.add_field(
@@ -6547,7 +6564,7 @@ async def record_result(ctx, winner: str):
 
     active_betting_id = None
 
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed, split=True))
 
     await update_winrate_channel(ctx.guild)
 

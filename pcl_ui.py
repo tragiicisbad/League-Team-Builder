@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import re
 
 import discord
 from discord import ui
@@ -120,19 +121,38 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
                 controls.append(ui.ActionRow(copy.copy(item)))
     if embed and embed.fields:
         box.add_item(ui.Separator())
+        team_box = False
         for field in embed.fields:
             title = field.name
             if split and title.lower().startswith(("blue", "red", "🔵", "🔴")):
                 blue = title.lower().startswith(("blue", "🔵"))
                 box = ui.Container(accent_colour=BLUE if blue else RED)
                 view.add_item(box)
-            box.add_item(ui.TextDisplay(f"**{title}**\n{field.value}"))
+                team_box = True
+            elif team_box and title != "\u200b":
+                box = ui.Container(accent_colour=TEAL)
+                view.add_item(box)
+                team_box = False
+            box.add_item(ui.TextDisplay(f"**{title}**\n{field.value}" if title != "\u200b" else field.value))
     if embed and embed.footer.text and embed.footer.text != marker:
         box.add_item(ui.TextDisplay("-# " + embed.footer.text))
     if controls:
         box.add_item(ui.Separator())
         for row in controls:
             box.add_item(row)
+    if view.content_length() > 4000:
+        # Encoded Riot names can produce ten 500-character URLs.
+        links = []
+
+        def move_link(match):
+            links.append(ui.Button(label=f"OP.GG {len(links)+1}", url=match.group(2)))
+            return f"{match.group(1)} [#{len(links)}]"
+
+        for item in list(view.walk_children()):
+            if isinstance(item, ui.TextDisplay) and view.content_length() > 4000:
+                item.content = re.sub(r"\[([^\]]+)\]\((https://op\.gg/[^)]+)\)", move_link, item.content)
+        for start in range(0, len(links), 5):
+            box.add_item(ui.ActionRow(*links[start:start+5]))
     view.stop()
     if view.content_length() > 4000:
         raise ValueError("Panel text exceeds the Discord limit. Reduce the page size.")
@@ -151,4 +171,19 @@ def card(embed=None, view=None, content=None, *, marker=None, actions=None, spli
     if edit:
         payload.update(content=None, embed=None)
     return payload
+
+
+def result_controls(message, controller=None):
+    """Change only the result row, keeping the exact original teams/lobby code."""
+    if not getattr(getattr(message, "flags", None), "components_v2", False):
+        return controller
+    restored = ui.LayoutView.from_message(message)
+    for box in restored.children:
+        for item in box.children:
+            if isinstance(item, ui.ActionRow):
+                box.remove_item(item)
+    for row in rows(controller):
+        restored.children[-1].add_item(row)
+    restored.stop()
+    return restored
 
