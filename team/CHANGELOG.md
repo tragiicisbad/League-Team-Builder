@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-queue-ranks-01 — Linked Solo/Duo on signup and Match Ready
+- By — @cxal-dev
+- Changed — Display approved Solo/Duo profiles after PCL ratings on the active roster and both assigned teams. Recheck approvals, cache ranks for five minutes and preserve plain labels for oversized links. Waitlist, Mayrams and match history are unchanged.
+- Verified — Compilation and 14 offline rank tests passed with Windows event loop sockets mocked. Full Discord suite unavailable because dependencies could not be installed.
+- Follow-up — Test ten linked profiles, swaps, revocation, timeouts and mobile wrapping in an isolated environment. Coordinate with #109 before merging. No deployment verified.
+
 ## 2026-12-15 — 70xrightt-queue-buttons-01 — Captains Draft and button-only Discord queues
 - By — @70xrightt • Claims #104 and #105
 - Changed — Draft interactions defer before waiting for the lock. Rating and approved-link lookups run off the event loop. Edits preserve callback delivery and failed transitions can be retried. All modes use JOIN, LEAVE, READY and DECLINE. Recovery verifies enabled controls and persisted confirmations, exempts uncertain checks and retains FIFO priority. Website participation remains available.
