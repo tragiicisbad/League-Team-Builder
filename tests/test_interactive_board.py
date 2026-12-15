@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import unittest
@@ -15,8 +16,18 @@ import riot_integration as riot
 class Storage(unittest.TestCase):
     def setUp(self):
         db = sqlite3.connect(":memory:")
+
+        # Model PostgreSQL arrays in SQLite without changing the production decoder.
+        def decode_arrays(cursor, row):
+            return tuple(json.loads(value) if value and col[0] in ("relationship_ids", "relationship_roles")
+                         else value for col, value in zip(cursor.description, row))
+        db.row_factory = decode_arrays
         self.addCleanup(db.close)
         db.executescript("""
+            CREATE TABLE matches(id INTEGER PRIMARY KEY, date_played TEXT, winner TEXT,
+                relationship_ids TEXT, relationship_roles TEXT, relationship_mode TEXT,
+                blue_team TEXT, red_team TEXT);
+            CREATE TABLE history_links(live_id INTEGER, fingerprint TEXT, identities TEXT, provenance TEXT);
             CREATE TABLE players(discord_id INTEGER, name TEXT, rating INTEGER, wins INTEGER,
                 losses INTEGER, public_history BOOLEAN DEFAULT TRUE, pcl_profile_key TEXT,
                 top_rating INTEGER, jungle_rating INTEGER, mid_rating INTEGER, adc_rating INTEGER,
@@ -47,7 +58,43 @@ class Storage(unittest.TestCase):
         for mod in (lb, riot):
             self.enterContext(patch.object(mod, "connect", Adapter))
 
+    def match(self, winner, role="Mid", opponent=2):
+        def team(uid, start):
+            return json.dumps([{"discord_id": uid, "assigned_role": role, "name": "Old name"}] +
+                              [{"discord_id": i, "assigned_role": "Top"} for i in range(start, start+4)])
+        self.db.execute("INSERT INTO matches(winner,blue_team,red_team,relationship_mode) VALUES (?,?,?,?)",
+                        (winner, team(1, 11), team(opponent, 21), "open"))
+
+    def test_role_record_sort_minimum_and_rollback(self):
+        for winner in ("Blue", "Red", "Red", "pending"):
+            self.match(winner)
+        self.match("Blue", "Support")
+        self.match("Blue", opponent=1)  # conflicting identity
+        f = lb.Filters(board="Mid", minimum=1, sort="Win rate")
+        rows = lb.read_rows(self.scope, f)
+        self.assertEqual([(r.uid, r.wins, r.losses) for r in rows], [(2, 2, 1), (1, 1, 2)])
+        self.assertIn("2W 1L · 67% · 3 games", lb.lines_for(rows, 0, {})[0])
+        self.assertIn("33.33 percentage points", lb.lookup(rows, 1, f))
+        self.assertEqual(lb.read_rows(self.scope, lb.replace(f, minimum=5)), [])
+        self.db.execute("DELETE FROM matches WHERE id=1")
+        self.assertEqual(lb.read_rows(self.scope, f)[0].games, 2)
+        self.assertEqual(lb.read_rows(self.scope, lb.Filters())[0].games, 6)
+
+    def test_native_assignments_and_bot_alias(self):
+        self.db.execute("UPDATE players SET adc_rating=1234")
+        team = json.dumps(["Player"] * 5)
+        ids = [1, 11, 12, 13, 14, 2, 15, 16, 17, 18]
+        roles = ["Bot", "Top", "Jungle", "Mid", "Support"] * 2
+        self.db.execute("""INSERT INTO matches(winner,relationship_ids,relationship_roles,
+            relationship_mode,blue_team,red_team) VALUES ('red',?,?,'open',?,?)""",
+                        (json.dumps(ids), json.dumps(roles), team, team))
+        rows = lb.read_rows(self.scope, lb.Filters(board="ADC", minimum=1, sort="Wins"))
+        self.assertEqual([(r.uid, r.wins) for r in rows], [(2, 1), (1, 0)])
+
     def test_membership_roles_threshold_and_no_writes(self):
+        for uid in (2, 3, 4, 5, 900001):
+            for _ in range(5):
+                self.match("blue", opponent=uid)
         before = self.db.total_changes
         for board, expected in (("Overall", [2, 1]), ("Mid", [1, 2])):
             rows = lb.read_rows(self.scope, lb.Filters(board=board))
@@ -123,12 +170,12 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.board.is_finished())
         new.stop()
 
-    async def test_filter_resets_page_and_marks_season_totals(self):
+    async def test_filter_resets_page_and_marks_role_totals(self):
         self.event.user.id = 1
         await self.board.change(self.event, board="Mid", page=1)
         new = self.event.edit_original_response.call_args.kwargs["view"]
         self.assertEqual(new.filters, lb.Filters(board="Mid"))
-        self.assertIn("all season games", str(new.to_components()))
+        self.assertIn("Only confirmed Mid games", str(new.to_components()))
         new.stop()
 
     async def test_empty_and_timeout(self):
