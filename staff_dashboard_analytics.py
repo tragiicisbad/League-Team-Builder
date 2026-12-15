@@ -120,11 +120,32 @@ async def activity(p, i, period="Last 7 days", actor=None):
     await p.show(i)
 
 
-async def audit(p, i, target=None, actor=None, module=None, outcome=None, dates=None, offset=0):
+# Native services own decisions made in their delegated views. Project metadata
+# only. Free-form reasons, profile URLs, evidence and event keys stay private.
+NATIVE_LOG = """SELECT * FROM (
+ SELECT guild_id guild,created_at created, left(md5(event_key),16) ref,title action,
+    substring(coalesce(details::jsonb->>'Player',details::jsonb->>'Creator') FROM '^<@([0-9]+)>') target,
+    substring(coalesce(details::jsonb->>'Moderator',details::jsonb->>'Actor',details::jsonb->>'Staff',
+        details::jsonb->>'Reviewer') FROM '^<@([0-9]+)>$')::bigint actor,
+    CASE WHEN title LIKE '%%OP.GG%%' THEN 'OP.GG'
+         WHEN title IN ('Strike forgiven','Queue review resolved','Cooldown removed') THEN 'Moderation'
+         WHEN title LIKE 'Ticket%%' OR title='Staff confirmed closure' THEN 'Tickets'
+         ELSE 'Verification' END module,
+    'recorded' outcome, 'Native service' previous, 'See private feature log' resulting
+ FROM ticket_activity WHERE title IN ('Ticket claimed','Ticket unclaimed','Ticket reassigned','Ticket renamed',
+    'Staff confirmed closure','Verification completed','Returning player approved','Returning player declined',
+    'Queue review resolved','Strike forgiven','Cooldown removed','Automatic closure cancelled',
+    'Automatic closure resumed','Public OP.GG profile approved','Public OP.GG profile replaced',
+    'Public OP.GG profile removed','OP.GG submission approved','OP.GG submission rejected',
+    'Manual Verification Override','Ratings saved · Discord sync pending','Manual ratings saved without OP.GG')
+ ) native WHERE actor IS NOT NULL AND guild=%s"""
+
+
+async def audit(p, i, target=None, actor=None, module=None, outcome=None, dates=None, offset=0, native=False):
     p.admin = True
     await p.guard(i)
     args = [p.guild.id]
-    sql = "SELECT * FROM pcl_staff_actions WHERE guild=%s"
+    sql = NATIVE_LOG if native else "SELECT * FROM pcl_staff_actions WHERE guild=%s"
     for key, value in (("target", str(target) if target else None), ("actor", actor),
                        ("module", module), ("outcome", outcome)):
         if value:
@@ -134,19 +155,20 @@ async def audit(p, i, target=None, actor=None, module=None, outcome=None, dates=
         sql += " AND created>=%s AND created<%s"
         args.extend(dates)
     rows = await asyncio.to_thread(store.rows, sql+" ORDER BY created DESC,ref DESC LIMIT 6 OFFSET %s", *args, offset)
-    p.embed.description = "Dashboard requests · UTC · pending means completion unconfirmed"
+    p.embed.description = ("Native service events · UTC · selected actor records, all entry points" if native else
+                           "Dashboard requests · UTC · pending means completion unconfirmed")
     for row in rows[:5]:
         p.embed.add_field(name=f"{row['module']} · {row['action']} · {row['outcome']}",
             value=f"<@{row['actor']}> → {row['target']} · <t:{int(row['created'].timestamp())}:f>\n"
             f"{row['previous']} → {row['resulting'] or '—'}\nRef {row['ref']}", inline=False)
 
     def update(j, **kwargs):
-        opts = dict(target=target, actor=actor, module=module, outcome=outcome, dates=dates)
+        opts = dict(target=target, actor=actor, module=module, outcome=outcome, dates=dates, native=native)
         return audit(Page(p.service, p.guild, p.actor, "Action log"), j, **(opts | kwargs))
 
     async def filters(j, name, state, start, end):
-        if state and state not in ("success", "failed", "pending"):
-            raise Denied("Use success, failed or pending.")
+        if state and (native or state not in ("success", "failed", "pending")):
+            raise Denied("Leave outcome empty for native events. Dashboard outcomes are success, failed or pending.")
         try:
             interval = tuple(dt.datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
                              for v in (start, end)) if start or end else None
@@ -157,6 +179,7 @@ async def audit(p, i, target=None, actor=None, module=None, outcome=None, dates=
     p.member(lambda j, uid: update(j, actor=uid), 0, "Moderator")
     p.member(lambda j, uid: update(j, target=uid), 1, "Player target")
     p.form("Filters", [(x+"?", None) for x in ("Exact module", "Outcome", "From UTC", "Until UTC exclusive")], filters, 2)
+    p.button("Dashboard" if native else "Native events", lambda j: update(j, native=not native, outcome=None), 2)
     if offset:
         p.button("Previous", lambda j: update(j, offset=offset-5), 2)
     if len(rows)>5:
@@ -199,6 +222,9 @@ async def statistics(p, i):
     p.embed.add_field(name="Structured appearances only",
         value=f"{row['players']} distinct · {row['samples']} slots · Most played {row['frequent'] or '—'}")
     p.embed.add_field(name="Historical coverage", value=getattr(p.service, "coverage", "Run a private audit"))
+    returns = await asyncio.to_thread(store.rows, """SELECT count(*) total FROM pcl_return_reviews
+        WHERE guild_id=%s AND status='approved'""", gid)
+    p.embed.add_field(name="All recorded return cycles", value=f"{returns[0]['total']} approved")
     p.embed.set_footer(text="Registration dates unavailable • Season resets remain in dedicated commands")
 
     async def board(j, name, n=0):
@@ -243,6 +269,7 @@ async def statistics(p, i):
         p.button("Refresh standings", lambda j: p.confirm(j, "refresh", "Republish #standings?", refresh, gid), 1)
     p.button("History recovery", lambda j: recovery(sub(p, "History"), j), 1)
     p.button("OP.GG coverage", lambda j: p.service.open(j, p.guild, "OP.GG"), 1)
+    p.button("Compare players", lambda j: p.service.open(j, p.guild, "Players"), 1)
     await p.show(i)
 
 

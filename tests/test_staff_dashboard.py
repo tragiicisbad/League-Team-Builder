@@ -32,6 +32,18 @@ class Foundation(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             sd.validate(s.app, g, ch)
 
+    async def test_missing_management_permission(self):
+        s, g, ch = fixture()
+        original = ch.permissions_for.side_effect
+        def permissions(target):
+            result = original(target)
+            if target == g.me:
+                result.manage_messages = False
+            return result
+        ch.permissions_for.side_effect = permissions
+        with self.assertRaises(Denied):
+            sd.validate(s.app, g, ch)
+
     async def test_member_override(self):
         s, g, ch = fixture()
         ch.overwrites = {Mock(id=7): discord.PermissionOverwrite(view_channel=True)}

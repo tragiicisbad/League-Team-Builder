@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import discord
 import queue_enforcement
-from staff_dashboard import roles, validate
+from staff_dashboard import validate
 from staff_dashboard_views import card, Denied, private
 import staff_dashboard_storage as store
 
@@ -26,6 +26,8 @@ def workers(s):
         "OP.GG": getattr(a.opgg_submission_service, "task", None),
         "Queue snapshots": a.queue_snapshot_task, "Panel": s.task,
     }
+    if hasattr(s.bot, "achievement_worker"):
+        tasks["Achievements"] = s.bot.achievement_worker
     return {name: None if task is None else not task.done() for name, task in tasks.items()}
 
 
@@ -129,10 +131,25 @@ async def settings(p, i):
         "Environment managed · membership server, ticket destinations, Riot, enforcement\n"
         "Application policy · staff permissions, verification, queue and season rules")
     extension = getattr(service.bot, "staff_dashboard_achievements", None)
-    if prefs["achievements"] and callable(extension):
+    native = getattr(service.app, "achievement_admin", None)
+    if prefs["achievements"] and (callable(extension) or native):
         async def achievement(j):
             await service.authorize(guild, p.actor, True, j)
-            await extension(j, guild)
+            current = await asyncio.to_thread(store.config, guild.id)
+            if not current["preferences"].get("achievements", True):
+                raise Denied("Achievement navigation is disabled.")
+            if callable(extension):
+                return await extension(j, guild)
+            if not await native.allowed(guild, p.actor):
+                raise Denied("Achievement administrator access required.")
+            baseline, version, healthy, error, channel_id, jobs, players, failed, pending = (
+                await asyncio.to_thread(native.recovery.status))
+            info = card("Achievement administration", f"Catalog v{native.VERSION} · Stored v{version} · "
+                f"Baseline {baseline}\nProfiles {players} · Jobs {jobs} · Last projection {healthy or '—'}\n"
+                f"Notifications {pending} pending · {failed} failed or uncertain\n"
+                f"Announcements {'configured' if channel_id else 'off'} · Error {bool(error)}\n"
+                "Use !achievementadmin for guarded backfill, repairs and notification settings.")
+            await private(j, embed=info)
         if member.guild_permissions.administrator:
             p.button("Achievements", achievement, 0)
     else:
@@ -151,6 +168,12 @@ async def settings(p, i):
 
     if member.guild_permissions.administrator:
         p.admin = True
+        titles = getattr(service.bot, "staff_dashboard_seasonal_titles", None)
+        if callable(titles) and prefs.get("titles", True):
+            p.button("Seasonal titles", lambda j: titles(j, guild), 0)
+        if callable(titles):
+            visible = prefs.get("titles", True)
+            p.button("Hide titles" if visible else "Show titles", lambda j: save(j, {"titles": not visible}), 2)
         p.form("Refresh & alerts", [("Seconds", str(prefs["interval"])), ("UTC offset hours", str(prefs["offset"])),
                ("Warning categories", str(prefs["threshold"]))], lambda j,*values: save(j, options(*values)), 1)
         for name in ("notifications", "activity", "achievements"):

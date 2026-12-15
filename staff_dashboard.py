@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import time
 from uuid import uuid4
 
 import discord
@@ -14,7 +15,6 @@ from staff_dashboard_views import Denied, Page, Panel, card, private
 
 LOG = logging.getLogger(__name__)
 MARK = "PCL staff dashboard · "
-NEUTRAL = "Dashboard inactive. Contact a server administrator."
 
 
 def roles(app, guild):
@@ -56,12 +56,17 @@ async def overview(service, guild, prefs):
     app = service.app
     data = await asyncio.to_thread(store.summary, guild.id, prefs.get("offset", 0))
     try:
-        progress = opgg_submissions.progress(await accounts(app, guild))
+        if service.progress_cache is None or time.monotonic() >= service.progress_cache[0]:
+            progress = opgg_submissions.progress(await accounts(app, guild))
+            service.progress_cache = (time.monotonic()+30, progress)
+        else:
+            progress = service.progress_cache[1]
     except Exception:
         progress = "⚪ Verified membership unavailable"
     attention = []
     for area, key in (("Tickets", "staff"), ("Tickets", "exceptions"), ("Returns", "rank"),
-                      ("Accounts", "pending"), ("Moderation", "reviews")):
+                      ("Accounts", "pending"), ("Moderation", "reviews"),
+                      ("Recovery", "archival"), ("Recovery", "cleanup")):
         value = (data.get(area) or {}).get(key)
         if value:
             attention.append(f"{area} · {key} **{value}**")
@@ -71,7 +76,8 @@ async def overview(service, guild, prefs):
     partial = any(v is None for v in data.values()) or progress.startswith("⚪")
     status = "🟡 Partial data" if partial else "🟢 Gateway ready" if service.bot.is_ready() else "🔴 Reconnecting"
     embed = card("PCL | STAFF DASHBOARD", f"Prim Customs League  •  {status}")
-    embed.add_field(name="🎮 Queue & matches", inline=False, value=(
+    queue_ready = getattr(app, "queue_snapshot_restored", False)
+    embed.add_field(name="🎮 Queue & matches", inline=False, value="⚪ Snapshot unavailable" if not queue_ready else (
         f"{app.QUEUE_TYPES[app.active_queue_type] if app.queue_message_id else 'No signup'} · "
         f"**{len(app.player_queue)}/10** · Waiting **{len(app.waitlist_queue)}**\n"
         f"Ready check · {ready}   |   Active match · {int(active)}"))
@@ -92,6 +98,7 @@ class Service:
     def __init__(self, bot, app):
         self.bot, self.app = bot, app
         self.task = None
+        self.progress_cache = None
         self.wake = asyncio.Event()
         self.sync = asyncio.Lock()
         self.routes = {}
@@ -101,7 +108,8 @@ class Service:
         if not guild or guild.id != self.app.membership_guild_id():
             raise Denied("Use the configured PCL server.")
         member = await guild.fetch_member(uid)
-        if not self.app.is_admin_member(member) or (admin and not member.guild_permissions.administrator):
+        if (member.id != uid or getattr(member, "bot", False) or not self.app.is_admin_member(member)
+                or (admin and not member.guild_permissions.administrator)):
             raise Denied("Your current role cannot use this control.")
         if interaction is not None:
             cfg = await asyncio.to_thread(store.config, guild.id)
@@ -124,17 +132,21 @@ class Service:
             await asyncio.to_thread(store.finish, i.id, "failed", "Inspect current state")
             raise
         await asyncio.to_thread(store.finish, i.id, "success", result)
+        self.progress_cache = None
         self.wake.set()
         await i.edit_original_response(content=f"{result} · Ref {i.id}", embed=None, view=None)
 
     async def open(self, i, guild, name):
+        if name in ("Queue", "Matches", "Open queue") and not self.app.queue_snapshot_restored:
+            raise Denied("Queue recovery has not completed.")
         if name == "Refresh":
+            self.progress_cache = None
             self.wake.set()
             name = "Home"
         if name == "Home":
             cfg = await asyncio.to_thread(store.config, guild.id)
             await i.edit_original_response(embed=await overview(self, guild, cfg["preferences"]),
-                                           view=Panel(self, persistent=False))
+                                           view=Panel(self, actor=i.user.id))
         elif name in self.routes:
             await self.routes[name](Page(self, guild, i.user.id, name), i)
         else:
@@ -156,8 +168,8 @@ class Service:
         try:
             channel = await guild.fetch_channel(cfg["channel"])
             old = await self.owned(channel, cfg["message"])
-            if old:
-                await old.edit(embed=None, view=None, content=NEUTRAL)
+            if old and (old.embeds or old.components):
+                await old.edit(embed=None, view=None)
         except discord.NotFound:
             pass
 
@@ -171,19 +183,25 @@ class Service:
             if disable:
                 await save(enabled=False, revision=cfg["revision"] + 1)
                 await self.redact(guild, cfg)
-                await save(message=None, digest=None)
+                await save(candidate=cfg["channel"], placeholder=cfg["message"] or cfg["placeholder"],
+                           attempted=discord.utils.utcnow(), message=None, digest=None)
                 return "Dashboard disabled"
             if not destination and not cfg["enabled"]:
                 return "Dashboard disabled"
             cid = destination or cfg["channel"]
             prefs = preferences if preferences is not None else cfg["preferences"]
-            try:
-                channel = validate(self.app, guild, await guild.fetch_channel(cid))
-            except Denied:
-                if cid == cfg["channel"]:
-                    await self.redact(guild, cfg)
-                    await save(message=None, digest=None, failure="unsafe destination")
-                raise
+            async def checked():
+                try:
+                    return validate(self.app, guild, await guild.fetch_channel(cid))
+                except Denied:
+                    if cid == cfg["channel"]:
+                        await self.redact(guild, cfg)
+                        await save(candidate=cid, placeholder=cfg["message"] or cfg["placeholder"],
+                                   attempted=discord.utils.utcnow(), message=None, digest=None, failure="unsafe destination")
+                    raise
+            channel = await checked()
+            if actor:
+                self.progress_cache = None
             embed = await overview(self, guild, prefs)
             digest = hashlib.sha256(json.dumps(embed.to_dict(), sort_keys=True).encode()).hexdigest()
             replacing = cfg["channel"] != cid
@@ -191,29 +209,31 @@ class Service:
             if not msg:
                 if cfg["candidate"] == cid:
                     msg = await self.owned(channel, cfg["placeholder"])
-                    if not msg:
-                        async for prior in channel.history(limit=None):
+                    if not msg and not cfg["placeholder"]:
+                        async for prior in channel.history(limit=None, after=cfg["attempted"]):
                             if prior.author.id == self.bot.user.id and prior.content == MARK + str(guild.id):
                                 msg = prior
                                 break
                 if not msg:
-                    await save(candidate=cid, placeholder=None)
+                    await save(candidate=cid, placeholder=None, attempted=discord.utils.utcnow()-dt.timedelta(minutes=1))
                     msg = await channel.send(MARK + str(guild.id))
                     await save(placeholder=msg.id)
             if actor:
                 await self.authorize(guild, actor, True)
-            validate(self.app, guild, await guild.fetch_channel(cid))
+            await checked()
+            revision = cfg["revision"] + int(bool(destination or preferences is not None))
             if replacing:
                 await self.redact(guild, cfg)
             if cfg["message"] != msg.id:
                 # Commit the validated new identity before any sensitive edit.
-                await save(channel=cid, message=msg.id, enabled=True, digest=None, candidate=None, placeholder=None)
+                await save(channel=cid, message=msg.id, enabled=True, digest=None, candidate=None, placeholder=None,
+                           revision=revision)
             if digest != cfg["digest"] or not msg.components or not msg.embeds:
                 embed.set_footer(text="Last change • PCL operations")
                 embed.description += f"\nLast change <t:{int(discord.utils.utcnow().timestamp())}:R>"
                 await msg.edit(embed=embed, view=self.view)
             await save(channel=cid, message=msg.id, enabled=True, preferences=prefs,
-                       revision=cfg["revision"] + int(bool(destination or preferences is not None)),
+                       revision=revision,
                        refreshed=discord.utils.utcnow(), digest=digest, failure=None,
                        candidate=None, placeholder=None)
             return f"Dashboard ready in <#{cid}>"
@@ -233,6 +253,8 @@ class Service:
                 if cfg and cfg["enabled"]:
                     delay = cfg["preferences"].get("interval", 60)
                     await self.publish(guild)
+                elif cfg and cfg["message"]:
+                    await self.publish(guild, disable=True, expected=cfg["revision"])
             except Exception as exc:
                 ref = uuid4().hex[:10]
                 LOG.warning("Panel refresh %s %s", ref, type(exc).__name__)
@@ -306,12 +328,12 @@ class Service:
         actor = ctx.author
         try:
             actor = await self.authorize(guild, actor.id, bool(action))
+            if action == "diagnose" and "Health" in self.routes:
+                return await actor.send(embed=await self.diagnose(guild))
             await asyncio.to_thread(store.setup)
             cfg = await asyncio.to_thread(store.config, guild.id)
             if action == "setup":
                 return await self.wizard(guild, actor, cfg)
-            if action == "diagnose" and "Health" in self.routes:
-                return await actor.send(embed=await self.diagnose(guild))
             if not cfg or not cfg["channel"]:
                 raise Denied("Dashboard not configured. An administrator can run !staffpanel setup.")
             if action in ("publish", "refresh", "disable"):

@@ -1,8 +1,5 @@
 """Personal navigation. Shared messages only dispatch, never receive private edits."""
-import asyncio
-
 import discord
-import staff_dashboard_storage as store
 
 MODULES = ("Queue", "Matches", "Players", "Tickets", "Verification", "OP.GG",
            "Moderation", "Statistics", "Activity", "Health", "Settings", "Refresh")
@@ -126,25 +123,38 @@ class Page(discord.ui.View):
 
 
 class Panel(discord.ui.View):
-    def __init__(self, service, *, persistent=True):
+    def __init__(self, service, *, actor=None):
+        persistent = actor is None
+        self.actor = actor
+        prefix = "pcl:staff:v1:" if persistent else "pcl:personal:" + str(actor) + ":"
         super().__init__(timeout=None if persistent else 450)
         self.service = service
         for n, name in enumerate(MODULES):
-            b = discord.ui.Button(label=name, row=n // 3, custom_id="pcl:staff:v1:" + name,
+            b = discord.ui.Button(label=name, row=n // 3, custom_id=prefix + name,
                                   style=discord.ButtonStyle.primary if n < 6 else discord.ButtonStyle.secondary)
             b.callback = lambda i, name=name: self.dispatch(i, name)
             self.add_item(b)
-        quick = discord.ui.Select(row=4, custom_id="pcl:staff:v1:quick", placeholder="Quick actions & attention",
+        quick = discord.ui.Select(row=4, custom_id=prefix + "quick", placeholder="Quick actions & attention",
             options=[discord.SelectOption(label=x) for x in ("Open queue", "Find player", "Unclaimed tickets",
-                     "Review OP.GG", "Returning players", "Queue penalties", "Diagnostics", "History", "Action log")])
+                     "Review OP.GG", "Returning players", "Queue penalties", "Diagnostics", "History", "Action log",
+                     "Awaiting staff", "Exceptions", "Cleanup", "Rank review")])
         quick.callback = lambda i: self.dispatch(i, i.data["values"][0])
         self.add_item(quick)
+        if not persistent:
+            b = discord.ui.Button(label="Close", row=3)
+            b.callback = lambda i: self.dispatch(i, "Close")
+            self.add_item(b)
 
     async def dispatch(self, i, name):
         try:
-            await i.response.defer(ephemeral=True, thinking=True)
+            if self.actor and (self.actor != i.user.id or self.is_finished()):
+                raise Denied("Session expired or owned by another user.")
+            await i.response.defer(ephemeral=True, thinking=self.actor is None)
             guild = i.guild
             await self.service.authorize(guild, i.user.id, False, i, shared=self.timeout is None)
+            if name == "Close":
+                self.stop()
+                return await i.edit_original_response(content="Session closed.", embed=None, view=None)
             await self.service.open(i, guild, name)
         except Exception as exc:
             await report(i, exc)

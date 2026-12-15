@@ -51,7 +51,7 @@ async def player(page, i, uid):
     page.button("Verification", lambda j: tickets(child(page, "Verification"), j, "All", owner=uid), 0)
     if hasattr(page.service, "penalties"):
         page.button("Restrictions", lambda j: page.service.penalties(child(page, "Moderation"), j, uid), 0)
-    if hasattr(page.service, "audit"):
+    if hasattr(page.service, "audit") and (await page.guard(i)).guild_permissions.administrator:
         page.button("Audit", lambda j: page.service.audit(child(page, "Action log"), j, target=uid), 0)
     if not p:
         return await page.show(i)
@@ -66,7 +66,7 @@ async def player(page, i, uid):
     url = await asyncio.to_thread(a.approved_profile_url, uid)
     riot = await asyncio.to_thread(a.riot.account, uid)
     from queue_commands import now
-    from queue_enforcement import status
+    from queue_enforcement import policy, status
 
     def restriction(gid, uid):
         with database.connect() as db:
@@ -75,12 +75,12 @@ async def player(page, i, uid):
     page.embed.add_field(name="Accounts & queue", inline=False,
         value=(f"[OP.GG]({url})" if url else "OP.GG not linked") +
         f" · Riot {'linked' if riot else 'not linked'}\n" +
-        ("Absent" if not member else a.admission_status(uid) or state.restriction or "No recorded restriction"))
+        ("Absent" if not member else a.admission_status(uid) or (state.restriction if policy().enabled else None) or "No recorded restriction"))
     if not member:
         return await page.show(i)
 
     async def profile(j, tab):
-        view = await a.build_player_analytics(member, p, page.actor)
+        view = await a.build_player_analytics(await guild.fetch_member(uid), a.get_player(uid), page.actor)
         view.switch(tab)
         embed = await view.relationships() if tab == relationship_discord.TAB else view.render()
         view.message = await private(j, embed=embed, view=view)
@@ -88,8 +88,45 @@ async def player(page, i, uid):
     for tab in ("Overview", "Match History", relationship_discord.TAB):
         page.button(tab, lambda j, tab=tab: profile(j, tab), 1)
 
+    async def compare(j, who):
+        if who == uid:
+            raise Denied("Choose a different player.")
+        first = await guild.fetch_member(uid)
+        other = await guild.fetch_member(who)
+        picker = child(page, "Comparison")
+        picker.embed.description = f"<@{uid}> and <@{who}>"
+
+        async def render(k, together):
+            view = relationship_discord.PlayerView(page.actor, first, other=other, together=together)
+            view.message = await private(k, embed=await view.relationships(), view=view if view.children else None)
+
+        picker.button("Together", lambda k: render(k, True), 0)
+        picker.button("Opponents", lambda k: render(k, False), 0)
+        await picker.show(j)
+
+    async def choose(j):
+        picker = child(page, "Comparison")
+        picker.member(compare, 0, "Compare with another player")
+        await picker.show(j)
+    page.button("Compare", choose, 1)
+
     async def edit(j):
-        view = a.EditRatingsView(member)
+        class Editor(a.EditRatingsView):
+            async def set_role_rating(self, click, role, rating):
+                await page.guard(click)
+                before = a.get_player(uid)["role_ratings"][role]
+                await asyncio.to_thread(store.reserve, click.id, guild.id, page.actor, "Players",
+                                        f"Set {role} rating", uid, before, None)
+                try:
+                    await page.guard(click)
+                    await super().set_role_rating(click, role, rating)
+                    saved = a.get_player(uid)["role_ratings"][role]
+                except Exception:
+                    await asyncio.to_thread(store.finish, click.id, "failed", "Review current rating")
+                    raise
+                await asyncio.to_thread(store.finish, click.id, "success" if saved == rating else "failed", saved)
+
+        view = Editor(member)
 
         async def validate(k):
             await page.guard(k)
@@ -114,11 +151,11 @@ async def player(page, i, uid):
             if not a.update_player_role_preferences_manual(uid, *values):
                 raise Denied("Registration unavailable.")
             overall = a.update_overall_rating_from_selected_roles(uid)
-            await a.sync_member_rank_role(fresh, overall)
+            rank_synced = await a.sync_member_rank_role(fresh, overall)
             synced = await a.sync_member_primary_queue_role(fresh, values[0])
             a.refresh_player_in_queues(uid)
             await a.update_queue_message()
-            return " / ".join(values) + (" · Role sync needs review" if not synced else "")
+            return " / ".join(values) + (" · Role sync needs review" if not synced or not rank_synced else "")
         await page.confirm(j, "roles", f"<@{uid}> · {' / '.join(previous)} → {' / '.join(values)}",
                            apply, uid, previous)
 
@@ -130,7 +167,9 @@ async def player(page, i, uid):
                     3, immediate=True)
         if url:
             async def remove(j):
-                view = links.ConfirmProfileChange(guild, page.actor, a.is_admin_member, uid, url, None)
+                with database.connect() as db:
+                    previous_url = links.stored_public_profile(db, uid)
+                view = links.ConfirmProfileChange(guild, page.actor, a.is_admin_member, uid, previous_url, None)
                 view.message = await private(j, embed=view.embed(), view=view)
             page.button("Remove OP.GG", remove, 3)
     await page.show(i)

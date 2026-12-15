@@ -59,6 +59,7 @@ async def exercise():
     data, pending = analytics.metrics(1, 9, since)
     assert {r["title"]: r["n"] for r in data} == {"Dashboard operations": 1, "Ticket claimed": 1}
     assert pending == 0
+    assert len(panel.rows(analytics.NATIVE_LOG, 1)) == 2
     totals = panel.summary(1)
     assert all(totals.values()), totals
     assert totals["Tickets"]["open"] == 200 and totals["Season"]["registered"] == 5000
@@ -80,6 +81,8 @@ async def exercise():
             task()
             times.append((perf_counter()-start)*1000)
         print(f"{name} median {median(times):.1f} ms, max {max(times):.1f} ms")
+    import dashboard_routes_fixture
+    await dashboard_routes_fixture.exercise()
     with panel.connection() as db:
         db.execute("DROP TABLE pcl_queue_limits")
     partial = panel.summary(1)

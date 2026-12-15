@@ -23,6 +23,7 @@ def setup():
             guild bigint PRIMARY KEY, channel bigint, message bigint, enabled boolean DEFAULT false,
             revision bigint DEFAULT 0, preferences jsonb DEFAULT '{}', digest text,
             refreshed timestamptz, failure text, candidate bigint, placeholder bigint)""")
+        db.execute("ALTER TABLE pcl_staff_panel ADD COLUMN IF NOT EXISTS attempted timestamptz")
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_staff_actions(
             ref bigint PRIMARY KEY, guild bigint NOT NULL, actor bigint NOT NULL, module text NOT NULL,
             action text NOT NULL, target text, previous text, resulting text, reason text,
@@ -86,11 +87,11 @@ def match_date(value):
     return value.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
-TICKETS = """FROM native_tickets t LEFT JOIN ticket_intake i ON i.ticket_id=t.id
+TICKET_JOINS = """FROM native_tickets t LEFT JOIN ticket_intake i ON i.ticket_id=t.id
  LEFT JOIN native_ticket_waits w ON w.ticket_id=t.id
  LEFT JOIN native_ticket_completion c ON c.ticket_id=t.id
- LEFT JOIN pcl_return_reviews r ON r.ticket_id=t.id AND r.current_cycle
- WHERE t.guild_id=%s AND t.status IN ('open','closing','creating')"""
+ LEFT JOIN pcl_return_reviews r ON r.ticket_id=t.id AND r.current_cycle """
+TICKETS = TICKET_JOINS + " WHERE t.guild_id=%s AND t.status IN ('open','closing','creating')"
 
 
 def summary(guild, offset=0):
@@ -108,6 +109,13 @@ def summary(guild, offset=0):
             count(*) FILTER(WHERE c.state='scheduled') countdown,
             count(*) FILTER(WHERE EXISTS(SELECT FROM ticket_review_reasons WHERE ticket_id=t.id)) exceptions
             """ + TICKETS, guild),
+        "Recovery": ("""SELECT count(*) FILTER(WHERE t.archive_message_id IS NULL AND
+            EXISTS(SELECT FROM ticket_activity e WHERE e.event_key='ticket:'||t.id||':archive-failure')) archival,
+            count(*) FILTER(WHERE t.archive_message_id IS NOT NULL AND
+            EXISTS(SELECT FROM ticket_activity e WHERE e.guild_id=t.guild_id AND
+            e.event_key LIKE 'ticket:'||t.id||':close-cleanup-failure:%%')) cleanup
+            FROM native_ticket_close_cleanup j JOIN native_tickets t ON t.id=j.ticket_id
+            WHERE t.guild_id=%s AND j.status IN ('pending','deleting')""", guild),
         "Returns": ("""SELECT count(*) pending,count(*) FILTER(WHERE reassess AND rank_key IS NULL) rank,
             count(*) FILTER(WHERE moderation='unchecked') moderation FROM pcl_return_reviews
             WHERE current_cycle AND status IN ('pending','hold','syncing') AND guild_id=%s""", guild),
