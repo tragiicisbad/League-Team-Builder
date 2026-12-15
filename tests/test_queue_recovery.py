@@ -89,7 +89,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
                        connect=lambda: nullcontext(self.db), queue_snapshot_restored=True, last_queue_snapshot=None,
                        queue_started_at=None, queue_last_activity_at=None, queue_expire_at=None,
                        last_blue_team=[], last_red_team=[], last_teams_message_id=None, last_teams_channel_id=None,
-                       pending_results={}, last_match_history_message_id=None, last_match_history_channel_id=None)
+                       pending_results={}, test_voice_recalls={}, last_match_history_message_id=None, last_match_history_channel_id=None)
         exec(BOT, self.ns)
 
     async def start(self):

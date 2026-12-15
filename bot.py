@@ -1063,6 +1063,7 @@ READY_CHECK_SECONDS = 300
 last_blue_team = []
 last_red_team = []
 voice_game = None
+test_voice_recalls = {}
 last_teams_message_id = None
 match_revision = 0
 history_problem = False
@@ -1263,9 +1264,10 @@ def clean_assigned_line(player, solo=""):
         avoid_warning = " ⚠️ avoided"
 
     current_rank = rank_for_rating(assigned_rating)
+    label = player["name"] if player.get("test_player") else f"<@{player['discord_id']}>"
 
     return (
-        f"{role_emoji(assigned_role)} <@{player['discord_id']}>{avoid_warning}\n"
+        f"{role_emoji(assigned_role)} {label}{avoid_warning}\n"
         f"{rank_emoji(current_rank)} **{assigned_rating}** role rating{solo}"
     )
 
@@ -1302,7 +1304,7 @@ def find_player_by_swap_arg(arg):
 
 
 def player_swap_display(ctx, player):
-    member = ctx.guild.get_member(player["discord_id"]) if ctx.guild else None
+    member = ctx.guild.get_member(player["discord_id"]) if ctx.guild and not player.get("test_player") else None
 
     if member:
         return member.mention
@@ -1983,7 +1985,8 @@ def captain_eligibility_order(ratings):
 
 
 def captain_player_line(uid, player):
-    return f"<@{uid}> {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
+    label = player["name"] if player.get("test_player") else f"<@{uid}>"
+    return f"{label} {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
 
 
 class CaptainRoleView(pcl_ui.View):
@@ -2140,10 +2143,14 @@ class CaptainDraftView(pcl_ui.View):
     def next_captain(self):
         return next((uid for uid in self.eligibility_order if uid not in self.captains and uid not in self.excused), None)
 
+    def draft_label(self, uid):
+        player = self.roster[uid]
+        return player["name"] if player.get("test_player") else f"<@{uid}>"
+
     def setup_content(self):
         if not self.captains:
             return "Captains Draft paused. Staff can retry once the PCL ratings are available."
-        return " ".join(f"<@{uid}>" for uid in self.captains)
+        return " ".join(self.draft_label(uid) for uid in self.captains)
 
     def remaining_players(self):
         drafted = set(self.teams[0] + self.teams[1])
@@ -2152,7 +2159,7 @@ class CaptainDraftView(pcl_ui.View):
     def available_player_display(self, uid):
         player = self.roster[uid]
         guild = self.channel.guild
-        member = guild.get_member(uid)
+        member = None if player.get("test_player") else guild.get_member(uid)
         name = " ".join((member.display_name if member else player["name"]).split()) or "Player"
         rank = rating_select_rank_label(player["rating"])
         configured_emoji = rank_emoji(rank)
@@ -2179,7 +2186,7 @@ class CaptainDraftView(pcl_ui.View):
         captain = self.captains[side]
         team = ("Blue", "Red")[side]
         turn_text = "you pick again" if self.turn and self.order[self.turn - 1] == side else "your pick"
-        return f"<@{captain}>, {turn_text}. {team} Team | Pick {self.turn + 1}/{len(self.order)}."
+        return f"{self.draft_label(captain)}, {turn_text}. {team} Team | Pick {self.turn + 1}/{len(self.order)}."
 
     def refresh_controls(self):
         self.clear_items()
@@ -2295,7 +2302,7 @@ class CaptainDraftView(pcl_ui.View):
             if self.draw is None or self.draw[0] != tuple(self.captains):
                 self.draw = (tuple(self.captains), random.choice(self.captains))
             self.priority_captain = self.draw[1]
-            await self.publish(interaction, f'<@{self.priority_captain}>, you won the draw. Choose first pick or a side.')
+            await self.publish(interaction, f'{self.draft_label(self.priority_captain)}, you won the draw. Choose first pick or a side.')
 
         self.bind(self, start, begin)
 
@@ -2319,7 +2326,7 @@ class CaptainDraftView(pcl_ui.View):
                     return
                 if side is None:
                     self.first_pick_captain = chooser
-                    content = f"<@{other_captain}>, choose Blue Side or Red Side."
+                    content = f"{self.draft_label(other_captain)}, choose Blue Side or Red Side."
                 else:
                     opponent = other_captain if choosing_priority else self.priority_captain
                     self.first_pick_captain = opponent
@@ -2347,12 +2354,12 @@ class CaptainDraftView(pcl_ui.View):
                            "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
             embed = discord.Embed(title="⚠️ Captains Draft Paused", description=description, color=COLOR_WARNING)
             if self.invalid_ratings:
-                embed.add_field(name="Affected Players", value="\n".join(f"<@{uid}>" for uid in self.invalid_ratings))
+                embed.add_field(name="Affected Players", value="\n".join(self.draft_label(uid) for uid in self.invalid_ratings))
             return embed
         # Re-read the approved associations on each public refresh so a
         # removed or replaced approval never survives in a draft snapshot.
         try:
-            profiles = await asyncio.to_thread(approved_profile_urls, tuple(self.roster))
+            profiles = await asyncio.to_thread(approved_profile_urls, tuple(uid for uid, p in self.roster.items() if not p.get("test_player")))
         except (psycopg.Error, RuntimeError):
             logging.warning("Could not load approved Captains Draft OP.GG links", exc_info=True)
             profiles = {}
@@ -2402,7 +2409,7 @@ class CaptainDraftView(pcl_ui.View):
         else:
             winner = self.priority_captain
             winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
-            description = f"Draw winner: {winner_name} (<@{winner}>)."
+            description = f"Draw winner: {winner_name} ({self.draft_label(winner)})."
             if self.started:
                 order = " → ".join(("Blue", "Red")[side] for side in self.order)
                 description += f"\n**Pick order:** {order}"
@@ -2475,7 +2482,8 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
         if draft.captains:
             try:
                 from draft_ranks import draft_snapshot
-                draft.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, tuple(draft.roster)))
+                members = tuple(uid for uid, p in draft.roster.items() if not p.get("test_player"))
+                draft.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, members))
             except Exception:
                 # Optional display data must never prevent a draft from starting.
                 logging.warning("Captains Draft Solo/Duo lookup unavailable")
@@ -3844,6 +3852,7 @@ def queue_snapshot():
         "teams_channel": last_teams_channel_id, "teams_message": last_teams_message_id,
         "history_message": last_match_history_message_id, "history_channel": last_match_history_channel_id,
         "pending_results": pending_results,
+        "test_voice_recalls": {key: end for key, end in test_voice_recalls.items() if end > time.time()},
         "voice": globals().get("voice_game") if last_teams_message_id else None,
         "started": queue_started_at.isoformat() if queue_started_at else None,
         "activity": queue_last_activity_at.isoformat() if queue_last_activity_at else None,
@@ -3956,6 +3965,7 @@ async def restore_queue_snapshot():
         last_match_history_channel_id = state.get("history_channel")
         pending_results = state.get("pending_results", {})
         voice_game = state.get("voice")
+        test_voice_recalls.update(state.get("test_voice_recalls", {}))
         queue_started_at = datetime.fromisoformat(state["started"]) if state["started"] else None
         queue_last_activity_at = datetime.fromisoformat(state["activity"]) if state["activity"] else None
         queue_expire_at = datetime.fromisoformat(state["expires"]) if state["expires"] else None
@@ -6357,7 +6367,22 @@ async def apply_result(ctx, winner: str):
     if queue_test_mode:
         last_result_rollback = None
         await refund_active_betting("Test result ignored.")
-        await finish_match(ctx.guild, build_match_history_teams_embed(winner=winner, actor=actor))
+        embed = build_match_history_teams_embed(winner=winner, actor=actor)
+        if voice_game and voice_game.get("test_mode") and voice_game["id"] == last_teams_message_id:
+            try:
+                deadline = bot.voice_service.result(voice_game)
+                if deadline:
+                    # No competitive result exists for the recovery worker to query.
+                    for key, end in list(test_voice_recalls.items()):
+                        if end <= time.time():
+                            del test_voice_recalls[key]
+                    test_voice_recalls[str(voice_game["id"])] = deadline
+                    embed.add_field(name=voice_lobbies.FIELD,
+                                    value=f"Returning everyone to General <t:{deadline}:R>", inline=False)
+            except Exception as exc:
+                voice_lobbies.failure("test_result", exc)
+        voice_game = None
+        await finish_match(ctx.guild, embed)
         return True
 
     if active_queue_type == "mayram":

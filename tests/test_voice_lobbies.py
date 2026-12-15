@@ -198,7 +198,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         for mode in ("open", "diamond", "emerald"):
             self.assertEqual(seed(mode)["mode"], "balanced")
         self.assertIsNone(seed("mayram"))
-        self.assertIsNone(seed(test=True))
+        self.assertTrue(seed(test=True)["test_mode"])
+        self.assertIsNone(seed("mayram", test=True))
         self.game.update(seed("captains"))
         self.g.get_member(101).nick = "星" * 130
         self.assertLessEqual(len(access.name(self.g, self.game, "blue")), 100)
@@ -209,6 +210,57 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(seed())
         f.q["blue"].pop()
         self.assertIsNone(seed())
+
+    async def test_test_fill_projects_only_members_and_preserves_draft(self):
+        f = self.f
+        for p in f.q["blue"] + f.q["red"]:
+            p["test_player"] = p["discord_id"] != 101
+        draft = NS(confirmed=[True, True], captains=[101, 106])
+        f.q.update(queue_type="captains", test_mode=True)
+        f.app.active_queue_type = "captains"
+        f.app.queue_test_mode = True
+        f.q["voice"] = f.app.voice_game = voice.seed(
+            42, 888, "captains", f.q["blue"], f.q["red"], True, draft
+        )
+        f.game = self.game = voice.initial(f.q, f.cfg)
+        self.assertEqual(voice.roster(f.q), {"blue": [101], "red": []})
+        await self.step()
+        self.assertIn("Test Captain", self.g.get_channel(62).name)
+        self.assertIn("9 simulated", controls.detail(self.g, self.game))
+        self.assertFalse(self.g.get_channel(62).permissions_for(self.g.get_member(101)).connect)
+        f.q["blue"][0], f.q["red"][0] = f.q["red"][0], f.q["blue"][0]
+        await self.step()
+        self.assertEqual(self.game["red"], [101])
+        self.assertTrue(self.g.get_channel(62).permissions_for(self.g.get_member(101)).speak)
+        f.app.queue_test_mode = False
+        self.assertFalse(f.svc.same_game(self.game))
+        f.q["blue"][0].pop("test_player")
+        with self.assertRaises(access.Issue):
+            voice.roster(f.q)
+
+    async def test_all_synthetic_rooms_and_recall(self):
+        f = self.f
+        for p in f.q["blue"] + f.q["red"]:
+            p["test_player"] = True
+        f.q["test_mode"] = f.app.queue_test_mode = True
+        f.q["voice"] = f.app.voice_game = voice.seed(42, 888, "open", f.q["blue"], f.q["red"], True, None)
+        f.game = self.game = voice.initial(f.q, f.cfg)
+        with patch("voice_lobbies.time.time", return_value=1000) as clock:
+            await self.step()
+            self.assertEqual(self.game["deadline"], 1060)
+            self.assertEqual(len(self.game["rooms"]), 2)
+            clock.return_value = 1060
+            await self.step()
+            self.assertEqual(self.game["phase"], "active")
+            self.assertEqual(f.svc.result(f.q["voice"]), 1075)
+            await self.step()
+            self.assertEqual(self.game["phase"], "recall")
+            clock.return_value = 1075
+            await self.step()
+            self.assertEqual(self.game["phase"], "completed")
+            f.http.edit_member.assert_not_called()
+            f.http.get_voice_state.assert_not_called()
+            self.assertEqual(f.http.delete_channel.await_count, 2)
 
     async def test_permissions_real_channels_no_roles(self):
         await self.step()
@@ -544,16 +596,27 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         ns.update(active_queue_type="captains", captain_draft=caps, queue_locked=False)
         await ns["generate_teams"](ctx, caps)
         self.assertEqual(ns["voice_game"]["captains"], [101, 106])
-        game = dict(code="fiction", status="pending", snapshot=dict(channel_id=52,guild_id=self.g.id,teams_message_id=888,blue=ns["last_blue_team"],red=ns["last_red_team"]))
+        game = dict(
+            code="fiction",
+            status="pending",
+            snapshot=dict(
+                channel_id=52,
+                guild_id=self.g.id,
+                teams_message_id=888,
+                blue=ns["last_blue_team"],
+                red=ns["last_red_team"],
+            ),
+        )
         ns.update(
             riot=NS(pending_game=lambda: game),
             apply_result=AsyncMock(return_value=True),
-            check_result_channel=AsyncMock(return_value=True),match_posts=NS(history=lambda guild: ctx.channel),
+            check_result_channel=AsyncMock(return_value=True),
+            match_posts=NS(history=lambda guild: ctx.channel),
             result_lock=asyncio.Lock(),
             SimpleNamespace=NS,
             connect=MagicMock(),
             last_result_rollback={},
-            bot=NS(get_guild=lambda _:self.g),
+            bot=NS(get_guild=lambda _: self.g),
         )
         await ns["resolve_tournament_result"](game, "blue", "fictional")
         ns["apply_result"].assert_awaited_once()

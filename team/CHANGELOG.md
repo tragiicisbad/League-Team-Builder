@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-voice-test-01 — Test-filled game voice lobbies
+- By — @70xrightt • Claim #114
+- Changed — Enabled balanced and confirmed draft lobbies now create both rooms for test fills. Only real players receive team overrides and movement. Ignored results trigger recall and empty-room cleanup with a restart-safe deadline. No schema or competitive statistics changes.
+- Verified — 507 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL test voice, standard voice, match lifecycle and relationship scripts passed. Simulated one administrator plus nine test players and ten synthetic players with 60-second movement and 15-second recall.
+- Follow-up — 70xrightt-voice-lobbies-acceptance-01 for live Discord checks.
+
 ## 2026-12-15 — 70xrightt-secondary-fill-01 — Secondary Fill peak suggestions
 - By — @70xrightt • Claim #112
 - Changed — Voluntary Secondary Fill keeps primary at peak and places all four other roles two divisions lower, including the avoided role, with an Iron IV floor. Staff can adjust before applying. Master+ and conflicting preferences still require review. Existing ratings and matchmaking are unchanged.
