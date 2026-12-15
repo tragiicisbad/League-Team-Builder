@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## cxal-lane-rivals-01 — Same-role opponents and lane rivals
+- Owner and branch — @cxal-dev • cxal-dev/cxal-lane-rivals-01
+- Status and last update — In progress • 2026-12-15
+- Scope — player_relationships.py, relationship_discord.py, tests/test_player_relationships.py, docs/player-relationships.md. Match assigned roles across teams in Synergy & Rivals.
+- Handoff — Implementation PR to follow. DevHub tools unavailable.
