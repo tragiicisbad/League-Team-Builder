@@ -1,4 +1,5 @@
 """Player status and staff review. Prefix commands send their results by DM only."""
+import pcl_ui
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
@@ -119,7 +120,7 @@ def error(exc):
     return str(exc) if isinstance(exc, ValueError) else "Unable to verify queue records. Please retry."
 
 
-class StaffView(discord.ui.View):
+class StaffView(pcl_ui.View):
     def __init__(self, guild, actor, staff_check, uid=None):
         super().__init__(timeout=180)
         self.guild, self.actor, self.staff_check, self.uid = guild, actor, staff_check, uid
@@ -144,7 +145,9 @@ class Dashboard(StaffView):
         try:
             await self.check(interaction)
             self.page = max(0, self.page + direction)
-            await interaction.response.edit_message(embed=self.render(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(),
+                view=self,
+                edit=True))
         except ERRORS as exc:
             await interaction.response.send_message(error(exc), ephemeral=True)
 
@@ -205,8 +208,9 @@ class Reason(discord.ui.Modal, title="Queue decision"):
             after = preview(view.expected, view.action, self.generation, now())
             text = (f"**{ACTIONS[view.action]} • <@{view.uid}>**\nBefore\n{summary(view.expected)}"
                     f"\n\nAfter confirmation\n{summary(after)}")
-            await interaction.response.send_message(text, view=Confirm(view, self.generation, self.note.value),
-                                                     allowed_mentions=discord.AllowedMentions.none())
+            await interaction.response.send_message(**pcl_ui.card(content=text,
+                view=Confirm(view, self.generation, self.note.value),
+                allowed_mentions=discord.AllowedMentions.none()))
         except ERRORS as exc:
             await interaction.response.send_message(error(exc), ephemeral=True)
 
@@ -228,12 +232,14 @@ class Confirm(StaffView):
             text = f"{ACTIONS[self.action]}.\n{summary(updated)}"
         except ERRORS as exc:
             text = error(exc)
-        await interaction.edit_original_response(content=text, view=None)
+        await interaction.edit_original_response(**pcl_ui.card(content=text,
+            edit=True))
         self.stop()
 
     @discord.ui.button(label="Cancel")
     async def cancel(self, interaction, button):
-        await interaction.response.edit_message(content="Decision cancelled.", view=None)
+        await interaction.response.edit_message(**pcl_ui.card(content='Decision cancelled.',
+            edit=True))
         self.stop()
 
 
@@ -255,9 +261,11 @@ def register(bot, staff_check, eligibility):
                 embed = describe(uid, current, eligibility)
                 view = Decision(guild, ctx.author.id, staff_check, uid, action, current) if action else None
             if ctx.interaction:
-                await ctx.send(embed=embed, ephemeral=True)
+                await ctx.send(ephemeral=True, **pcl_ui.card(embed=embed))
             else:
-                await ctx.author.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+                await ctx.author.send(**pcl_ui.card(embed=embed,
+                    view=view,
+                    allowed_mentions=discord.AllowedMentions.none()))
         except discord.Forbidden:
             if ctx.guild:
                 await ctx.send("Enable direct messages for private command replies.", delete_after=10)

@@ -1,3 +1,4 @@
+import pcl_ui
 import os
 import time
 from uuid import uuid4
@@ -1615,70 +1616,31 @@ def add_queue_chunks(embed, title, lines, chunk_size=5):
 
 
 def build_queue_embed():
-    lock_status = "🔒 Locked" if queue_locked else "🔓 Open"
-
-    embed = discord.Embed(
-        title=f"{queue_heading()} Queue ({len(player_queue)}/{MAX_QUEUE_SIZE}) — {lock_status}",
-        description=(
-            "React with ✅ to join. First 10 are active. Extra players go to waitlist."
-        ),
-        color=queue_color()
-    )
-
-    if not player_queue:
-        embed.add_field(name="Active Queue", value="No players queued yet.", inline=False)
-    else:
-        active_lines = [
-            f"**#{index}** {clean_player_line(player)}"
-            for index, player in enumerate(player_queue.values(), start=1)
-        ]
-
-        add_queue_chunks(
-            embed,
-            f"Active Queue ({len(player_queue)}/{MAX_QUEUE_SIZE})",
-            active_lines,
-            chunk_size=5
-        )
-
+    size = len(player_queue)
+    state = "Locked • Waitlist open" if queue_locked else (
+        "Ready check • Waitlist open" if ready_check else
+        "Waitlist open" if size == MAX_QUEUE_SIZE else "Registration open")
+    expiry = queue_expiration_text()
+    if expiry:
+        state += f" • Closes {expiry}"
+    embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]}",
+        description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
+        colour=queue_color())
+    roster = [f"`{n:02}` {clean_player_line(player)}" for n, player in enumerate(player_queue.values(), 1)]
+    roster.extend(f"`{n:02}` Available" for n in range(size+1, MAX_QUEUE_SIZE+1))
+    add_queue_chunks(embed, "Players", roster, chunk_size=5)
+    if size:
         ratings = [player["rating"] for player in player_queue.values()]
-        avg_rating = round(sum(ratings) / len(ratings))
-        highest = max(ratings)
-        lowest = min(ratings)
-
-        embed.add_field(
-            name="Queue Stats",
-            value=(
-                f"**Avg:** {avg_rating}  •  "
-                f"**High:** {highest}  •  "
-                f"**Low:** {lowest}"
-            ),
-            inline=False
-        )
-
-    if waitlist_queue:
-        waitlist_lines = [
-            clean_waitlist_line(index, player)
-            for index, player in enumerate(waitlist_queue.values(), start=1)
-        ]
-
-        add_queue_chunks(
-            embed,
-            f"Waitlist ({len(waitlist_queue)})",
-            waitlist_lines,
-            chunk_size=5
-        )
-    else:
-        embed.add_field(name="Waitlist", value="No players waiting.", inline=False)
-
-    expires_text = queue_expiration_text()
-    if expires_text:
-        embed.add_field(
-            name="Queue Timer",
-            value=f"Expires {expires_text}. Any join or leave resets the 1-hour inactivity timer.",
-            inline=False
-        )
-
-    embed.set_footer(text="At 10 players, a 5-minute ready check starts. Teams are generated after everyone confirms.")
+        embed.add_field(name="Ratings", value=f"Average {round(sum(ratings)/size)} • High {max(ratings)} • Low {min(ratings)}")
+    waiting = list(waitlist_queue.values())
+    lines = [clean_waitlist_line(n, player) for n, player in enumerate(waiting[:8], 1)]
+    while lines and (len(embed) + len("\n".join(lines)) > 3420 or len("\n".join(lines)) > 930):
+        lines.pop()
+    if len(waiting) > len(lines):
+        lines.append(f"+ {len(waiting)-len(lines)} more in order")
+    embed.add_field(name=f"Waitlist · {len(waiting)}", value="\n".join(lines) or "No players waiting.")
+    embed.set_footer(text="Join below or react ✅. At ten, everyone confirms within five minutes. "
+                          "Confirmed players keep priority after a timeout. Activity resets the one-hour idle timer.")
     return embed
 
 
@@ -1888,15 +1850,52 @@ class QueueTeamsView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Generate Teams", style=discord.ButtonStyle.success, custom_id="queue_generate_teams")
+    async def change(self, i, join):
+        from aiohttp import web
+        await i.response.defer(ephemeral=True, thinking=True)
+        uid = i.user.id
+        if (not bot.is_ready() or not queue_snapshot_restored or i.channel_id != queue_channel_id
+                or i.message.id != queue_message_id):
+            return await i.followup.send("Open the current queue to try again.", ephemeral=True)
+        try:
+            if join:
+                player = get_player(uid)
+                if not player:
+                    return await i.followup.send("Complete /signup before joining.", ephemeral=True)
+                already = uid in player_queue or uid in waitlist_queue
+                result = add_to_queue_or_waitlist(uid, player, i.user)
+                if not already:
+                    touch_queue_activity()
+                    await update_queue_message()
+                text = ("You’re registered." if result == "active" else "You’re on the waitlist.")
+            elif uid in player_queue or uid in waitlist_queue:
+                await website_leave_queue(uid)
+                text = "You left the queue."
+            else:
+                text = "You’re not in this queue."
+        except web.HTTPException as exc:
+            text = exc.text
+        except ValueError as exc:
+            text = str(exc)
+        await i.followup.send(text, ephemeral=True, allowed_mentions=pcl_ui.NONE)
+
+    @discord.ui.button(label="Join", style=discord.ButtonStyle.success, custom_id="pcl:queue:join", row=0)
+    async def join(self, i, button):
+        await self.change(i, True)
+
+    @discord.ui.button(label="Leave", custom_id="pcl:queue:leave", row=0)
+    async def leave(self, i, button):
+        await self.change(i, False)
+
+    @discord.ui.button(label="Generate Teams", style=discord.ButtonStyle.success, custom_id="queue_generate_teams", row=1)
     async def generate_teams(self, interaction: discord.Interaction, button: discord.ui.Button):
         await run_command_from_button(interaction, "teams")
 
-    @discord.ui.button(label="Clear", style=discord.ButtonStyle.danger, custom_id="queue_clear")
+    @discord.ui.button(label="Clear", style=discord.ButtonStyle.danger, custom_id="queue_clear", row=1)
     async def clear_queue(self, interaction: discord.Interaction, button: discord.ui.Button):
         await run_clear_queue_from_button(interaction, "5v5")
 
-    @discord.ui.button(label="Test", style=discord.ButtonStyle.secondary, custom_id="queue_test_fill")
+    @discord.ui.button(label="Test", style=discord.ButtonStyle.secondary, custom_id="queue_test_fill", row=1)
     async def test_fill(self, interaction: discord.Interaction, button: discord.ui.Button):
         await run_test_fill_from_button(interaction, "5v5")
 
@@ -2434,22 +2433,24 @@ async def ensure_queue_launcher(repost=False):
     with connect() as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS queue_launcher (channel_id BIGINT PRIMARY KEY, message_id BIGINT NOT NULL)")
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
-    embed = discord.Embed(title="Play a Game", description="Choose a queue below. Anyone can start one; only one queue can be active at a time.\n\nOpen: all ranks\nEmerald and Below: below Diamond IV\nDiamond and Up: Diamond IV or higher\nMayrams: rating-balanced teams without lanes\n\nRank limits use your PCL rating. All queues require signup and a 5-minute ready check.",color=COLOR_QUEUE)
-    embed.description = "Choose your game below. Anyone can start a queue; only one can be active at a time."
+    embed = discord.Embed(title="PCL | Custom Games", colour=pcl_ui.TEAL,
+        description="Choose a queue to start. One game can run at a time.")
+    actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
-        embed.add_field(name=f"{QUEUE_THEMES[key][0]} {QUEUE_TYPES[key]}",value=details,inline=True)
-    embed.set_footer(text="Complete signup to join. All 10 players must pass a 5-minute ready check.")
+        actions["pcl_queue_" + key] = details
+    embed.set_footer(text="Complete signup to join. All ten players must pass a five-minute ready check.")
+    payload = pcl_ui.card(embed, QueueLauncherView(), actions=actions)
     if row:
         try:
             message = await channel.fetch_message(row[0])
-            if repost:
-                await message.delete()
-            else:
-                await message.edit(embed=embed,view=QueueLauncherView())
-                return
-        except discord.NotFound:
-            pass
-    message = await channel.send(embed=embed,view=QueueLauncherView())
+        except discord.NotFound as exc:
+            if exc.code != 10008:
+                raise
+        else:
+            if message.author.id == bot.user.id and not pcl_ui.current(message, payload["view"]):
+                await message.edit(content=None, embed=None, **payload)
+            return
+    message = await channel.send(**payload)
     with connect() as conn:
         conn.execute("INSERT INTO queue_launcher VALUES (%s,%s) ON CONFLICT (channel_id) DO UPDATE SET message_id=EXCLUDED.message_id",(channel.id,message.id))
 
@@ -2470,9 +2471,8 @@ class QueueRestartView(discord.ui.View):
         await interaction.response.defer(ephemeral=True)
         await create_queue_message(interaction.channel, replace_existing=False)
 
-        button.disabled = True
         try:
-            await interaction.message.edit(view=self)
+            await interaction.message.edit(**pcl_ui.card(content="Queue restarted.", edit=True))
         except Exception as e:
             print(f"Could not disable queue restart button: {e}")
 
@@ -2566,17 +2566,8 @@ async def expire_queue_if_needed():
         await delete_queue_message()
 
         if channel:
-            await channel.send(
-                embed=discord.Embed(
-                    title="Queue Expired",
-                    description=(
-                        "The queue was closed because its timer expired or there was no signup activity for 1 hour.\n"
-                        f"Refunded active bets: **{refunded_bets}**"
-                    ),
-                    color=COLOR_WARNING
-                ),
-                view=QueueRestartView()
-            )
+            await channel.send(**pcl_ui.card(embed=discord.Embed(title='Queue Expired', description=f'The queue was closed because its timer expired or there was no signup activity for 1 hour.\nRefunded active bets: **{refunded_bets}**', color=COLOR_WARNING),
+                view=QueueRestartView()))
 
         break
 
@@ -2609,7 +2600,8 @@ async def replace_missing_panel(channel, panel):
     async with queue_creation_lock:
         if panel != queue_message_id or channel.id != queue_channel_id:
             return
-        msg = await channel.send(embed=build_queue_embed(), view=QueueTeamsView())
+        msg = await channel.send(**pcl_ui.card(embed=build_queue_embed(),
+            view=QueueTeamsView()))
         if panel != queue_message_id:
             return
         queue_message_id = msg.id
@@ -2642,7 +2634,9 @@ async def update_queue_message():
     panel = queue_message_id
     try:
         msg = await channel.fetch_message(panel)
-        await msg.edit(embed=build_queue_embed(), view=QueueTeamsView())
+        await msg.edit(**pcl_ui.card(embed=build_queue_embed(),
+            view=QueueTeamsView(),
+            edit=True))
     except discord.HTTPException as exc:
         if panel == queue_message_id:
             cancel_ready_check()
@@ -2668,7 +2662,8 @@ async def close_check_post(check, embed):
     async with check["edit"]:
         if check["message"]:
             try:
-                await check["message"].edit(embed=embed)
+                await check["message"].edit(**pcl_ui.card(embed=embed,
+                    edit=True))
             except discord.HTTPException:
                 logging.warning("Ready post unavailable for final edit")
 
@@ -2685,13 +2680,48 @@ def cancel_ready_check():
             title="Ready Check Cancelled", description="This check is no longer active.", color=COLOR_WARNING)))
 
 
+class ReadyControls(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def respond(self, i, accept):
+        await i.response.defer(ephemeral=True, thinking=True)
+        check, uid = ready_check, i.user.id
+        text = "This ready check is no longer available to you."
+        if (bot.is_ready() and check and check["message"] and check["message"].id == i.message.id
+                and i.channel_id == queue_channel_id and check_current(check)
+                and uid in check["players"] and not check.get("passed")
+                and check["deadline"] and time.time() < check["deadline"]):
+            if accept:
+                if await confirm_ready(check, uid):
+                    text = "✅ Ready confirmed."
+            else:
+                await website_leave_queue(uid)
+                text = "You left the queue. The remaining players keep their positions."
+        await i.followup.send(text, ephemeral=True)
+
+    @discord.ui.button(label="Ready", style=discord.ButtonStyle.success, custom_id="pcl:ready:confirm")
+    async def ready(self, i, button):
+        await self.respond(i, True)
+
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger, custom_id="pcl:ready:decline")
+    async def decline(self, i, button):
+        await self.respond(i, False)
+
+
 def ready_check_embed(check, title="Ready Check"):
-    clock = f"Deadline: <t:{int(check['deadline'])}:R>" if check["deadline"] else "Preparing reactions…"
-    return discord.Embed(title=f"{queue_heading()} | {title}", color=queue_color(),
-        description=f"React with {JOIN_EMOJI} when ready. Everyone must confirm within 5 minutes.\n"
-                    f"{clock}\n\n" + "\n".join(
-                        f"{'Ready' if uid in check['confirmed'] else 'Waiting'}: <@{uid}>"
-                        for uid in check["roster"]))
+    confirmed = check["confirmed"]
+    size = len(check["roster"])
+    clock = f"Closes {pcl_ui.relative(check['deadline'])}" if check["deadline"] else "Preparing check…"
+    done = title != "Ready Check"
+    embed = discord.Embed(title=f"{queue_heading()} | {title}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
+        description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
+                    + ("" if done else f"\n{clock} • Ready or react {JOIN_EMOJI}. Decline leaves the queue."))
+    for state, label in ((False, "Waiting"), (True, "Confirmed")):
+        players = [f"<@{uid}>" for uid in check["roster"] if (uid in confirmed) == state]
+        if players:
+            embed.add_field(name=f"{label} · {len(players)}", value=" • ".join(players))
+    return embed
 
 
 async def confirm_ready(check, uid, value=True):
@@ -2712,7 +2742,7 @@ async def confirm_ready(check, uid, value=True):
         save_queue_snapshot()
         async with check["edit"]:
             if check_current(check) and not check.get("passed"):
-                await check["message"].edit(embed=ready_check_embed(check))
+                await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
     except (discord.HTTPException, psycopg.Error, OSError):
         check["uncertain"] = True
     return True
@@ -2745,9 +2775,8 @@ async def start_ready_check(channel):
         if not check_current(check):
             return
         check["message"] = await channel.send(
-            content=" ".join(f"<@{uid}>" for uid in check["roster"]),
-            embed=ready_check_embed(check),
-            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+            **pcl_ui.card(ready_check_embed(check), ReadyControls(),
+                          allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)))
         await check["message"].add_reaction(JOIN_EMOJI)
         if not check_current(check):
             return
@@ -2755,7 +2784,7 @@ async def start_ready_check(channel):
         check["deadline"] = time.time() + READY_CHECK_SECONDS
         save_queue_snapshot()
         async with check["edit"]:
-            await check["message"].edit(embed=ready_check_embed(check))
+            await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
         if check_current(check):
             check["task"] = asyncio.create_task(finish_ready_check(check, channel))
     except (discord.HTTPException, psycopg.Error, OSError) as exc:
@@ -2785,7 +2814,8 @@ async def finish_ready_check(check, channel):
             return
         if check["confirmed"] == check["players"]:
             async with check["edit"]:
-                await check["message"].edit(embed=ready_check_embed(check, "Everyone Is Ready"))
+                await check["message"].edit(**pcl_ui.card(embed=ready_check_embed(check, 'Everyone Is Ready'),
+                    edit=True))
             if not check_current(check):
                 return
             if check["confirmed"] != check["players"]:
@@ -2914,7 +2944,8 @@ async def create_queue_message_unlocked(channel, replace_existing=True, duration
     queue_last_activity_at = now
     queue_expire_at = now + timedelta(seconds=duration_seconds) if duration_seconds else None
 
-    msg = await channel.send(embed=build_queue_embed(), view=QueueTeamsView())
+    msg = await channel.send(**pcl_ui.card(embed=build_queue_embed(),
+        view=QueueTeamsView()))
     queue_message_id = msg.id
     queue_channel_id = channel.id
 
@@ -3522,6 +3553,7 @@ async def on_ready():
 
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView())
+        bot.add_view(ReadyControls())
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
         bot.add_view(MatchResultView())
@@ -3718,8 +3750,8 @@ async def retire_interrupted(check):
     if channel:
         try:
             message = await channel.fetch_message(check["message"])
-            await message.edit(embed=discord.Embed(title="Ready Check Expired",
-                description="Queue restored after restart. Everyone must confirm again.", color=COLOR_WARNING))
+            await message.edit(**pcl_ui.card(embed=discord.Embed(title='Ready Check Expired', description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
+                edit=True))
         except discord.HTTPException:
             logging.warning("Interrupted check post unavailable")
 
@@ -4524,7 +4556,7 @@ async def on_raw_reaction_remove(payload):
 
 @bot.command(name="queue")
 async def show_queue(ctx):
-    await ctx.send(embed=build_queue_embed(), view=QueueTeamsView())
+    await ctx.send(**pcl_ui.card(build_queue_embed(), content=f"[Open live signup](https://discord.com/channels/{ctx.guild.id}/{queue_channel_id}/{queue_message_id})"))
 
 
 @bot.command()
