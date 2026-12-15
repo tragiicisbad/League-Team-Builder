@@ -22,8 +22,8 @@ Illustrative data only. Brackets represent native controls within each card. Dis
 
 | Before | After |
 |---|---|
-| Queue embed, signup reaction and separate staff row | Custom Games · Registration open · closes in 28 minutes → [Join] [Leave] → 8/10 and ten numbered slots → Waitlist · 2 → staff actions |
-| Ready post and reaction | Ready Check · 8/10 confirmed · closes in 2 minutes → Waiting · 2 → Confirmed · 8 → [Ready] [Decline] |
+| Queue embed, signup reaction and separate staff row | Custom Games · Registration open · closes in 28 minutes → [JOIN] [LEAVE] → 8/10 and ten numbered slots → Waitlist · 2 → staff actions |
+| Ready post and reaction | Ready Check · 8/10 confirmed · closes in 2 minutes → Waiting · 2 → Confirmed · 8 → [READY] [DECLINE] |
 | Draft fields above separate choices | Captain and current decision → blue and red rosters → available players and pick selector inside the card |
 | Team embed with result buttons below | Blue and red cards with lane icons, player ratings and team information → integrated result controls → confirmation |
 | Static standings pages | Ordered standings and eligibility → [Previous] [Next] with owner checks |
@@ -31,7 +31,7 @@ Illustrative data only. Brackets represent native controls within each card. Dis
 | Registration embed with detached staff row | Verification Progress → Next step beside [Sign Up] when available → staff actions → verified ratings and relative countdown |
 | Command lists and edit prompts | Paginated help and scoped controls alongside the data being edited |
 
-Short responses, native modals, reaction compatibility, evidence files, transcript attachments and long private OP.GG setup or failure reports keep their existing formats. Noninteractive diagnostic embeds can exceed V2’s text budget. The shared dashboard and profiles retain their specialized renderers. Old history is never rewritten. Existing legacy result posts can finish with their original controls until the next full render.
+Short responses, native modals, evidence files, transcript attachments and long private OP.GG setup or failure reports keep their existing formats. Noninteractive diagnostic embeds can exceed V2’s text budget. The shared dashboard and profiles retain their specialized renderers. Old history is never rewritten. Existing legacy result posts can finish with their original controls until the next full render.
 
 ## Deployment and recovery
 
@@ -47,7 +47,7 @@ Use the pinned discord.py 2.7.1. No schema, credentials or configuration change 
 Use a disposable database, fictional registrations and a private test guild with equivalent channel routing. Never run destructive acceptance against live data. Repeat on desktop and mobile.
 
 - [ ] Start with legacy managed posts. Restart twice and reconnect. Check links, count one post per destination, test every launcher choice and verify disabled intake stays inert.
-- [ ] Open an Open queue. Join, use a reaction, leave, lock and unlock. Fill ten and add two waiting. Compare !queue, !waitlist and website state. Have nine confirm, let one time out, verify FIFO promotion and zero confirmations on the replacement check. Try the expired controls, then Decline on the new check. Verify no private history appears.
+- [ ] Open an Open queue. Use JOIN, verify emoji changes do nothing, then LEAVE, lock and unlock. Fill ten and add two waiting. Compare !queue, !waitlist and website state. Have nine confirm, let one time out, verify FIFO promotion and zero confirmations on the replacement check. Try the expired controls, then Decline on the new check. Verify no private history appears.
 - [ ] Complete a fresh check. Compare team assignments and totals, swap, cancel a result and then confirm once. Check history and restored controls. Repeat with Captains, checking priority choice, side, snake picks, role selection, confirmation and cancellation.
 - [ ] Page !leaderboard, !winrate, !history and !help. Try a second user, long Unicode names, an empty page, a timed-out session and the season board. Open profile tabs and verify approved links.
 - [ ] Submit a fictional account, check private status, reject and resubmit, then approve. Check missing-account counts. Confirm a player cannot operate the review card.

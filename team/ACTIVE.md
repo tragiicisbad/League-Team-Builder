@@ -12,8 +12,8 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-queue-buttons-01 — Draft reliability and button-only queues
-- Owner and branch — @70xrightt • 70xrightt-queue-buttons-01
+## 70xrightt-queue-buttons-01-history — Post-match routing and launcher
+- Owner and branch — @70xrightt • 70xrightt-queue-buttons-01-history
 - Status and last update — In progress • 2026-12-15
-- Scope — bot.py draft dispatch and queue controls, pcl_ui.py, staff dashboard queue hooks, ready recovery and permissions, tests, docs and obsolete signup instructions in website/index.html and website/previous-design.html. No frontend/src changes.
-- Handoff — Additional scope in isolated 70xrightt-queue-buttons-01-history worktree owns match-history result routing, post-match launcher, dashboard result links and their tests. Integrate into queue-buttons PR before merging. Draft agent retains draft controls and readiness. Preserve unrelated reactions, queue priority, draft rules and enforcement policy.
+- Scope — Match-history result routing, post-match launcher, dashboard result links and tests. Continues the post-match scope of 70xrightt-queue-buttons-01 from #106.
+- Handoff — Draft and button-only readiness are landing separately. Integrate only the post-match changes on refreshed main, keeping the draft controls and readiness fixes. Do not publish the local comparison base.

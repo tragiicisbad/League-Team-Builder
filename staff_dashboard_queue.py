@@ -185,7 +185,7 @@ async def matches(page, i):
         page.embed.add_field(name=a.QUEUE_TYPES[a.active_queue_type],
                              value=f"#{mid} · Generated <t:{int(discord.utils.snowflake_time(mid).timestamp())}:R>")
     elif a.captain_draft:
-        page.embed = a.captain_draft.embed()
+        page.embed = await a.captain_draft.embed()
     else:
         page.embed.description = "No active match. Team generation follows the current ready check."
     if len(page.embed) < 5800 and len(page.embed.fields) < 25:

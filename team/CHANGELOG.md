@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-buttons-01 — Captains Draft and button-only Discord queues
+- By — @70xrightt • Claims #104 and #105
+- Changed — Draft interactions defer before waiting for the lock. Rating and approved-link lookups run off the event loop. Edits preserve callback delivery and failed transitions can be retried. All modes use JOIN, LEAVE, READY and DECLINE. Recovery verifies enabled controls and persisted confirmations, exempts uncertain checks and retains FIFO priority. Website participation remains available.
+- Verified — 490 Python tests, frontend checks and build, compilation, whitespace checks and disposable PostgreSQL queue and dashboard smoke tests passed. No live Discord test.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01. The separate post-match work from #106 remains active.
+
 ## 2026-12-15 — 70xrightt-staff-rank-01 — Staff leaderboard rank display
 - By — @70xrightt • Claim #102
 - Changed — Staff leaderboard rows derive the rank and emoji from the current overall rating using the public leaderboard helpers. Sorting, membership filters, pagination and stored peak ranks are unchanged.

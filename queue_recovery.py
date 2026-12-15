@@ -49,7 +49,8 @@ def event(db, check, name, **fields):
 def commit(db, check, snapshot, result):
     row = db.execute("SELECT payload FROM bot_queue_state WHERE id=1 FOR UPDATE").fetchone()
     current = json.loads(row[0]) if row else {}
-    if (current.get("ready") or {}).get("id") != check["id"]:
+    saved = current.get("ready") or {}
+    if saved.get("id") != check["id"] or set(saved.get("confirmed", ())) != check["confirmed"]:
         raise ValueError("The saved queue has moved on.")
     event(db, check, "Ready check incomplete", Removed=len(result.removed))
     event(db, check, "Priority requeue completed", Retained=len(check["confirmed"]),

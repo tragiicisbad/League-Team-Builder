@@ -60,7 +60,7 @@ Select **Manage ticket** to claim, unclaim, reassign, rename, hold, await staff,
 
 After authorization, back up PostgreSQL, check migration privileges, drain active matches and deploy the reviewed bot revision with one active game worker. The independent ready listener creates the two panel tables and index idempotently. No default channel or post is created. Multiple publishers coordinate through a PostgreSQL advisory lock. This does not turn the existing in-memory game engine into a distributed match processor.
 
-Queue snapshot changes, relevant reactions, signup events, role/channel changes and dashboard actions wake the worker with a five-second debounce. A digest avoids edits for unchanged data. Verified coverage can be cached for 30 seconds. Slow or failed SQL sections degrade independently. Deep checks and expensive reports only run on request.
+Queue snapshot changes, signup events, role/channel changes and dashboard actions wake the worker with a five-second debounce. A digest avoids edits for unchanged data. Verified coverage can be cached for 30 seconds. Slow or failed SQL sections degrade independently. Deep checks and expensive reports only run on request.
 
 A lost post is replaced in the validated destination. A neutral marker reserves the identity before publication. Interrupted first publication can require repeating setup. A changed or missing channel never triggers a public fallback. Correct private overrides, grant missing permissions, then diagnose and refresh. If an exposed post cannot be redacted, restrict access immediately and restore bot access before retrying disable. A busy publisher, partial operation or failed response warrants a status check using the reference before retrying.
 

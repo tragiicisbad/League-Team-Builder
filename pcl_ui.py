@@ -1,6 +1,7 @@
 """Native PCL layouts. Keep controllers in charge of checks, timers and state."""
 import asyncio
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import re
@@ -93,7 +94,31 @@ class Integrated:
 
 
 class View(Integrated, ui.View):
-    pass
+    @contextmanager
+    def replacing_controls(self):
+        """Keep the currently published IDs dispatchable until an edit succeeds.
+
+        clear_items detaches each item's view. discord.py discards gateway clicks
+        on those IDs even while the old message is still visible. Temporarily
+        bind them to a listener without registering another message or timer.
+        """
+        previous = self.children
+        presentation = self._presentation
+        pending = ui.View(timeout=None)
+        self.clear_items()
+        for item in previous:
+            pending.add_item(item)
+        try:
+            yield
+        except BaseException:
+            pending.clear_items()
+            self.clear_items()
+            self._presentation = presentation
+            for item in previous:
+                self.add_item(item)
+            raise
+        finally:
+            pending.stop()
 
 
 def layout(embed=None, controller=None, content=None, marker=None, actions=None, split=False):

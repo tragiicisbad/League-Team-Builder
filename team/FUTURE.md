@@ -123,7 +123,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### 70xrightt-queue-recovery-acceptance-01 — Isolated queue acceptance and enforcement approval
 - Status — Live acceptance and policy decision required.
 - Goal — Verify priority recovery, fresh confirmations and private staff actions in a test guild. Keep enforcement off by default.
-- Done when — Exercise the [queue walkthrough](../docs/queue-recovery.md) with web and Discord, confirm access and notification privacy, and record the team decision on the rolling warning, cooldown and mandatory-review schedule.
+- Done when — Exercise the [queue walkthrough](../docs/queue-recovery.md) with web and button-only Discord signups, verify slow and repeated Captains Draft interactions, confirm access and notification privacy, and record the team decision on the rolling warning, cooldown and mandatory-review schedule.
 
 ### Captains Draft
 

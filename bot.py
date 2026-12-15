@@ -97,7 +97,6 @@ result_lock = asyncio.Lock()
 team_generation_lock = asyncio.Lock()
 tournament_service = None
 
-JOIN_EMOJI = "✅"
 GAMETIME_CHANNEL_NAME = "queues"
 QUEUE_TYPES = {"open":"Open - All Ranks", "emerald":"Emerald and Below", "diamond":"Diamond and Up", "mayram":"Mayrams"}
 QUEUE_TYPES["captains"] = "Captains Draft"
@@ -1612,7 +1611,7 @@ def build_queue_embed():
     if len(waiting) > len(lines):
         lines.append(f"+ {len(waiting)-len(lines)} more in order")
     embed.add_field(name=f"Waitlist · {len(waiting)}", value="\n".join(lines) or "No players waiting.")
-    embed.set_footer(text="Join on the signup post or react ✅. At ten, everyone confirms within five minutes. "
+    embed.set_footer(text="Select JOIN on the signup post. At ten, everyone confirms within five minutes. "
                           "Confirmed players keep priority after a timeout. Activity resets the one-hour idle timer.")
     return embed
 
@@ -1839,7 +1838,9 @@ class QueueTeamsView(discord.ui.View):
             return await i.followup.send("Open the current queue to try again.", ephemeral=True)
         try:
             if join:
-                player = get_player(uid)
+                player = await asyncio.to_thread(get_player, uid)
+                if not bot.is_ready() or i.message.id != queue_message_id or i.channel_id != queue_channel_id:
+                    return await i.followup.send("Open the current queue to try again.", ephemeral=True)
                 if not player:
                     return await i.followup.send("Complete /signup before joining.", ephemeral=True)
                 already = uid in player_queue or uid in waitlist_queue
@@ -1859,11 +1860,11 @@ class QueueTeamsView(discord.ui.View):
             text = str(exc)
         await i.followup.send(text, ephemeral=True, allowed_mentions=pcl_ui.NONE)
 
-    @discord.ui.button(label="Join", style=discord.ButtonStyle.success, custom_id="pcl:queue:join", row=0)
+    @discord.ui.button(label="JOIN", style=discord.ButtonStyle.success, custom_id="pcl:queue:join", row=0)
     async def join(self, i, button):
         await self.change(i, True)
 
-    @discord.ui.button(label="Leave", custom_id="pcl:queue:leave", row=0)
+    @discord.ui.button(label="LEAVE", style=discord.ButtonStyle.danger, custom_id="pcl:queue:leave", row=0)
     async def leave(self, i, button):
         await self.change(i, False)
 
@@ -1929,31 +1930,20 @@ class CaptainRoleView(pcl_ui.View):
                                                 for uid in draft.teams[side]], row=index)
             for option in select.options:
                 option.default = draft.assignments[side].get(role) == int(option.value)
-            async def assign(interaction, role=role, select=select):
-                async with draft.mutex:
-                    if not await draft.valid(interaction): return
-                    if interaction.user.id != draft.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
-                        await interaction.response.send_message("Only this team's captain can assign its roles.",ephemeral=True)
-                        return
-                    uid = int(select.values[0])
-                    if uid not in draft.teams[side]:
-                        await interaction.response.send_message("Choose a player on your own team.",ephemeral=True)
-                        return
-                    draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
-                    draft.assignments[side][role] = uid
-                    draft.confirmed[side] = False
-                    self.refresh_controls()
-                    draft.refresh_controls()
-                    await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
-                        view=self,
-                        edit=True))
-                    if draft.message:
-                        await draft.message.edit(**pcl_ui.card(content='Captains: assign roles, then each confirm your team below.',
-                            embed=draft.embed(),
-                            view=draft,
-                            edit=True))
-            select.callback = assign
-            self.add_item(select)
+            async def assign(interaction, role=role):
+                if interaction.user.id != draft.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                    await interaction.followup.send("Only this team's captain can assign its roles.",ephemeral=True)
+                    return
+                uid = int(interaction.data["values"][0])
+                if uid not in draft.teams[side]:
+                    await interaction.followup.send("Choose a player on your own team.",ephemeral=True)
+                    return
+                draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
+                draft.assignments[side][role] = uid
+                draft.confirmed[side] = False
+                await draft.publish(interaction, "Captains: assign roles, then each confirm your team below.",
+                                    private=self)
+            draft.bind(self, select, assign)
 
 
 class CaptainDraftView(pcl_ui.View):
@@ -1978,12 +1968,75 @@ class CaptainDraftView(pcl_ui.View):
         self.order = []
         self.message = None
         self.mutex = asyncio.Lock()
-        self.load_ratings()
-        self.refresh_controls()
+        self.revision = 0
+        self.draw = None
 
-    def load_ratings(self):
+    def bind(self, owner, control, action):
+        async def dispatch(interaction):
+            # A deferred component update still targets the clicked message.
+            await interaction.response.defer()
+            async with self.mutex:
+                if not await self.valid(interaction):
+                    return
+                if (owner.is_finished() or control not in owner.children
+                        or (owner is self and self.message and interaction.message.id != self.message.id)):
+                    text = ("This pick menu is outdated. Use the current draft menu."
+                            if owner is self and isinstance(control, discord.ui.Select) else "That control changed. Use the latest draft menu.")
+                    return await interaction.followup.send(text, ephemeral=True)
+                revision = self.revision
+                fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
+                          "priority_captain", "first_pick_captain", "started", "invalid_ratings",
+                          "rating_lookup_failed", "eligibility_order")
+                previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
+                previous["roster"] = self.roster.copy()
+                try:
+                    await action(interaction)
+                except (Exception, asyncio.CancelledError) as exc:
+                    if self.revision != revision:
+                        # Public state is already authoritative even if the private edit failed.
+                        text = "Role saved. Reopen Assign Roles for an updated menu."
+                    elif not self.completed and not queue_locked:
+                        self.__dict__.update(previous)
+                        text = "Draft update failed. Retry on the current draft or ask staff to check the channel."
+                    else:
+                        self.completed = True
+                        self.stop()
+                        text = "Match setup advanced. Ask staff to check the teams post before continuing."
+                    if isinstance(exc, asyncio.CancelledError):
+                        raise
+                    logging.warning("Draft %s failed (%s)", action.__name__, type(exc).__name__)
+                    await interaction.followup.send(text, ephemeral=True)
+
+        control.callback = dispatch
+        owner.add_item(control)
+
+    async def publish(self, interaction, content, *, private=None):
+        embed = await self.embed()
+        if captain_draft is not self or self.is_finished() or queue_locked or set(player_queue) != set(self.roster):
+            raise RuntimeError("Draft superseded")
+        with self.replacing_controls():
+            self.refresh_controls()
+            payload = pcl_ui.card(split=True, content=content, embed=embed, view=self, edit=True,
+                                  allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+            if private is None:
+                await interaction.edit_original_response(**payload)
+            else:
+                await self.message.edit(**payload)
+        self.revision += 1
+        if private is not None:
+            # The public assignment is committed. A private refresh failure
+            # must never roll it back or let a stale menu change it silently.
+            try:
+                with private.replacing_controls():
+                    private.refresh_controls()
+                    await interaction.edit_original_response(**pcl_ui.card(private.embed(), private, edit=True))
+            except Exception:
+                private.stop()
+                raise
+
+    async def load_ratings(self):
         try:
-            ratings = captain_ratings(self.roster)
+            ratings = await asyncio.to_thread(captain_ratings, dict(self.roster))
         except psycopg.Error:
             logging.exception("Could not retrieve Captains Draft ratings")
             self.rating_lookup_failed = True
@@ -1999,7 +2052,11 @@ class CaptainDraftView(pcl_ui.View):
         self.teams = [[uid] for uid in self.captains]
         for uid, rating in ratings.items():
             self.roster[uid] = dict(self.roster[uid], rating=rating)
-            player_queue[uid] = dict(player_queue[uid], rating=rating)
+
+    def sync_ratings(self):
+        if self.captains and captain_draft is self and set(player_queue) == set(self.roster):
+            for uid, player in self.roster.items():
+                player_queue[uid] = dict(player_queue[uid], rating=player["rating"])
 
     def next_captain(self):
         return next((uid for uid in self.eligibility_order if uid not in self.captains and uid not in self.excused), None)
@@ -2052,38 +2109,38 @@ class CaptainDraftView(pcl_ui.View):
             for side in (0,1):
                 button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger,row=0)
                 async def open_roles(interaction, side=side):
-                    async with self.mutex:
-                        if not await self.valid(interaction): return
-                        if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
-                            await interaction.response.send_message("Only this team's captain can open its role menu.",ephemeral=True); return
-                        view = CaptainRoleView(self,side)
-                        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=view.embed(),
-                            view=view))
-                button.callback = open_roles
-                self.add_item(button)
+                    if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                        await interaction.followup.send("Only this team's captain can open its role menu.",ephemeral=True); return
+                    view = CaptainRoleView(self,side)
+                    await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=view.embed(),
+                        view=view))
+                self.bind(self, button, open_roles)
                 confirm = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'}: {'Confirmed' if self.confirmed[side] else 'Confirm Team'}",style=discord.ButtonStyle.success,row=1,disabled=self.confirmed[side] or len(self.assignments[side]) != 5)
                 async def confirm_team(interaction, side=side):
-                    async with self.mutex:
-                        if not await self.valid(interaction): return
-                        if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
-                            await interaction.response.send_message("Only this team's captain can confirm it.",ephemeral=True); return
-                        if len(self.assignments[side]) != 5 or set(self.assignments[side].values()) != set(self.teams[side]):
-                            await interaction.response.send_message("Assign all five players to different roles first.",ephemeral=True); return
-                        self.confirmed[side] = True
-                        complete = all(self.confirmed)
-                        self.refresh_controls()
-                        await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Both captains confirmed. Creating match.' if complete else 'Waiting for the other captain to confirm.',
-                            embed=self.embed(),
-                            view=None if complete else self,
-                            edit=True))
-                        if complete:
-                            self.completed = True
-                            self.stop()
-                            ctx = SimpleNamespace(send=self.channel.send,channel=self.channel,guild=self.channel.guild)
-                            async with team_generation_lock:
-                                await generate_teams(ctx,drafted=self)
-                confirm.callback = confirm_team
-                self.add_item(confirm)
+                    if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                        await interaction.followup.send("Only this team's captain can confirm it.",ephemeral=True); return
+                    if len(self.assignments[side]) != 5 or set(self.assignments[side].values()) != set(self.teams[side]):
+                        await interaction.followup.send("Assign all five players to different roles first.",ephemeral=True); return
+                    self.confirmed[side] = True
+                    complete = all(self.confirmed)
+                    if complete:
+                        ctx = SimpleNamespace(send=self.channel.send, channel=self.channel, guild=self.channel.guild)
+                        async with team_generation_lock:
+                            if not await self.valid(interaction):
+                                self.confirmed[side] = False
+                                return
+                            if await generate_teams(ctx, drafted=self) is False:
+                                self.confirmed[side] = False
+                                await interaction.followup.send("Resolve the match setup issue, then confirm again.", ephemeral=True)
+                                return
+                        self.completed = True
+                        await interaction.edit_original_response(**pcl_ui.card(
+                            split=True, content="Both captains confirmed. Match created.",
+                            embed=await self.embed(), edit=True))
+                        self.stop()
+                    else:
+                        await self.publish(interaction, "Waiting for the other captain to confirm.")
+                self.bind(self, confirm, confirm_team)
         elif not self.started and self.priority_captain is not None:
             self.add_priority_controls()
         elif not self.started:
@@ -2097,106 +2154,71 @@ class CaptainDraftView(pcl_ui.View):
                     option.description += f" • ID {option.value}"
             select = discord.ui.Select(placeholder="Draft a player", options=options)
             async def pick(interaction):
-                async with self.mutex:
-                    if not await self.valid(interaction): return
-                    if turn != self.turn:
-                        await interaction.response.send_message("This pick menu is outdated. Use the current draft menu.",ephemeral=True); return
-                    side = self.order[self.turn]
-                    if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
-                        await interaction.response.send_message("It is the other captain's turn.",ephemeral=True); return
-                    uid = int(select.values[0])
-                    if uid not in self.remaining_players():
-                        await interaction.response.send_message("That player has already been picked.",ephemeral=True); return
-                    if len(self.teams[side]) >= 5:
-                        await interaction.response.send_message("This team already has five players.", ephemeral=True)
-                        return
-                    self.teams[side].append(uid)
-                    self.turn += 1
-                    content = ("Teams drafted. Captains: assign your players to roles below."
-                               if self.turn == len(self.order) else self.pick_prompt())
-                    self.refresh_controls()
-                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=content,
-                        embed=self.embed(),
-                        view=self,
-                        edit=True))
-            select.callback = pick
-            self.add_item(select)
+                if turn != self.turn:
+                    await interaction.followup.send("This pick menu is outdated. Use the current draft menu.",ephemeral=True); return
+                side = self.order[self.turn]
+                if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
+                    await interaction.followup.send("It is the other captain's turn.",ephemeral=True); return
+                uid = int(interaction.data["values"][0])
+                if uid not in self.remaining_players():
+                    await interaction.followup.send("That player has already been picked.",ephemeral=True); return
+                if len(self.teams[side]) >= 5:
+                    await interaction.followup.send("This team already has five players.", ephemeral=True)
+                    return
+                self.teams[side].append(uid)
+                self.turn += 1
+                content = ("Teams drafted. Captains: assign your players to roles below."
+                           if self.turn == len(self.order) else self.pick_prompt())
+                await self.publish(interaction, content)
+            self.bind(self, select, pick)
 
     def add_setup_controls(self):
         if not self.captains:
             retry = discord.ui.Button(label="Retry Ratings", emoji="🔄", style=discord.ButtonStyle.primary)
 
             async def retry_ratings(interaction):
-                async with self.mutex:
-                    if not await self.valid_setup_control(interaction, retry):
-                        return
-                    if not is_admin_member(interaction.user):
-                        await interaction.response.send_message("Only staff can retry ratings.", ephemeral=True)
-                        return
-                    self.load_ratings()
-                    self.refresh_controls()
-                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=self.setup_content(),
-                        embed=self.embed(),
-                        view=self,
-                        edit=True))
+                if not is_admin_member(interaction.user):
+                    await interaction.followup.send("Only staff can retry ratings.", ephemeral=True)
+                    return
+                await self.load_ratings()
+                await self.publish(interaction, self.setup_content())
+                self.sync_ratings()
 
-            retry.callback = retry_ratings
-            self.add_item(retry)
+            self.bind(self, retry, retry_ratings)
             return
 
         for side in (0, 1):
             button = discord.ui.Button(label=f"Excuse Captain {side + 1}", style=discord.ButtonStyle.secondary,
                                        disabled=self.next_captain() is None)
 
-            async def excuse(interaction, side=side, button=button):
-                async with self.mutex:
-                    if not await self.valid_setup_control(interaction, button):
-                        return
-                    if not is_admin_member(interaction.user):
-                        await interaction.response.send_message("Only staff can excuse captains.", ephemeral=True)
-                        return
-                    replacement = self.next_captain()
-                    if replacement is None:
-                        await interaction.response.send_message("No eligible replacements remain.", ephemeral=True)
-                        return
-                    self.excused.add(self.captains[side])
-                    self.captains[side] = replacement
-                    self.teams[side] = [replacement]
-                    self.refresh_controls()
-                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=self.setup_content(),
-                        embed=self.embed(),
-                        view=self,
-                        edit=True))
+            async def excuse(interaction, side=side):
+                if not is_admin_member(interaction.user):
+                    await interaction.followup.send("Only staff can excuse captains.", ephemeral=True)
+                    return
+                replacement = self.next_captain()
+                if replacement is None:
+                    await interaction.followup.send("No eligible replacements remain.", ephemeral=True)
+                    return
+                self.excused.add(self.captains[side])
+                self.captains[side] = replacement
+                self.teams[side] = [replacement]
+                await self.publish(interaction, self.setup_content())
 
-            button.callback = excuse
-            self.add_item(button)
+            self.bind(self, button, excuse)
 
         start = discord.ui.Button(label="Start Draft", style=discord.ButtonStyle.success)
 
         async def begin(interaction):
-            async with self.mutex:
-                if not await self.valid_setup_control(interaction, start):
-                    return
-                if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
-                    await interaction.response.send_message("A captain or staff member must start the draft.", ephemeral=True)
-                    return
-                self.priority_captain = random.choice(self.captains)
-                self.refresh_controls()
-                await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=f'<@{self.priority_captain}>, you won the draw. Choose first pick or a side.',
-                    embed=self.embed(),
-                    view=self,
-                    edit=True))
+            if interaction.user.id not in self.captains and not is_admin_member(interaction.user):
+                await interaction.followup.send("A captain or staff member must start the draft.", ephemeral=True)
+                return
+            # A failed Discord edit must not grant a second draw on retry.
+            if self.draw is None or self.draw[0] != tuple(self.captains):
+                self.draw = (tuple(self.captains), random.choice(self.captains))
+            self.priority_captain = self.draw[1]
+            await self.publish(interaction, f'<@{self.priority_captain}>, you won the draw. Choose first pick or a side.')
 
-        start.callback = begin
-        self.add_item(start)
-
-    async def valid_setup_control(self, interaction, control):
-        if not await self.valid(interaction):
-            return False
-        if self.priority_captain is not None or control not in self.children:
-            await interaction.response.send_message("This draft setup control is no longer active.", ephemeral=True)
-            return False
-        return True
+        self.bind(self, start, begin)
 
     def add_priority_controls(self):
         choosing_priority = self.first_pick_captain is None
@@ -2210,44 +2232,37 @@ class CaptainDraftView(pcl_ui.View):
             button = discord.ui.Button(label=label, style=discord.ButtonStyle.primary)
 
             async def choose(interaction, side=side):
-                async with self.mutex:
-                    if not await self.valid(interaction): return
-                    if self.started or choosing_priority != (self.first_pick_captain is None):
-                        await interaction.response.send_message("This decision has already been made.", ephemeral=True)
-                        return
-                    if interaction.user.id != chooser and not (queue_test_mode and is_admin_member(interaction.user)):
-                        await interaction.response.send_message("Only the captain named above can make this decision.", ephemeral=True)
-                        return
-                    if side is None:
-                        self.first_pick_captain = chooser
-                        content = f"<@{other_captain}>, choose Blue Side or Red Side."
-                    else:
-                        opponent = other_captain if choosing_priority else self.priority_captain
-                        self.first_pick_captain = opponent
-                        self.captains = [chooser, opponent] if side == 0 else [opponent, chooser]
-                        self.teams = [[uid] for uid in self.captains]
-                        first_side = self.captains.index(self.first_pick_captain)
-                        other_side = 1 - first_side
-                        self.order = [first_side, other_side, other_side, first_side,
-                                      first_side, other_side, other_side, first_side]
-                        self.started = True
-                        content = self.pick_prompt()
-                    self.refresh_controls()
-                    await interaction.response.edit_message(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=content,
-                        embed=self.embed(),
-                        view=self,
-                        edit=True))
+                if self.started or choosing_priority != (self.first_pick_captain is None):
+                    await interaction.followup.send("This decision has already been made.", ephemeral=True)
+                    return
+                if interaction.user.id != chooser and not (queue_test_mode and is_admin_member(interaction.user)):
+                    await interaction.followup.send("Only the captain named above can make this decision.", ephemeral=True)
+                    return
+                if side is None:
+                    self.first_pick_captain = chooser
+                    content = f"<@{other_captain}>, choose Blue Side or Red Side."
+                else:
+                    opponent = other_captain if choosing_priority else self.priority_captain
+                    self.first_pick_captain = opponent
+                    self.captains = [chooser, opponent] if side == 0 else [opponent, chooser]
+                    self.teams = [[uid] for uid in self.captains]
+                    first_side = self.captains.index(self.first_pick_captain)
+                    other_side = 1 - first_side
+                    self.order = [first_side, other_side, other_side, first_side,
+                                  first_side, other_side, other_side, first_side]
+                    self.started = True
+                    content = self.pick_prompt()
+                await self.publish(interaction, content)
 
-            button.callback = choose
-            self.add_item(button)
+            self.bind(self, button, choose)
 
     async def valid(self, interaction):
         if captain_draft is not self or self.is_finished() or self.completed or set(player_queue) != set(self.roster) or queue_locked:
-            await interaction.response.send_message("This draft is no longer active. The queue changed.",ephemeral=True)
+            await interaction.followup.send("This draft is no longer active. The queue changed.",ephemeral=True)
             return False
         return True
 
-    def embed(self):
+    async def embed(self):
         if not self.captains:
             description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
                            "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
@@ -2258,7 +2273,7 @@ class CaptainDraftView(pcl_ui.View):
         # Re-read the approved associations on each public refresh so a
         # removed or replaced approval never survives in a draft snapshot.
         try:
-            profiles = approved_profile_urls(self.roster)
+            profiles = await asyncio.to_thread(approved_profile_urls, tuple(self.roster))
         except (psycopg.Error, RuntimeError):
             logging.warning("Could not load approved Captains Draft OP.GG links", exc_info=True)
             profiles = {}
@@ -2372,20 +2387,30 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
     draft = CaptainDraftView(channel)
     captain_draft = draft
     try:
+        await draft.load_ratings()
+        if captain_draft is not draft:
+            draft.stop()
+            return
+        draft.refresh_controls()
+        draft.sync_ratings()
         if draft.captains:
             try:
                 from draft_ranks import draft_snapshot
-                draft.solo_ranks = await draft_snapshot(approved_profile_urls(draft.roster))
+                draft.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, tuple(draft.roster)))
             except Exception:
                 # Optional display data must never prevent a draft from starting.
                 logging.warning("Captains Draft Solo/Duo lookup unavailable")
             if captain_draft is not draft:
                 draft.stop()
                 return
+        embed = await draft.embed()
+        if captain_draft is not draft:
+            draft.stop()
+            return
         draft.message = await channel.send(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content=draft.setup_content(),
-            embed=draft.embed(),
+            embed=embed,
             view=draft))
-    except (discord.HTTPException, asyncio.CancelledError):
+    except (Exception, asyncio.CancelledError):
         if captain_draft is draft:
             captain_draft = None
         draft.stop()
@@ -2618,7 +2643,6 @@ async def replace_missing_panel(channel, panel):
             return
         queue_message_id = msg.id
         save_queue_snapshot()
-        await msg.add_reaction(JOIN_EMOJI)
 
 
 async def update_queue_message():
@@ -2675,7 +2699,7 @@ async def close_check_post(check, embed):
     async with check["edit"]:
         if check["message"]:
             try:
-                await check["message"].edit(**pcl_ui.card(split=True, embed=embed,
+                await check["message"].edit(**pcl_ui.card(view=ReadyControls(closed=True), split=True, embed=embed,
                     edit=True))
             except discord.HTTPException:
                 logging.warning("Ready post unavailable for final edit")
@@ -2694,30 +2718,68 @@ def cancel_ready_check():
 
 
 class ReadyControls(discord.ui.View):
-    def __init__(self):
+    def __init__(self, *, closed=False):
         super().__init__(timeout=None)
+        for button in self.children:
+            button.disabled = closed
+
+    @staticmethod
+    def available(post):
+        controls = {c["custom_id"] for c in pcl_ui.walk(pcl_ui.components(post))
+                    if c["type"] == 2 and c.get("custom_id") and not c.get("disabled")}
+        return (post.author.id == bot.user.id
+                and {"pcl:ready:confirm", "pcl:ready:decline"} <= controls)
 
     async def respond(self, i, accept):
-        await i.response.defer(ephemeral=True, thinking=True)
-        check, uid = ready_check, i.user.id
+        check, uid, received = ready_check, i.user.id, time.time()
+        current = (check and check["message"] and check["message"].id == i.message.id
+                   and i.channel_id == queue_channel_id and uid in check["players"]
+                   and check["deadline"] and not check.get("passed"))
+        # Reserve an on-time click before the first yield. Timeout processing must
+        # not commit a miss while Discord is still acknowledging this button.
+        pending = asyncio.Event()
+        if current:
+            if received < check["deadline"]:
+                check["pending"].add(pending)
+            elif i.created_at.timestamp() < check["deadline"]:
+                check["uncertain"] = True
         text = "This ready check is no longer available to you."
-        if (bot.is_ready() and check and check["message"] and check["message"].id == i.message.id
-                and i.channel_id == queue_channel_id and check_current(check)
-                and uid in check["players"] and not check.get("passed")
-                and check["deadline"] and time.time() < check["deadline"]):
-            if accept:
-                if await confirm_ready(check, uid):
-                    text = "✅ Ready confirmed."
-            else:
-                await website_leave_queue(uid)
-                text = "You left the queue. The remaining players keep their positions."
+        try:
+            await i.response.defer(ephemeral=True, thinking=True)
+            # Membership mutation/confirmation happens before the next yield.
+            # Slow progress edits must not consume the acknowledgement grace period.
+            pending.set()
+            if current and pending in check["pending"] and check_current(check) and not check.get("passed"):
+                if not bot.is_ready():
+                    check["uncertain"] = True
+                elif accept:
+                    if await confirm_ready(check, uid, received=received):
+                        text = "✅ Ready confirmed."
+                else:
+                    await website_leave_queue(uid)
+                    text = "You left the queue. The remaining players keep their positions."
+        except asyncio.CancelledError:
+            if current:
+                check["uncertain"] = True
+            raise
+        except Exception:
+            if current:
+                check["uncertain"] = True
+            if not i.response.is_done():
+                raise
+            logging.warning("Ready interaction interrupted", exc_info=False)
+            text = "Could not verify your response. Check the current ready panel."
+        finally:
+            if current:
+                check["pending"].discard(pending)
+                pending.set()
         await i.followup.send(text, ephemeral=True)
 
-    @discord.ui.button(label="Ready", style=discord.ButtonStyle.success, custom_id="pcl:ready:confirm")
+    @discord.ui.button(label="READY", style=discord.ButtonStyle.success, custom_id="pcl:ready:confirm")
     async def ready(self, i, button):
         await self.respond(i, True)
 
-    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger, custom_id="pcl:ready:decline")
+    @discord.ui.button(label="DECLINE", style=discord.ButtonStyle.danger, custom_id="pcl:ready:decline")
     async def decline(self, i, button):
         await self.respond(i, False)
 
@@ -2729,7 +2791,7 @@ def ready_check_embed(check, title="Ready Check"):
     done = title != "Ready Check"
     embed = discord.Embed(title=f"{queue_heading()} | {title}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
         description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
-                    + ("" if done else f"\n{clock} • Ready or react {JOIN_EMOJI}. Decline leaves the queue."))
+                    + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE leaves the queue."))
     for state, label in ((False, "Waiting"), (True, "Confirmed")):
         players = [f"<@{uid}>" for uid in check["roster"] if (uid in confirmed) == state]
         if players:
@@ -2737,24 +2799,21 @@ def ready_check_embed(check, title="Ready Check"):
     return embed
 
 
-async def confirm_ready(check, uid, value=True):
-    if (not check_current(check) or not check["deadline"] or time.time() >= check["deadline"]
+async def confirm_ready(check, uid, *, received=None):
+    received = time.time() if received is None else received
+    if (not check_current(check) or not check["deadline"] or received >= check["deadline"]
             or uid not in check["players"] or check.get("passed")):
         return False
-    if value == (uid in check["confirmed"]):
+    if uid in check["confirmed"]:
         return True
-    if value:
-        check["confirmed"].add(uid)
-    else:
-        check["confirmed"].discard(uid)
+    check["confirmed"].add(uid)
+    count = len(check["confirmed"])
     if check["confirmed"] == check["players"]:
         check["event"].set()
-    else:
-        check["event"].clear()
     try:
         save_queue_snapshot()
         async with check["edit"]:
-            if check_current(check) and not check.get("passed"):
+            if check_current(check) and count == len(check["confirmed"]) and not check.get("passed"):
                 await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
     except (discord.HTTPException, psycopg.Error, OSError):
         check["uncertain"] = True
@@ -2778,7 +2837,7 @@ async def start_ready_check(channel):
         return
     check = dict(id=uuid4().hex, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
-                 event=asyncio.Event(), message=None, edit=asyncio.Lock(), uncertain=False)
+                 event=asyncio.Event(), pending=set(), message=None, edit=asyncio.Lock(), uncertain=False)
     ready_check = check
     if not check_current(check):
         ready_check = None
@@ -2790,7 +2849,6 @@ async def start_ready_check(channel):
         check["message"] = await channel.send(
             **pcl_ui.card(ready_check_embed(check), ReadyControls(),
                           allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)))
-        await check["message"].add_reaction(JOIN_EMOJI)
         if not check_current(check):
             return
         penalties.begin(channel, check)
@@ -2821,18 +2879,17 @@ async def finish_ready_check(check, channel):
                 await asyncio.wait_for(check["event"].wait(), remaining)
             except asyncio.TimeoutError:
                 break
+        if check["pending"]:
+            await asyncio.wait_for(asyncio.gather(*(p.wait() for p in check["pending"])), timeout=5)
         if not check_current(check):
             if ready_check is check:
                 cancel_ready_check()
             return
         if check["confirmed"] == check["players"]:
             async with check["edit"]:
-                await check["message"].edit(**pcl_ui.card(embed=ready_check_embed(check, 'Everyone Is Ready'),
+                await check["message"].edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=ready_check_embed(check, 'Everyone Is Ready'),
                     edit=True))
             if not check_current(check):
-                return
-            if check["confirmed"] != check["players"]:
-                check["task"] = asyncio.create_task(finish_ready_check(check, channel))
                 return
             check["passed"] = True
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
@@ -2844,18 +2901,15 @@ async def finish_ready_check(check, channel):
                 ready_check = None
             return
 
-        # Reconcile a lost gateway delivery conservatively. Never count a late
-        # reaction as a confirmation or penalize an uncertain opportunity.
+        # Confirmations are monotonic within one generation. Only an intact
+        # panel and uninterrupted delivery establish an enforceable timeout.
         await channel.fetch_message(check["panel"])
-        post = await channel.fetch_message(check["message"].id)
-        reaction = discord.utils.find(lambda r: str(r.emoji) == JOIN_EMOJI and r.me, post.reactions)
-        if not reaction or not bot.is_ready() or check["uncertain"]:
-            raise ValueError("Interrupted ready check")
-        reacted = {user.id async for user in reaction.users(limit=None)}
-        if check["uncertain"] or (reacted & check["players"]) - check["confirmed"]:
-            raise ValueError("Reaction delivery uncertain")
+        async with check["edit"]:
+            post = await channel.fetch_message(check["message"].id)
         if not check_current(check):
             return
+        if not ReadyControls.available(post) or not bot.is_ready() or check["uncertain"]:
+            raise ValueError("Interrupted ready check")
         # No yields from validation through durable commit and in-memory swap.
         if not all(promotion_eligible(uid, p) for uid, p in player_queue.items()):
             raise ValueError("Eligibility changed")
@@ -2961,11 +3015,6 @@ async def create_queue_message_unlocked(channel, replace_existing=True, duration
         view=QueueTeamsView()))
     queue_message_id = msg.id
     queue_channel_id = channel.id
-
-    try:
-        await msg.add_reaction(JOIN_EMOJI)
-    except Exception as e:
-        print(f"Could not add join reaction to queue message: {e}")
 
     restart_queue_expire_task()
     await update_queue_message()
@@ -3766,7 +3815,7 @@ async def retire_interrupted(check):
     if channel:
         try:
             message = await channel.fetch_message(check["message"])
-            await message.edit(**pcl_ui.card(embed=discord.Embed(title='Ready Check Expired', description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
+            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title='Ready Check Expired', description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
                 edit=True))
         except discord.HTTPException:
             logging.warning("Interrupted check post unavailable")
@@ -4397,7 +4446,7 @@ async def queuepost(ctx, duration: str = None):
     except Exception as e:
         print(f"Queuepost error: {e}")
 
-        await ctx.send(**pcl_ui.card(embed=discord.Embed(title='Queue Post Error', description='The bot could not create the queue post. Check that it has permission to send messages, embed links, and add reactions in this channel.', color=COLOR_ERROR)))
+        await ctx.send(**pcl_ui.card(embed=discord.Embed(title='Queue Post Error', description='The bot could not create the queue post. Check that it has permission to send messages, embed links, and read message history in this channel.', color=COLOR_ERROR)))
 
 
 @bot.command()
@@ -4435,111 +4484,6 @@ async def setqueuetime(ctx, duration: str):
         f"The current queue will expire in **{format_queue_duration(duration_seconds)}** or after 1 hour without signup activity.",
         COLOR_SUCCESS
     )
-
-
-@bot.event
-async def on_raw_reaction_add(payload):
-    check = ready_check
-    if check and check["message"] and payload.message_id == check["message"].id:
-        if str(payload.emoji) == JOIN_EMOJI:
-            await confirm_ready(check, payload.user_id)
-        return
-    if payload.user_id == bot.user.id:
-        return
-
-    if str(payload.emoji) != JOIN_EMOJI:
-        return
-
-    guild = bot.get_guild(payload.guild_id)
-    member = guild.get_member(payload.user_id)
-
-    if member is None:
-        return
-
-    if payload.message_id != queue_message_id:
-        return
-
-    player = get_player(payload.user_id)
-
-    if not player:
-        channel = bot.get_channel(payload.channel_id)
-        await channel.send(**pcl_ui.card(embed=discord.Embed(title='Signup Required', description=f'{member.mention}, use `/signup` before joining the queue.', color=COLOR_WARNING)))
-        return
-
-    try:
-        result = add_to_queue_or_waitlist(payload.user_id, player, member)
-    except ValueError as exc:
-        try:
-            await member.send(str(exc))
-        except discord.HTTPException:
-            pass
-        channel = bot.get_channel(payload.channel_id)
-        if channel:
-            try:
-                message = await channel.fetch_message(payload.message_id)
-                await message.remove_reaction(JOIN_EMOJI,member)
-            except discord.HTTPException:
-                pass
-        return
-    touch_queue_activity()
-
-    if result in ["waitlist", "waitlist_locked"]:
-        channel = bot.get_channel(payload.channel_id)
-        if channel:
-            reason = (
-                "the queue is currently locked"
-                if result == "waitlist_locked"
-                else "the active queue is full"
-            )
-            await channel.send(**pcl_ui.card(embed=discord.Embed(title='Added to Waitlist', description=f'{member.mention}, {reason}, so you were automatically added to the waitlist.', color=COLOR_WARNING)))
-
-    await update_queue_message()
-
-
-@bot.event
-async def on_raw_reaction_remove(payload):
-    check = ready_check
-    if check and check["message"] and payload.message_id == check["message"].id:
-        if str(payload.emoji) == JOIN_EMOJI:
-            await confirm_ready(check, payload.user_id, False)
-        return
-    if payload.user_id == bot.user.id:
-        return
-
-    if str(payload.emoji) != JOIN_EMOJI:
-        return
-
-    if payload.message_id != queue_message_id:
-        return
-
-    removed_from_active = False
-    removed_from_waitlist = False
-
-    if payload.user_id in player_queue:
-        if queue_locked:
-            await update_queue_message()
-            return
-
-        del player_queue[payload.user_id]
-        cancel_ready_check()
-        removed_from_active = True
-
-    if payload.user_id in waitlist_queue:
-        del waitlist_queue[payload.user_id]
-        removed_from_waitlist = True
-
-    if removed_from_active:
-        promoted_player = promote_next_waitlisted_player()
-
-        if promoted_player and queue_channel_id:
-            channel = bot.get_channel(queue_channel_id)
-            if channel:
-                await channel.send(**pcl_ui.card(embed=discord.Embed(title='Waitlist Promotion', description=f"**{promoted_player['name']}** was automatically moved into the active queue.", color=COLOR_SUCCESS)))
-
-    if removed_from_active or removed_from_waitlist:
-        touch_queue_activity()
-
-    await update_queue_message()
 
 
 @bot.command(name="queue")
@@ -6082,7 +6026,7 @@ async def generate_teams(ctx, drafted=None):
             })
         except riot.RiotError as exc:
             await send_embed(ctx, "Tournament Setup Needed", str(exc), COLOR_WARNING)
-            return
+            return False
 
     last_blue_team = best_blue
     last_red_team = best_red
