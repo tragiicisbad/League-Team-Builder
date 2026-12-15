@@ -145,7 +145,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Live acceptance pending for 70xrightt-onboarding-preview-01, 70xrightt-onboarding-apply-01, 70xrightt-edit-peak-01 and the staff OP.GG override.
 - Goal — Verify private previews, adjustments, manual review, editor refresh, sandbox isolation and ticket completion in an isolated guild with a disposable database.
 - Done when — Follow the [runbook](../docs/native-tickets.md#staff-ratings-and-verification), including role hierarchy failure, retry after restart, simultaneous staff actions, checklist recovery, private activity, the missing-OP.GG override and an active draft with unchanged eligibility order.
-- Notes — Check manual closure as well as the five-minute verification countdown. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
+- Notes — Check manual closure as well as the five-minute verification countdown. Check that voluntary Secondary Fill suggests peak on primary and two divisions below on every other role, floored at Iron IV. Master+ deductions and history retrieval remain undecided.
 
 #### 70xrightt-onboarding-auto-01 — Verify eligible players automatically
 - Status — Deferred pending reliable ranked history, account identification and approved verification rules.

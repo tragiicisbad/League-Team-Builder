@@ -26,6 +26,20 @@ class PeakRatingTests(unittest.TestCase):
                                  {role: RANK_RATINGS[rank] for role, rank in expected.items()})
                 self.assertEqual(result.secondary, 'ADC')
 
+    def test_secondary_fill_includes_avoided_lane_across_tiers_and_floor(self):
+        for peak in STANDARD_RANKS:
+            tier, division = peak.split()
+            for primary, avoided in permutations(ROLES, 2):
+                with self.subTest(peak=peak, primary=primary, avoided=avoided):
+                    player = dict(primary_role=primary, secondary_role=" fill ", avoided_role=avoided)
+                    result = calculate_peak_proposal(42, player, tier, division=division)
+                    self.assertFalse(result.review_reasons)
+                    expected = {r: max(0, RANK_RATINGS[peak] - (0 if r == primary else 200))
+                                for r in ROLES}
+                    self.assertEqual({lane.role: lane.rating for lane in result.lanes}, expected)
+                    for lane in result.lanes:
+                        self.assertEqual(RANK_RATINGS[lane.rank], expected[lane.role])
+
     def test_every_standard_rank_and_lane_pair(self):
         for peak in STANDARD_RANKS:
             tier, division = peak.split()

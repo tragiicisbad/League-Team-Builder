@@ -121,8 +121,8 @@ def calculate_peak_proposal(player_id, player, tier, *, division=None, lp=None):
             reasons.append("The saved primary and secondary roles are missing or invalid.")
         if primary == secondary and primary is not None:
             reasons.append("The player selected the same primary and secondary role.")
-        if "Fill" in (primary, secondary) or player.get("forced_fill_secondary"):
-            reasons.append("Fill requires manual review until its rating policy is approved.")
+        if primary == "Fill" or player.get("forced_fill_secondary"):
+            reasons.append("Primary Fill or a matchmaking override requires manual rating review.")
         if (raw_avoid is not None and str(raw_avoid).strip().lower() not in ("", "none")
                 and avoided not in ROLES):
             reasons.append("The saved avoided role is invalid.")
@@ -132,7 +132,9 @@ def calculate_peak_proposal(player_id, player, tier, *, division=None, lp=None):
     lanes = ()
     if not reasons:
         index = STANDARD_RANKS.index(peak_rank)
-        ranks = {role: STANDARD_RANKS[max(0, index - (0 if role == primary else 2 if role == secondary else 4))]
-                 for role in ROLES}
+        ranks = {}
+        for role in ROLES:
+            deduction = 0 if role == primary else 2 if secondary in (role, "Fill") else 4
+            ranks[role] = STANDARD_RANKS[max(0, index - deduction)]
         lanes = tuple(LaneProposal(role, rank, RANK_RATINGS[rank]) for role, rank in ranks.items())
     return PeakProposal(player_id, peak_rank, peak_rating, primary, secondary, avoided, minimum, lanes, tuple(reasons))
