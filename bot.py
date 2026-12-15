@@ -35,6 +35,7 @@ from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
 import achievement_discord
+import achievement_notifications
 from history_recovery_discord import register_history
 from relationship_discord import PlayerView, register_relationships
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
@@ -3513,6 +3514,7 @@ async def on_ready():
     setup_database()
     mayram_ratings.setup()
     riot.setup()
+    achievement_notifications.start(bot)
     start_native_tickets()
     start_membership_monitor()
     opgg_submission_service.start()
