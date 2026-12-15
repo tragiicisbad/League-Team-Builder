@@ -261,6 +261,8 @@ def setup_database():
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
     setup_approved_profiles(cursor)
+    from seasonal_title_storage import setup as setup_titles
+    setup_titles(cursor)
     conn.commit()
     conn.close()
 
@@ -535,7 +537,15 @@ def drop_all_role_ratings_to_nearest_hundred():
 
 
 
-def full_season_rollover(season_name="Season 1"):
+def full_season_rollover(season_name, *, gid, members, token, actor):
+    from seasonal_title_storage import finalize
+    with connect() as conn:
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        finalize(conn, season_name, stamp, gid, members, token, actor)
+        return _archive_season(conn, season_name, stamp)
+
+
+def _archive_season(conn, season_name, archived_at):
     """
     Full season rollover:
     1. Archives current player standings into season_player_history.
@@ -547,11 +557,7 @@ def full_season_rollover(season_name="Season 1"):
 
     It does not delete player profiles.
     """
-    conn = connect()
     cursor = conn.cursor()
-
-    archived_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-
     cursor.execute("""
         INSERT INTO season_player_history (
             season_name, archived_at,
@@ -644,9 +650,6 @@ def full_season_rollover(season_name="Season 1"):
     deleted_matches = cursor.rowcount
 
     cursor.execute("ALTER SEQUENCE matches_id_seq RESTART WITH 1")
-
-    conn.commit()
-    conn.close()
 
     return {
         "season_name": season_name,

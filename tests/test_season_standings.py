@@ -1,24 +1,199 @@
 import unittest
-from season_standings import season_leaders, build_standings_embed
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+from fractions import Fraction
+from pathlib import Path
+import discord
+from discord.ext import commands
+from seasonal_titles import Standing, TITLES, calculate, winners
+import seasonal_title_discord as ui
+import seasonal_title_admin as admin
+from player_relationships import Game
+from player_analytics import CURRENT
 
 
-class SeasonStandingsTests(unittest.TestCase):
-    def test_winrate_minimum_and_ties(self):
-        rows = [(1,1200,1,0,10),(2,1500,8,2,100),(3,1400,4,1,100)]
-        categories = season_leaders(rows)
-        self.assertEqual([p['id'] for p in categories[0][1]],['2','3'])
-        self.assertEqual([p['id'] for p in categories[1][1]],['2'])
-        self.assertEqual([p['id'] for p in categories[2][1]],['2'])
-        self.assertEqual([p['id'] for p in categories[3][1]],['2'])
-        self.assertEqual([p['id'] for p in categories[4][1]],['2','3'])
+def board(i=0):
+    return dict(
+        name="S" * 80,
+        id=str(i),
+        archived="2026-02-12" if i else "",
+        games=25,
+        participants=10,
+        awards=winners([Standing(7, 2500, 20, 5, 300, 10, 2), Standing(8, 900, 5, 20, -300, 2, 10)]),
+    )
 
-    def test_reset_season_has_no_leaders(self):
-        self.assertTrue(all(not leaders for _,leaders,_ in season_leaders([(1,2000,0,0,0)])))
-        self.assertEqual(len(build_standings_embed([]).fields),5)
 
-    def test_no_positive_gains_has_no_rating_gain_winner(self):
-        self.assertFalse(season_leaders([(1,1000,0,5,-100)])[4][1])
+class Rules(unittest.TestCase):
+    def test_exactly_ten_and_independent(self):
+        a = board()["awards"]
+        self.assertEqual(len(a), 10)
+        self.assertEqual(
+            [k for k, v in a.items() if v["uid"] == 8], ["liability", "inter", "freefall", "cursed"]
+        )
+        self.assertTrue(
+            all(
+                a[k]["uid"] == 7
+                for k in ("champion", "conqueror", "prodigy", "grinder", "climber", "unstoppable")
+            )
+        )
 
-    def test_ties_fit_discord_fields(self):
-        embed = build_standings_embed([(i,1000,5,0,50) for i in range(100)])
-        self.assertTrue(all(len(field.value) <= 1024 for field in embed.fields))
+    def test_zero_and_signs(self):
+        self.assertTrue(all(v["uid"] is None for v in winners([Standing(1, 5000)]).values()))
+        a = winners([Standing(1, 10, 0, 1, 0)])
+        for key in ("conqueror", "unstoppable", "freefall", "climber", "liability", "prodigy"):
+            self.assertIsNone(a[key]["uid"])
+
+    def test_threshold_and_exact(self):
+        for k in ("prodigy", "liability"):
+            self.assertIsNone(winners([Standing(1, 10, 18, 1)])[k]["uid"])
+            self.assertEqual(winners([Standing(1, 10, 19, 1), Standing(2, 10, 10, 9)])[k]["uid"], 1)
+        a = winners([Standing(1, 2000, 10001, 10001), Standing(2, 800, 10001, 10000)])
+        self.assertEqual(a["prodigy"]["uid"], 2)
+        self.assertEqual(a["liability"]["uid"], 1)
+
+    def test_every_ordering_key(self):
+        for delta in (7, -7):
+            p = Standing(1, 2000, 15, 5, delta, 6, 4)
+            r = Fraction(3, 4)
+            expected = [
+                (2000, 15, r, 20),
+                (15, r, 2000),
+                (r, 20, 15, 2000),
+                (20, 15, 2000),
+                (-r, 20, 5),
+                (5, -r, 20),
+                (7, r, 15) if delta > 0 else None,
+                (7, 5, -r) if delta < 0 else None,
+                (6, 15, r),
+                (4, 5, -r),
+            ]
+            self.assertEqual([f(p) for _, _, f in TITLES.values()], expected)
+
+    def test_incumbent_then_attainment_then_id(self):
+        a, b = Standing(5, 900, 1), Standing(3, 900, 1)
+        self.assertEqual(winners([a, b])["conqueror"]["uid"], 3)
+        a.attained["conqueror"] = "2026-01-02"
+        b.attained["conqueror"] = "2026-01-03"
+        self.assertEqual(winners([b, a])["conqueror"]["uid"], 5)
+        self.assertEqual(winners([a, b], winners([b]))["conqueror"]["uid"], 3)
+        a.w = 2
+        self.assertEqual(winners([a, b], winners([b]))["conqueror"]["uid"], 5)
+        a.w = 0
+        self.assertEqual(winners([a, b], winners([a]))["conqueror"]["uid"], 3)
+
+    def test_no_placement_or_manual_delta_credit(self):
+        game = Game(CURRENT, 1, "2026-05-01 12:00", "blue", tuple(range(1, 11)), ())
+        for delta in (0, 1000, None):
+            report = calculate([(1, 2000, 1, 0, delta)], [(None, game, "native")])
+            self.assertIsNone(report["awards"]["climber"]["uid"])
+        report = calculate([(1, 2000, 1, 0, 30)], [(None, game, "native")])
+        self.assertEqual(report["awards"]["climber"]["uid"], 1)
+
+    def test_recovered_gaps_unsupported_and_observed_maxima(self):
+        games = [
+            (None, Game(CURRENT, i, f"2026-02-{i:02}", w, tuple(range(1, 11)), ()), "recovered")
+            for i, w in enumerate(["red"] * 3 + ["blue"] * 4 + ["red", "blue"], 1)
+        ]
+        rows = [(1, 900, 5, 4, 30)]
+        report = calculate(rows, games + [(None, None, "unsupported")])
+        self.assertEqual(report["games"], 9)
+        self.assertEqual(report["awards"]["unstoppable"]["best"], 4)
+        self.assertEqual(report["awards"]["cursed"]["worst"], 3)
+        for status in ("legacy", "stale", "conflict", "invalid"):
+            games[4] = (None, None, status)
+            report = calculate(rows, games)
+            self.assertIsNone(report["awards"]["unstoppable"]["uid"])
+            self.assertIsNone(report["awards"]["climber"]["uid"])
+            self.assertEqual(len(calculate(rows, games, historical=True)["unavailable"]), 10)
+
+
+class Discord(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.ctx = NS(author=NS(id=7), guild=NS(get_member=lambda uid: None))
+        self.data = [board(i) for i in range(41)]
+
+    async def test_profile_and_hall(self):
+        with patch.object(ui, "boards", AsyncMock(return_value=self.data)):
+            self.assertFalse(await ui.profile_text(999, None))
+            value = await ui.profile_text(7, None)
+            self.assertIn("Provisional", value)
+            self.assertLess(len(value), 1024)
+        view = ui.BoardView(self.ctx, "live")
+        for mode in ["live", "past", "hall", "all", "rules", "champion", ("record", 7)]:
+            view.move(mode)
+            e = view.draw(self.data)
+            self.assertLess(len(e), 6000)
+            self.assertLessEqual(len(view.children), 25)
+            self.assertTrue(all(len(getattr(item, "options", [])) <= 25 for item in view.children))
+            if mode == "all":
+                self.assertIn("240 finalized", e.description)
+            if mode == "champion":
+                self.assertIn("40", e.fields[0].name)
+                self.assertIn("Page 1 / 5", e.footer.text)
+        self.assertIn("240 finalized", e.description)
+        self.assertEqual(len(ui.board_embed(board(1), True).fields), 10)
+
+    async def test_authorization_expiry_and_stale_control(self):
+        run = AsyncMock()
+        for actor, auth, expires in [(9, True, False), (7, False, False), (7, True, True), (7, True, False)]:
+            v = admin.Private(self.ctx, [(discord.Embed(), "Confirm", run)])
+            v.render()
+            button = v.children[0]
+            if expires:
+                v.expires = 0
+            i = NS(user=NS(id=actor), response=AsyncMock(), edit_original_response=AsyncMock())
+            with patch.object(admin, "authorized", AsyncMock(return_value=auth)):
+                await button.callback(i)
+                await button.callback(i)
+        run.assert_awaited_once()
+
+    async def test_eligible_accounts(self):
+        guild = NS(id=10, chunked=True, unavailable=False, roles=[NS(name="Verified")])
+        guild.members = [
+            NS(id=1, bot=True, roles=guild.roles),
+            NS(id=2, bot=False, roles=[]),
+            NS(id=3, bot=False, roles=guild.roles),
+        ]
+        with patch.object(ui.database, "membership_guild_id", return_value=10):
+            self.assertEqual(ui.members(guild), [3])
+            guild.chunked = False
+            with self.assertRaises(ui.store.Changed):
+                ui.members(guild)
+
+    async def test_late_history_page_has_valid_controls(self):
+        view = ui.BoardView(self.ctx, "champion")
+        view.page = 4
+        view.draw(self.data)
+        for child in view.children:
+            if isinstance(child, discord.ui.Select):
+                self.assertGreater(len(child.options), 0)
+        self.assertTrue(all(len(row["components"]) <= 5 for row in view.to_components()))
+        self.assertLessEqual(len(view.to_components()), 5)
+
+    async def test_admin_preview_private_and_read_only(self):
+        self.ctx.author.send = AsyncMock()
+        with (
+            patch.object(admin, "authorized", AsyncMock(return_value=True)),
+            patch.object(
+                admin,
+                "boards",
+                AsyncMock(return_value=[dict(self.data[0], version=1, issues={}, unavailable=[])]),
+            ) as load,
+        ):
+            await admin.panel(self.ctx, "preview")
+            load.assert_awaited_once_with(self.ctx.guild, False)
+        view = self.ctx.author.send.call_args.kwargs["view"]
+        self.assertEqual([item.label for item in view.children], ["Close"])
+
+    async def test_registry_and_retirement(self):
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+        ui.register(bot)
+        self.assertEqual(
+            set(bot.all_commands),
+            set(
+                "help title titles hof halloffame seasonalaudit seasonalpreview seasonalstatus seasonalbackfill seasonalannounce seasonalrefresh".split()
+            ),
+        )
+        self.assertTrue(callable(bot.staff_dashboard_seasonal_titles.read))
+        self.assertNotIn("achievement", Path("bot.py").read_text(encoding="utf8").lower())
+        self.assertFalse(list(Path(".").glob("achievement_*.py")))

@@ -129,7 +129,14 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
         channel.name = "standings"
         guild.text_channels = [channel]
         board = season_standings.SeasonStandings(SimpleNamespace(get_guild=lambda uid: guild))
-        await board.update()
+        # This SQLite fixture has no recovered roster. Supply the eligible SQL rows to the engine.
+        from seasonal_titles import winners, Standing
+        with self.connect() as db:
+            stats = [Standing(*r) for r in db.execute(f"""SELECT discord_id,rating,wins,losses,
+                     season_rating_change FROM players p WHERE {database.DISCORD_LEADERBOARD_PLAYER}""", (10,))]
+        current = dict(name="Current season", archived="", awards=winners(stats), games=10, participants=len(stats))
+        with patch("season_standings.boards", AsyncMock(return_value=[current])):
+            await board.update()
         embed = next(iter(channel.messages.values())).embeds[0]
         self.assertNotIn("<@30>", str(embed.to_dict()))
         self.assertIn("<@32>", str(embed.to_dict()))
