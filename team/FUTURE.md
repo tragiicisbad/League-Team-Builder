@@ -14,14 +14,14 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
-The projects below are in delivery order within each priority group. Claim a project separately before starting work. The live checks and investigations below remain open. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
+The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the [owner acceptance record](CHANGELOG.md#owner-acceptance-2026-12-15) for signed-off features. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
 ### High priority — next projects
 
 #### 70xrightt-tickets-cutover-01 — Complete Tickety retirement
-- Status — Retirement approved. Operational completion pending verification.
+- Status — Native ticket functionality accepted. Operational cutover remains open.
 - Priority — High
-- Goal — Fully replace Tickety with native PCL tickets. The project administrator approved retirement. Production removal remains unverified.
+- Goal — Fully replace Tickety with native PCL tickets. The owner approved retirement. Staff still need to account for open cases and transcript retention before closing the cutover.
 - Operational checklist
   - [ ] Confirm native registration intake, staff verification and administrator self-management.
   - [ ] Confirm five-minute verification closure, private transcript archival before automatic channel deletion, and recovery across restarts and failed operations.
@@ -29,7 +29,7 @@ The projects below are in delivery order within each priority group. Claim a pro
   - [ ] Confirm rollback readiness and staffing. Switch intake and retire remaining Tickety intake panels.
   - [ ] Verify native ticket operation independently. Only after successful cutover, remove remaining Tickety dependencies and repeat the independent checks.
 - Done when — Staff record successful independent intake through closure and recovery, account for every outstanding case and confirm continued access to old transcripts.
-- Dependencies — `70xrightt-tickets-pilot-01`, `70xrightt-onboarding-acceptance-01`, `70xrightt-admin-self-acceptance-01` and the [rollback checkpoint](https://github.com/tragiicisbad/League-Team-Builder/tree/rollback/pre-ticket-system-2026-12-13). Additional ticket categories are optional.
+- Dependencies — [Owner sign-off recorded](CHANGELOG.md#owner-acceptance-2026-12-15). Preserve the [rollback checkpoint](https://github.com/tragiicisbad/League-Team-Builder/tree/rollback/pre-ticket-system-2026-12-13). Additional ticket categories are optional.
 - Open decisions — Assign cutover and rollback operators and choose migration or completion in place for each remaining case.
 
 ### Medium priority
@@ -72,45 +72,16 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Dependencies — Native pilot findings, `ticketing.py` and category-specific access planning. No additional category is required to retire Tickety.
 - Open decisions — Whether to add any categories, which to prioritize and how to protect sensitive reports and appeals.
 
-## Existing acceptance, investigations and other proposals
+## Investigations, policy and other proposals
 
-Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
-
-### Cross-feature acceptance
-
-#### 70xrightt-staff-audit-acceptance-01 — Audit Center private acceptance
-- Status — Live acceptance
-- Goal — Exercise the [isolated Discord checklist](../docs/staff-audit.md#isolated-discord-acceptance) with synthetic records.
-- Done when — Staff-only access, revoked permissions, silent self-actions, private CSV, linked reversal conflicts, role retry, season navigation and retention diagnostics pass on desktop and mobile. No production reversal or purge.
-
-#### 70xrightt-preseason-acceptance-01 — Season Management live acceptance
-- Status — Live acceptance
-- Goal — Follow the [isolated checklist](../docs/season-management.md#isolated-acceptance) before authorized staff configure the actual season.
-- Done when — Desktop and mobile navigation, overdue standings, authorized typed submission, denied moderator, archive review and interrupted delivery recovery are verified in a test guild. Production rollover and Wrapped release remain separate operator actions.
-
-#### 70xrightt-admin-self-acceptance-01 — Isolated administrator self-management
-- Status — Live acceptance
-- Goal — Validate [administrator self-management](../docs/admin-self-management.md) in a test guild with disposable data.
-- Done when — Owner, Administrator and Admin can finish their own registration. Revoked roles and non-admin self-actions fail. Confirm private audit, countdown, archive failure and recovery before any live use.
-
-#### 70xrightt-command-directory-acceptance-01 — Discord directory pilot
-- Status — Live acceptance
-- Goal — Confirm separate-category adoption, reviewed repairs and rollback, explicit channel creation, desktop and mobile rendering, read-only permissions and private access in an isolated guild.
-- Done when — Complete the [directory acceptance checks](../docs/command-directory.md) and record compact layout, legacy card migration, private examples, restart, redaction, reclassification and repair results without player data.
-- Notes — A Discord Administrator must explicitly confirm setup after deployment.
-
-#### 70xrightt-discord-ui-acceptance-01 — Components V2 Discord acceptance
-- Status — Live acceptance
-- Goal — Verify an isolated upgrade with desktop and mobile clients.
-- Done when — Complete [the checklist](../docs/ui-modernization.md) including repeated reconnects, private permission checks and archival. Record results without player data.
-- Notes — Keep real queues and tickets untouched. No rollout during active games.
+Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover remaining work.
 
 ### Queue operations
 
-#### 70xrightt-queue-recovery-acceptance-01 — Isolated queue acceptance and enforcement approval
-- Status — Live acceptance and policy decision required.
-- Goal — Verify priority recovery, fresh confirmations and private staff actions in a test guild. Keep enforcement off by default.
-- Done when — Exercise the [queue walkthrough](../docs/queue-recovery.md) with web and button-only Discord signups, verify slow and repeated Captains Draft interactions, test history-only results, delivery repair and idle launcher replacement across game modes, confirm access and notification privacy, and record the team decision on the rolling warning, cooldown and mandatory-review schedule.
+#### 70xrightt-queue-recovery-acceptance-01 — Decide queue enforcement policy
+- Status — Feature accepted by the owner on 2026-12-15. Policy decision required.
+- Goal — Agree on the rolling warning, cooldown and mandatory-review schedule. Keep enforcement off by default.
+- Done when — Record the team decision and any separate authorization to enable enforcement. See the [queue walkthrough](../docs/queue-recovery.md).
 
 ### Captains Draft
 
@@ -127,12 +98,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Notes — Review `CaptainDraftView` and queue recovery in `bot.py`. Decide whether recovering an interrupted draft is preferable to starting a new one.
 
 ### Player onboarding and ratings
-
-#### 70xrightt-onboarding-acceptance-01 — Exercise staff ratings and role recovery
-- Status — Live acceptance pending for 70xrightt-onboarding-preview-01, 70xrightt-onboarding-apply-01, 70xrightt-edit-peak-01 and the staff OP.GG override.
-- Goal — Verify private previews, adjustments, manual review, editor refresh, sandbox isolation and ticket completion in an isolated guild with a disposable database.
-- Done when — Follow the [runbook](../docs/native-tickets.md#staff-ratings-and-verification), including role hierarchy failure, retry after restart, simultaneous staff actions, checklist recovery, private activity, the missing-OP.GG override and an active draft with unchanged eligibility order.
-- Notes — Check manual closure as well as the five-minute verification countdown. Check that voluntary Secondary Fill suggests peak on primary and two divisions below on every other role, floored at Iron IV. Master+ deductions and history retrieval remain undecided.
 
 #### 70xrightt-onboarding-auto-01 — Verify eligible players automatically
 - Status — Deferred pending reliable ranked history, account identification and approved verification rules.
@@ -152,13 +117,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Document account identity and region continuity, opt-in or retention decisions, polling cadence, quotas, history gaps, and whether the API access terms permit the design.
 - Notes — Reuse `riot_integration.py` and the [provider findings](../docs/ranked-history.md). Polling can miss short-lived peaks and cannot backfill the period before collection began. A highest observed rank does not satisfy the confirmed-peak gate for automatic verification.
 
-### Native tickets and operational acceptance
-
-#### 70xrightt-tickets-pilot-01 — Run isolated native ticket acceptance
-- Status — Implemented on `main`, live acceptance pending. High priority.
-- Goal — Prove the merged workflow with an isolated Discord guild and PostgreSQL database before a production cutover.
-- Done when — Verify creation, channel permissions, progressive signup in both orders, private OP.GG form, direct Verify and countdown cancellation on restored tickets, OP.GG deduplication and manual-review routing, claims, staff-only closure, automatic channel deletion after private archival, staff logs, transcripts, departure cleanup, and restart recovery. Exercise transcript and deletion failures across restarts, verify a replacement ticket survives recovery, and test a departing member who rejoins. Include the [return review acceptance checks](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery) for eligibility, reassessment, staff checks and interrupted role grants. Record results from the actual pilot configuration.
-- Notes — [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3), [PR #4](https://github.com/tragiicisbad/League-Team-Builder/pull/4) and [PR #5](https://github.com/tragiicisbad/League-Team-Builder/pull/5) are merged. Local PostgreSQL 17 smoke checks passed, including the upgrade from the PR #4 schema. Live Discord acceptance remains outstanding. Follow the [native tickets runbook](../docs/native-tickets.md). Keep Tickety available through pilot verification and follow `70xrightt-tickets-cutover-01` for approved retirement.
+### Native tickets
 
 #### 70xrightt-tickets-access-01 — Add participant controls and category-specific access
 - Status — Proposed.
@@ -171,40 +130,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Let authorized administrators manage panels, categories, support roles, activity destinations, transcript destinations, welcome messages, and approved reminder and closure settings where practical.
 - Done when — Configuration is validated, permission-checked and auditable. Administrators can see current settings, and invalid destinations cannot expose activity or transcripts.
 - Notes — `!ticketpanel publish` and `disable` already exist; settings come from `.env.example` variables. Decide which settings remain environment-managed and when Discord changes take effect.
-
-#### 70xrightt-staff-dashboard-acceptance-01 — Private dashboard acceptance
-- Status — Pending authorized isolated Discord acceptance.
-- Goal — Validate mobile navigation, permissions, recovery, audit and cross-feature controls using fictional operations.
-- Done when — Include interaction recovery for 70xrightt-staff-dashboard-fix-01 and the in-place upgrade, mobile layout, Review counts and redaction checks for 70xrightt-staff-dashboard-v2-01. Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
-- Notes — The dashboard covers the reporting investigation in 70xrightt-tickets-metrics-01. First response, original registration dates and moderator activity season boundaries lack authoritative timestamps. Agree on prospective measurement before adding them.
-
-### Player profiles, statistics, and progression
-
-#### 70xrightt-stats-season-acceptance-01 — Private Wrapped pilot
-- Status — Live acceptance
-- Goal — Validate owner-only stories, admin-only synthetic preview and manual release on Discord desktop and mobile.
-- Done when — Complete the [isolated checks](../docs/pcl-wrapped.md), including prior releases, withdrawal, redeployment, permission changes, attachment privacy and coverage checks before an authorized rollover.
-- Notes — No automatic release or historical backfill. Production rollout, rollover and announcement need separate authorization.
-
-#### 70xrightt-seasonal-titles-acceptance-01 — Verify seasonal standings and archives
-- Status — Isolated desktop and mobile acceptance pending.
-- Goal — Compare official GP across winrates, profiles, titles and private player audit. Check incomplete membership, peak streak rollback, rollover, archive integrity, publication permissions and dashboard integration.
-- Done when — Complete the [isolated walkthrough](../docs/seasonal-title-administration.md#acceptance-in-an-isolated-guild). Deployment, live rollover, ceremony publication and legacy data cleanup require separate approval.
-
-#### 70xrightt-stats-history-acceptance-01 — Validate private recovery and provisional relationships
-- Status — Isolated Discord acceptance pending.
-- Goal — Exercise staff DMs, Quick Review, solo self-confirmation, exclusions, private player selection, staged corrections, batch confirmation, revocation, rollover and provisional navigation with fictional data.
-- Done when — Complete the [recovery walkthrough](../docs/historical-identity-recovery.md#desktop-and-mobile-acceptance) on desktop and mobile. Production audit and approval remain separate.
-
-#### 70xrightt-stats-relationships-acceptance-01 — Verify Synergy & Rivals in Discord
-- Status — Isolated desktop and mobile acceptance pending for 70xrightt-stats-relationships-01.
-- Goal — Verify [five integrated profile destinations](../docs/player-analytics.md#desktop-and-mobile-acceptance) for 70xrightt-profile-v2-01, all relationship views, filters, low samples, historical exclusions, membership and public-link changes.
-- Done when — Complete the [relationship walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) using fictional history.
-
-#### 70xrightt-opgg-setup-acceptance-01 — Verify setup recovery in an isolated guild
-- Status — Live acceptance pending for 70xrightt-opgg-setup-fix-01.
-- Goal — Verify private diagnostics, partial setup recovery and member access in Discord with a disposable database.
-- Done when — Complete the [isolated walkthrough](../docs/opgg-submissions.md#isolated-acceptance-walkthrough), including denied access, closed DMs, restart and repeated setup. Record sanitized evidence for any remaining live blocker.
 
 ### Riot API and game integration
 
