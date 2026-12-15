@@ -39,7 +39,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Notes — Keep ticket closure manual. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
 
 #### 70xrightt-onboarding-auto-01 — Verify eligible players automatically
-- Status — Confirmed long-term objective. High priority after prerequisites.
+- Status — Deferred pending reliable ranked history, account identification and approved verification rules.
 - Goal — When reliable evidence and all eligibility conditions are met, calculate and apply the ratings and assign Verified without staff entry.
 - Done when — Multiple distinct accounts, unranked players, Flex-only history, missing Solo/Duo history, and unreliable evidence always route to manual review. The single highest-rated account policy and competitive integrity warning remain visible. Automatic actions share the guarded apply workflow.
 - Notes — Depends on `70xrightt-onboarding-history-provider-01`, calculator, preview and safe application. Decide the exact evidence and eligibility gates, including any ownership proof requirement.
@@ -49,6 +49,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Establish an approved provider for exact rolling 12-month Solo/Duo peaks with timestamped Master+ LP and account continuity.
 - Done when — Written access, quotas, cost and retention terms, a supported API or export, and tested full-window coverage are documented. Resolve boundary and cross-tier policy before enabling live suggestions. Incomplete snapshots remain observational.
 - Notes — [Provider findings and manual fallback](../docs/ranked-history.md). Ask League of Graphs for a supported interface and written permission. No existing source was verified for the required peak.
+
+#### 70xrightt-riot-rank-snapshots-01 — Investigate observed Solo/Duo rank tracking
+- Status — Proposed technical investigation.
+- Goal — Evaluate timestamped current rank and LP snapshots for explicitly linked accounts through authorized Riot API access. Show progression and the highest observation in a rolling 12-month window.
+- Done when — Document account identity and region continuity, opt-in or retention decisions, polling cadence, quotas, history gaps, and whether the API access terms permit the design.
+- Notes — Reuse `riot_integration.py` and the [provider findings](../docs/ranked-history.md). Polling can miss short-lived peaks and cannot backfill the period before collection began. A highest observed rank does not satisfy the confirmed-peak gate for automatic verification.
 
 #### 70xrightt-onboarding-close-01 — Complete verification tickets after success
 - Status — Planned. High priority.

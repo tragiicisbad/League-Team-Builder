@@ -25,6 +25,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url
 from opgg_profiles import league_of_graphs_url
+from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
 from database import (
     connect,
@@ -37,7 +38,6 @@ from database import (
     update_player_after_match,
     get_leaderboard,
     save_match,
-    get_match_history,
     drop_all_role_ratings_to_nearest_hundred,
     full_season_rollover,
     get_all_player_ids,
@@ -3937,18 +3937,35 @@ async def profile(ctx, member: discord.Member = None):
         await send_embed(ctx, "Profile Not Found", f"{member.display_name} has not signed up yet. Use `/signup`.", COLOR_ERROR)
         return
 
+    view = build_player_analytics(member, player, ctx.author.id)
+    await send_analytics(ctx, view)
+
+
+async def send_analytics(ctx, view):
+    view.message = await ctx.send(embed=view.render(), view=view, allowed_mentions=discord.AllowedMentions.none())
+
+
+def build_player_analytics(member, player, actor_id):
+    records = load_player_matches(member.id, member.display_name, player.get("name"))
     role_lines = []
     for role in ROLES:
         role_lines.append(f"{role_emoji(role)} **{role}:** {player['role_ratings'][role]}")
 
-    embed = discord.Embed(title=f"{player['name']}'s Profile", color=COLOR_PROFILE)
+    embed = discord.Embed(title=f"{display(member.display_name)}'s Profile", color=COLOR_PROFILE)
+    avatar = getattr(member, "display_avatar", None)
+    if avatar is not None:
+        embed.set_thumbnail(url=avatar.url)
 
     calculated_overall = calculate_overall_from_selected_roles(player)
     current_rank = rank_for_rating(calculated_overall)
 
     embed.add_field(name="Rank", value=f"{rank_emoji(current_rank)} {current_rank}", inline=True)
     embed.add_field(name="Overall Rating", value=str(calculated_overall), inline=True)
-    embed.add_field(name="Record", value=f"{player['wins']}W / {player['losses']}L", inline=True)
+    wins, losses = player["wins"], player["losses"]
+    games = wins + losses
+    embed.add_field(name="Current Season", value=f"{games} games · {wins}W / {losses}L · {win_rate(wins, games)} WR",
+                    inline=False)
+    embed.add_field(name="Season Rating Change", value=f"{player.get('season_rating_change', 0) or 0:+}", inline=True)
     embed.add_field(name="Current Streak", value=streak_display(player.get("streak", 0)), inline=True)
     embed.add_field(
         name="Preferred Roles",
@@ -3969,17 +3986,18 @@ async def profile(ctx, member: discord.Member = None):
     else:
         embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
+    embed.add_field(name="Recent Form · Last 10", value=recent_form(records), inline=False)
     url = approved_profile_url(member.id)
+    links = []
     if url:
-        view = discord.ui.View()
-        view.add_item(discord.ui.Button(label="View OP.GG", emoji="🔗", url=url))
+        links.append(("View OP.GG", url))
         graphs = league_of_graphs_url(url)
         if graphs:
-            view.add_item(discord.ui.Button(label="View League of Graphs", url=graphs))
-        await ctx.send(embed=embed, view=view)
+            links.append(("View League of Graphs", graphs))
     else:
         embed.add_field(name="OP.GG", value="Not linked", inline=True)
-        await ctx.send(embed=embed)
+    return AnalyticsView(actor_id, overview=embed, member_name=display(member.display_name), player=player,
+                         records=records, profile_links=links)
 
 
 @profile.error
@@ -6416,190 +6434,16 @@ async def bethistory(ctx):
 
 
 
-PLAYER_HISTORY_PER_PAGE = 5
-
-
-def safe_json_loads(value):
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except Exception:
-            return value
-    return value
-
-
-def normalize_history_player(raw_player):
-    """
-    Supports both newer match history dictionaries and older string-only entries.
-    """
-    if isinstance(raw_player, dict):
-        return {
-            "discord_id": raw_player.get("discord_id"),
-            "name": raw_player.get("name", "Unknown Player"),
-            "assigned_role": raw_player.get("assigned_role", raw_player.get("role", "Unknown"))
-        }
-
-    text_value = str(raw_player).replace("**", "").strip()
-    assigned_role = "Unknown"
-    name = text_value
-
-    for role in ROLES:
-        if role.lower() in text_value.lower():
-            assigned_role = role
-            break
-
-    for separator in [" — ", " - ", ": "]:
-        if separator in text_value:
-            left, right = text_value.split(separator, 1)
-            name = right.strip()
-
-            for role in ROLES:
-                if role.lower() in left.lower():
-                    assigned_role = role
-                    break
-
-            break
-
-    return {
-        "discord_id": None,
-        "name": name,
-        "assigned_role": assigned_role
-    }
-
-
-def normalize_history_team(team_value):
-    team_value = safe_json_loads(team_value)
-
-    if isinstance(team_value, dict):
-        team_value = list(team_value.values())
-
-    if isinstance(team_value, str):
-        team_value = [
-            line.strip()
-            for line in team_value.splitlines()
-            if line.strip()
-        ]
-
-    if not isinstance(team_value, list):
-        return []
-
-    return [normalize_history_player(player) for player in team_value]
-
-
-def history_team_contains_player(team, discord_id, display_name=None):
-    for player in team:
-        player_id = player.get("discord_id")
-
-        if player_id is not None:
-            try:
-                if int(player_id) == int(discord_id):
-                    return True
-            except Exception:
-                pass
-
-        # Fallback for older saved matches that only stored player names.
-        if display_name and player.get("name", "").lower() == display_name.lower():
-            return True
-
-    return False
-
-
-def player_team_history_lines(team):
-    return "\n".join(
-        f"{role_emoji(player.get('assigned_role', ''))} **{role_display_name(player.get('assigned_role', 'Unknown'))}** — {player.get('name', 'Unknown Player')}"
-        for player in team
-    )
-
-
-def get_player_match_history(discord_id, display_name=None, limit=5, offset=0):
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT id, date_played, winner, blue_team, red_team
-        FROM matches
-        ORDER BY id DESC
-    """)
-
-    rows = cursor.fetchall()
-    conn.close()
-
-    found_matches = []
-
-    for match_id, date_played, winner, blue_team_json, red_team_json in rows:
-        blue_team = normalize_history_team(blue_team_json)
-        red_team = normalize_history_team(red_team_json)
-        winner_text = str(winner).lower()
-
-        if history_team_contains_player(blue_team, discord_id, display_name):
-            found_matches.append({
-                "match_id": match_id,
-                "date_played": date_played,
-                "team_name": "blue",
-                "team": blue_team,
-                "winner": winner_text,
-                "won": winner_text == "blue"
-            })
-
-        elif history_team_contains_player(red_team, discord_id, display_name):
-            found_matches.append({
-                "match_id": match_id,
-                "date_played": date_played,
-                "team_name": "red",
-                "team": red_team,
-                "winner": winner_text,
-                "won": winner_text == "red"
-            })
-
-    return found_matches[offset:offset + limit]
-
-
 async def send_player_match_history(ctx, member, page=1):
-    if page < 1:
-        page = 1
-
-    per_page = PLAYER_HISTORY_PER_PAGE
-    offset = (page - 1) * per_page
-
-    matches = get_player_match_history(
-        member.id,
-        display_name=member.display_name,
-        limit=per_page,
-        offset=offset
-    )
-
-    if not matches:
-        await send_embed(
-            ctx,
-            "Match History",
-            f"No match history found for **{member.display_name}** on page **{page}**.",
-            COLOR_WARNING
-        )
-        return
-
-    embed = discord.Embed(
-        title=f"{member.display_name}'s Match History — Page {page}",
-        description="Shows the teammates they played with. No rating or Elo info included.",
-        color=COLOR_PROFILE
-    )
-
-    for match in matches:
-        team_icon = "🔵" if match["team_name"] == "blue" else "🔴"
-        result_text = "WIN" if match["won"] else "LOSS"
-        result_icon = "✅" if match["won"] else "❌"
-
-        embed.add_field(
-            name=f"Match #{match['match_id']} — {result_icon} {result_text} {team_icon} {match['team_name'].capitalize()} Team",
-            value=(
-                f"**Date:** {match['date_played']}\n"
-                f"{player_team_history_lines(match['team'])}"
-            ),
-            inline=False
-        )
-
-    embed.set_footer(text=f"Use !myhistory {page + 1} for your next page, or !playerhistory @player {page + 1} for another player.")
-
-    await ctx.send(embed=embed)
+    player = get_player(member.id)
+    if player:
+        view = build_player_analytics(member, player, ctx.author.id)
+        view.switch("Match History")
+    else:
+        view = AnalyticsView(ctx.author.id, member_name=display(member.display_name),
+                             records=load_player_matches(member.id, member.display_name))
+    view.page = max(0, page - 1)
+    await send_analytics(ctx, view)
 
 
 @bot.command()
@@ -6869,34 +6713,11 @@ async def leaderboard3(ctx):
     await leaderboard_page(ctx, page=3)
 
 @bot.command()
-async def history(ctx):
-    rows = get_match_history(5)
-
-    if not rows:
-        await send_embed(ctx, "Match History", "No matches have been recorded yet.", COLOR_WARNING)
-        return
-
-    embed = discord.Embed(title="Recent Match History", color=discord.Color.teal())
-
-    for row in rows:
-        match_id, date_played, winner, blue_team_json, red_team_json, blue_rating, red_rating, rating_change = row
-        blue_team = json.loads(blue_team_json)
-        red_team = json.loads(red_team_json)
-
-        embed.add_field(
-            name=f"Match #{match_id} — {winner.capitalize()} Win",
-            value=(
-                f"**Date:** {date_played}\n"
-                f"**Blue Rating:** {blue_rating}\n"
-                f"**Red Rating:** {red_rating}\n"
-                f"**Rating Change:** ±{rating_change}\n"
-                f"**Blue:** {', '.join(blue_team)}\n"
-                f"**Red:** {', '.join(red_team)}"
-            ),
-            inline=False
-        )
-
-    await ctx.send(embed=embed)
+async def history(ctx, member: discord.Member = None):
+    if member is not None:
+        await send_player_match_history(ctx, member)
+    else:
+        await send_analytics(ctx, AnalyticsView(ctx.author.id))
 
 
 @bot.command()

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-stats-profile-01 / 70xrightt-stats-roles-01 / 70xrightt-stats-history-01 — Discord player analytics
+- By — @70xrightt
+- Changed — Added season and recent form to profiles, assigned-role statistics and paginated match history with season and role filters. Existing records are read without a database migration.
+- Verified — 157 Python tests, frontend regression, compilation, Git diff validation and isolated PostgreSQL analytics checks. Live Discord acceptance remains pending.
+- Follow-up — [Discord walkthrough and data limits](../docs/player-analytics.md). Keep comparisons, graphs, advanced leaderboards and season summaries on the roadmap.
+
 ## 2026-12-14 — 70xrightt-onboarding-history-01 — Link ranked accounts and evaluate sample history
 - By — @70xrightt • [PR #24](https://github.com/tragiicisbad/League-Team-Builder/pull/24)
 - Changed — Added League of Graphs links, private account review, and fictional ranked history scenarios. Real peaks remain staff-confirmed.
