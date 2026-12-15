@@ -2,6 +2,7 @@ import os
 import time
 from uuid import uuid4
 import queue_recovery as recovery
+import queue_enforcement as penalties
 import itertools
 import json
 import copy
@@ -1533,7 +1534,7 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     """
     if awaiting_return(user_id, member):
         raise ValueError("Use Sign Up and wait for staff approval before joining a queue.")
-    reason = queue_eligibility(player)
+    reason = penalties.restriction(user_id) or queue_eligibility(player)
     if reason:
         raise ValueError(reason)
     player = apply_high_rating_fill_rule(player)
@@ -1564,7 +1565,8 @@ def promotion_eligible(uid, player):
     if queue_test_mode and player.get("test_player"):
         return True
     current = get_player(uid)
-    return bool(current and not queued_return(uid) and not queue_eligibility(current))
+    return bool(current and not queued_return(uid) and not queue_eligibility(current)
+                and not penalties.restriction(uid))
 
 
 def promote_next_waitlisted_player():
@@ -2740,6 +2742,7 @@ async def start_ready_check(channel):
         await check["message"].add_reaction(JOIN_EMOJI)
         if not check_current(check):
             return
+        penalties.begin(channel, check)
         check["deadline"] = time.time() + READY_CHECK_SECONDS
         save_queue_snapshot()
         async with check["edit"]:
@@ -2808,6 +2811,7 @@ async def finish_ready_check(check, channel):
         snapshot = dict(queue_snapshot(), players=result.players, waitlist=result.waiting, ready=None)
         with connect() as db:
             payload = recovery.commit(db, check, snapshot, result)
+            penalties.enforce(db, channel, check, result.removed, discord.utils.utcnow())
         last_queue_snapshot = payload
         ready_check = None
         player_queue.clear()
@@ -3658,9 +3662,25 @@ def save_queue_snapshot():
     last_queue_snapshot = payload
 
 
+async def deliver_queue_notices():
+    while not bot.is_closed():
+        guild = bot.get_guild(membership_guild_id())
+        try:
+            if guild and bot.is_ready() and await penalties.deliver(guild):
+                continue
+        except (discord.HTTPException, psycopg.Error, OSError) as exc:
+            logging.warning("Private queue notification deferred (%s)", type(exc).__name__)
+        await asyncio.sleep(5)
+
+
 async def persist_queue_loop():
+    last = time.monotonic()
     while True:
         try:
+            now = time.monotonic()
+            if ready_check and (now - last > 10 or not bot.is_ready()):
+                ready_check["uncertain"] = True
+            last = now
             save_queue_snapshot()
             if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
                     and not captain_draft and len(player_queue) == MAX_QUEUE_SIZE and time.time() >= ready_retry):
@@ -3698,6 +3718,7 @@ async def restore_queue_snapshot():
         conn.execute("CREATE TABLE IF NOT EXISTS bot_queue_state "
                      "(id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
         recovery.setup_activity(conn)
+        penalties.setup(conn)
         row = conn.execute("SELECT payload FROM bot_queue_state WHERE id = 1").fetchone()
     if row:
         state = json.loads(row[0])
@@ -3747,6 +3768,8 @@ async def restore_queue_snapshot():
             restart_queue_expire_task()
             await update_queue_message()
     queue_snapshot_task = asyncio.create_task(persist_queue_loop())
+    if penalties.policy().enabled:
+        asyncio.create_task(deliver_queue_notices())
 
 
 website_mod_lock = asyncio.Lock()
@@ -3874,6 +3897,7 @@ def website_queue_status(discord_id):
     waiting = list(waitlist_queue)
     return {"signed_up": get_player(discord_id) is not None,
             "active": bool(queue_message_id), "locked": queue_locked,
+            "queue_notice": penalties.private_status(discord_id),
             "queued": discord_id in player_queue,
             "waitlist_position": waiting.index(discord_id) + 1 if discord_id in waiting else None,
             "player_index": list(player_queue).index(discord_id) if discord_id in player_queue else None,

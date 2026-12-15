@@ -32,7 +32,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         nodes = [n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name in names]
         ns = self.namespace
-        ns.update(asyncio=asyncio, json=json, recovery=Mock(), queue_expiration_timestamp=lambda: None,
+        ns.update(asyncio=asyncio, json=json, recovery=Mock(), penalties=Mock(policy=lambda: SimpleNamespace(enabled=False)), queue_expiration_timestamp=lambda: None,
                   refill_active_queue_from_waitlist=Mock(), connect=MagicMock(), queue_snapshot_restored=False,
                   persist_queue_loop=AsyncMock(), restart_queue_expire_task=Mock(),
                   captain_draft=None, cancel_ready_check=Mock(), save_queue_snapshot=Mock(), queue_test_mode=False,

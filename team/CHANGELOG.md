@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-recovery-01 — Optional progressive enforcement
+- By — @70xrightt
+- Changed — Record one missed opportunity per player per valid generation with a rolling UTC window. Default off. Gate admission and FIFO promotion, send private notifications and keep an authenticated fallback.
+- Verified — 283 Python tests, PostgreSQL queue smoke including duplicate and rolling expiry tests, website tests and frontend build passed. No live validation.
+- Follow-up — Add staff actions and private status before any policy activation.
+
 ## 2026-12-15 — 70xrightt-queue-recovery-01 — Priority requeue
 - By — @70xrightt
 - Changed — Preserve signup and waitlist order on ready timeout, bind web and Discord confirmations to one generation and restore interrupted checks without carrying readiness forward.
