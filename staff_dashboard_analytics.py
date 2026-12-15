@@ -266,8 +266,11 @@ async def statistics(p, i):
         p.button(name, lambda j, name=name: board(j, name), 0)
     if a.season_standings_board:
         p.button("Refresh standings", lambda j: p.confirm(j, "refresh", "Republish #standings?", refresh, gid), 1)
+    if "Season Management" in p.service.routes:
+        p.section("**Season Management**\nSchedule, ratings and rollover", "Open",
+                  lambda j: p.service.open(j, p.guild, "Season Management"))
     if "PCL Wrapped" in p.service.routes and (await p.guard(i)).guild_permissions.administrator:
-        p.section("**Season Management**\nManual season releases", "PCL Wrapped",
+        p.section("**PCL Wrapped**\nManual season releases", "PCL Wrapped",
                   lambda j: p.service.open(j, p.guild, "PCL Wrapped"))
     p.button("History recovery", lambda j: recovery(sub(p, "History"), j), 1)
     p.button("OP.GG coverage", lambda j: p.service.open(j, p.guild, "OP.GG"), 1)

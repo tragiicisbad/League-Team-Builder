@@ -45,12 +45,11 @@ def verify():
     assert report().pair.record.wins == 1
     assert database.get_match_history()[-1][0] == first
     assert json.loads(database.get_match_history()[-1][3]) == NAMES[:5]
-    import seasonal_title_storage as titles
     ids = [p["discord_id"] for p in TEAM]
     database.update_player_after_match(UID,"Top",won=True)
-    board = titles.read(10, ids, False)[0]
-    database.full_season_rollover("Archive", gid=10, members=ids,
-        token=titles.rollover_token("Archive", board), actor=UID)
+    from season_fixture import prepare
+    database.full_season_rollover(gid=10, members=ids,
+        token=prepare(10, ids, "Archive"), actor=UID)
     archive = report().archives[0]
     assert first == record("captains")
     assert report().summary.games == 2

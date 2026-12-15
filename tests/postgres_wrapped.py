@@ -1,13 +1,11 @@
 """Local disposable schema only. Exercise real rollover, rollback and announcement recovery."""
 import asyncio
-from datetime import datetime
 from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg
 import database as db
 import riot_integration
-import seasonal_title_storage as titles
 import wrapped_store as store
 import wrapped_release as release
 from postgres_relationships_smoke import TEAM, NAMES, UID, verify_result_writer
@@ -17,12 +15,10 @@ LOCAL = "host=127.0.0.1 port=55532 dbname=postgres user=opgg"
 IDS = [p["discord_id"] for p in TEAM]
 
 
-def rollover(year):
+def rollover():
     name = "Winter"
-    board = titles.read(42, IDS)[0]
-    with patch.object(db, "datetime") as clock:
-        clock.now.return_value = datetime(year, 12, 1, 10, 30)
-        db.full_season_rollover(name, gid=42, members=IDS, actor=10, token=titles.rollover_token(name, board))
+    from season_fixture import prepare
+    db.full_season_rollover(gid=42, members=IDS, actor=10, token=prepare(42, IDS, name))
 
 
 async def exercise():
@@ -36,7 +32,7 @@ async def exercise():
         c.execute("UPDATE players SET wins=2 WHERE discord_id=%s", (UID+9,))
         assert not c.execute("SELECT * FROM wrapped_observations").fetchall()
     assert "next rollover" in store.readiness()
-    rollover(2026)
+    rollover()
     assert "10 starting" in store.readiness()
     first, = store.list_seasons(42, False)
     assert not first.active and first.eligible == first.placed == 9
@@ -67,7 +63,7 @@ async def exercise():
                 bot.update_overall_rating_from_selected_roles(p["discord_id"], transaction=c)
             store.after_result(c, before, mid)
             store.after_result(c, before, mid)
-    rollover(2027)
+    rollover()
     second, old = store.list_seasons(42, False)
     assert second.name == old.name and second.sid != old.sid and second.observed == 10
     assert not second.active and not old.active

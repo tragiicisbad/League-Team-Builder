@@ -19,6 +19,7 @@ SECTIONS = (
     ("Health", "System Health", "Details"),
 )
 ACTIONS = {
+    "Season Management": "Season Management",
     "Settings": "Settings & configuration", "Activity": "Staff activity",
     "Action log": "Audit logs", "Refresh": "Refresh dashboard", "History": "Historical recovery",
     "Matches": "Match management", "Verification": "Verification", "OP.GG": "OP.GG management",
@@ -29,6 +30,7 @@ ACTIONS = {
     "Cleanup": "Recovery & cleanup", "Rank review": "Rank review",
 }
 CATEGORIES = (
+    ("Transition", "attention", "Season deadline or delivery", "Season Management"),
     ("Directory", "failures", "Command directory", "Command Directory"),
     ("Voice", "failures", "Voice lobbies", "Voice Management"),
     ("Attention", "cleanup", "Recovery & cleanup", "Cleanup"),

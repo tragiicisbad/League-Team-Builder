@@ -61,7 +61,6 @@ from database import (
     update_player_after_match,
     get_leaderboard,
     save_match,
-    drop_all_role_ratings_to_nearest_hundred,
     get_all_player_ids,
     get_player_coin_balance,
     reset_all_player_coins,
@@ -1540,6 +1539,8 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     """
     if awaiting_return(user_id, member):
         raise ValueError("Use Sign Up and wait for staff approval before joining a queue.")
+    if getattr(bot, "season_transition", False) and active_queue_type != "mayram":
+        raise ValueError("Season transition in progress. Retry shortly.")
     reason = penalties.restriction(user_id) or queue_eligibility(player)
     if reason:
         raise ValueError(reason)
@@ -5288,138 +5289,6 @@ async def convertratingscale(ctx, confirmation: str = None):
 
 
 @bot.command()
-async def season2ratings(ctx):
-    if not await require_admin(ctx):
-        return
-
-    updated_count = drop_all_role_ratings_to_nearest_hundred()
-    cancel_ready_check()
-    player_queue.clear()
-    waitlist_queue.clear()
-    save_queue_snapshot()
-
-    synced_count = 0
-
-    conn = connect()
-    cursor = conn.cursor()
-    cursor.execute("SELECT discord_id FROM players")
-    rows = cursor.fetchall()
-    conn.close()
-
-    for (discord_id,) in rows:
-        player = get_player(discord_id)
-        member = ctx.guild.get_member(discord_id) if ctx.guild else None
-
-        if player and member:
-            await sync_member_rank_role(member, player["rating"])
-            synced_count += 1
-
-    await update_queue_message()
-    await update_winrate_channel(ctx.guild)
-
-    await send_embed(
-        ctx,
-        "Season 2 Ratings Updated",
-        (
-            f"Dropped every player's role ratings down to the nearest hundred.\n"
-            f"Example: **1499 → 1400**.\n\n"
-            f"Updated **{updated_count}** players.\n"
-            f"Synced rank roles for **{synced_count}** players.\n\n"
-            "Overall rating was recalculated from each player's selected primary and secondary roles.\n"
-            "**Wins, losses, and streaks were reset to 0.**"
-        ),
-        COLOR_SUCCESS
-    )
-
-
-
-@bot.command()
-async def seasonrollover(ctx, *, season_name: str = "Season 1"):
-    if not await require_admin(ctx):
-        return
-
-    from seasonal_title_admin import rollover_preview
-    await rollover_preview(ctx, season_name, result_lock, finish_rollover)
-
-
-async def finish_rollover(ctx, result):
-    global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
-    global last_match_history_message_id, last_match_history_channel_id, last_result_rollback
-    cancel_ready_check()
-    player_queue.clear()
-    waitlist_queue.clear()
-    save_queue_snapshot()
-
-    synced_count = 0
-
-    conn = connect()
-    cursor = conn.cursor()
-    cursor.execute("SELECT discord_id FROM players")
-    rows = cursor.fetchall()
-    conn.close()
-
-    for (discord_id,) in rows:
-        player = get_player(discord_id)
-        member = ctx.guild.get_member(discord_id) if ctx.guild else None
-
-        if player and member:
-            await sync_member_rank_role(member, player["rating"])
-            synced_count += 1
-
-    queue_locked = False
-    last_blue_team = []
-    last_red_team = []
-    last_teams_message_id = None
-    last_teams_channel_id = None
-    last_match_history_message_id = None
-    last_match_history_channel_id = None
-    last_result_rollback = None
-
-    await delete_queue_message()
-    await update_winrate_channel(ctx.guild)
-
-    await send_embed(
-        ctx,
-        "Season Rollover Complete",
-        (
-            f"Archived **{result['archived_players']}** player standings for **{result['season_name']}**.\n"
-            f"Archived **{result['archived_matches']}** matches.\n"
-            f"Dropped every role rating down to the nearest hundred.\n"
-            f"Reset wins, losses, and streaks to **0**.\n"
-            f"Cleared **{result['deleted_matches']}** active match history entries.\n"
-            f"Synced rank roles for **{synced_count}** players.\n\n"
-            "Player profiles were kept. No announcement was posted."
-        ),
-        COLOR_SUCCESS
-    )
-
-
-
-@bot.command()
-async def fullseasonreset(ctx):
-    if not await require_admin(ctx):
-        return
-
-    deleted_matches = clear_match_history_manual()
-    reset_count = reset_all_players_ratings_manual()
-
-    player_queue.clear()
-    waitlist_queue.clear()
-    await update_queue_message()
-
-    await send_embed(
-        ctx,
-        "Season Reset Complete",
-        (
-            f"Deleted **{deleted_matches}** matches.\n"
-            f"Reset ratings, role ratings, wins, and losses for **{reset_count}** players.\n"
-            "Player signup profiles were kept."
-        ),
-        COLOR_SUCCESS
-    )
-
-
-@bot.command()
 async def factoryreset(ctx, confirmation: str = None):
     global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
     global last_match_history_message_id, last_match_history_channel_id, last_result_rollback
@@ -7044,6 +6913,7 @@ async def update_winrate_channel(guild):
 
         if existing_messages:
             winrate_message_id = existing_messages[0].id
+            return True
 
     except discord.Forbidden:
         print(f"Could not update #{WINRATE_CHANNEL_NAME}: missing permissions.")
@@ -7343,5 +7213,7 @@ queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 wrapped_discord.register(bot)
+import season_center
+season_center.register(bot, sys.modules[__name__])
 command_directory.register(bot, sys.modules[__name__])
 bot.run(TOKEN)

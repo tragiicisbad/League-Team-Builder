@@ -19,9 +19,9 @@ The configured guild owner, Discord administrators and Admin members use the sam
 
 ## Season rollover
 
-Only at an authorized season boundary, pause play, finish outstanding results, check `!seasonalaudit` and run `!seasonrollover Season 3` with the actual ending season name. The legacy database has no canonical active display name. Current boards say **Current season** until staff supplies the final name. Never use a maintenance reset to finish a season.
+Use [Season Management](season-management.md) for the checklist, schedule, baseline requirements, receipts and repair. Run `!seasonsetup` to configure the existing season, then `!seasoncheck` for readiness. Only at an approved boundary, start `!seasonrollover` without arguments. The wizard checks membership, the active UUID, configuration revision, results, rating projections and award holders under locks. A single administrator must type the exact phrase from the summary. The next season begins on commit. A receipt means staff should retry only outstanding delivery steps.
 
-Review the private preview and resolve unexpected gaps first. **Confirm rollover** rechecks the active UUID, eligibility, evidence and winners under the result lock and database locks. At least one eligible player with official GP is required. No roster reconstruction is performed. A duplicate name and archive minute cannot replace an existing archive. The transaction records winners, snapshots player and match rows, moves history links, archives both seasonal maxima, runs the existing rating and record reset, zeroes both maxima and creates the next active UUID. A failure rolls everything back. Discord role and queue sync happen after commit. If those fail, inspect `!hof` and `!seasonalstatus` before retrying any work. Never repeat a committed rollover to repair Discord.
+The ceremony policy is per season. Manual publication is the default, automatic publication uses the approved destination, and disabled ceremonies cannot be published. Interrupted new posts can be identified by a bot-owned marker. Legacy reservations without markers remain protected.
 
 ## Limits and recovery
 
@@ -47,4 +47,4 @@ Use fictional players and a disposable database. Check desktop and mobile profil
 
 ## PCL Wrapped at rollover
 
-Review the [Wrapped pre-rollover checks](pcl-wrapped.md) before the next authorized season boundary. The same transaction freezes eligible placements before reset and starts prospective collection afterwards. Existing season preview and title rules remain authoritative. No automatic announcement or release occurs. Use the separate Administrator confirmation after verification.
+Review the [Wrapped pre-rollover checks](pcl-wrapped.md) before the next authorized season boundary. The same transaction freezes eligible placements before reset and starts prospective collection afterwards. Existing season preview and title rules remain authoritative. Wrapped is never announced or released automatically. The season start and end posts are separate. Use the separate Administrator confirmation after verification.

@@ -163,9 +163,6 @@ resetplayer|Rebuild one registered player's ratings from rank and roles. Reset w
 clearhistory|Clear active match history.|Staff · immediate
 resetallratings|Reset ratings, lane ratings and records for all players. Clear the queue.|Staff · immediate
 convertratingscale|Convert old 5v5 ratings once and clear the queue.|CONFIRM|Staff · requires CONFIRM
-season2ratings|Round lane ratings down, recompute overall, reset records and clear the queue.|Staff · immediate
-seasonrollover|Archive the season, reset progression and clear active games.|Season 1|Admin role or Discord Administrator · private confirmation with eligible games
-fullseasonreset|Clear matches and queues and reset all player ratings and records.|Staff · immediate
 factoryreset|Erase registrations, ratings, matches, season archives and betting data.|CONFIRM|Staff · requires CONFIRM
 removeplayer|Delete one saved registration by mention, ID or exact name.|@player|Staff · immediate
 removeplayerid|Delete one saved registration by Discord ID.|123456789012345678|Staff · immediate

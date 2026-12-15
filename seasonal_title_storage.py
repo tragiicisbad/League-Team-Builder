@@ -80,8 +80,8 @@ def persist(db, board):
 
 
 def current(db, gid, members, *, save=False, target=None, refresh=False):
-    (complete,) = db.execute(
-        "SELECT streaks_complete FROM title_seasons WHERE finalized IS NULL" + (" FOR UPDATE" if save else "")
+    complete, settings = db.execute(
+        "SELECT streaks_complete,settings FROM title_seasons WHERE finalized IS NULL" + (" FOR UPDATE" if save else "")
     ).fetchone()
     boards = catalog(db)
     old = boards.pop()
@@ -98,9 +98,10 @@ def current(db, gid, members, *, save=False, target=None, refresh=False):
     incumbents = old["awards"] if old.get("version") == VERSION else {}
     board = dict(
         id=old["id"],
-        name=CURRENT[0],
+        name=old["name"],
         archived="",
         source=digest([rows, complete]),
+        schedule={k: settings[k] for k in ("start","end") if k in settings},
         **calculate(players, incumbents, complete=complete),
     )
     invalid = sum(r[8] for r in rows) - len(players)
@@ -109,7 +110,8 @@ def current(db, gid, members, *, save=False, target=None, refresh=False):
     board["registered"] = len(rows)
     board["refreshed"] = old.get("refreshed") if old.get("version") == VERSION else None
     if save:
-        if not refresh and old.get("version") == VERSION and old.get("source") == board["source"]:
+        if (not refresh and old.get("version") == VERSION and old.get("source") == board["source"]
+                and old.get("schedule") == board["schedule"]):
             return [old, *boards]
         board["refreshed"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         persist(db, board)
@@ -183,15 +185,19 @@ def finalize(db, name, stamp, gid, members, token, actor):
     archive(db, dict(board, name=name, archived=stamp), actor)
 
 
-def reserve(board, channel, actor):
+def reserve(board, channel, actor, *, retry=False):
     with database.connect() as db:
         sid = board["id"]
-        dest, message = db.execute(
-            "SELECT channel,message FROM title_seasons WHERE id=%s AND finalized IS NOT NULL FOR UPDATE",
+        dest, message, settings = db.execute(
+            "SELECT channel,message,settings FROM title_seasons WHERE id=%s AND finalized IS NOT NULL FOR UPDATE",
             (sid,),
         ).fetchone()
+        if settings.get("ceremony") == "auto" and channel != settings["channel"]:
+            raise Changed("Use the approved ceremony channel")
+        if settings.get("ceremony") == "off":
+            raise Changed("Ceremony disabled for this season")
         saved = next(b for b in catalog(db) if b["id"] == sid)
-        if digest(board) != digest(saved) or (dest and (dest != channel or not message)):
+        if digest(board) != digest(saved) or (dest and (dest != channel or (not message and not retry))):
             raise Changed("Stale or reserved ceremony")
         db.execute("UPDATE title_seasons SET channel=%s WHERE id=%s", (channel, sid))
         db.execute(

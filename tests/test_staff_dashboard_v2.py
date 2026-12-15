@@ -105,6 +105,16 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             bot._connection.store_view(view, i.message.id)
             self.addCleanup(view.stop)
             buttons = [b for b in view.walk_children() if getattr(b, "label", "") == "Review"]
+            self.assertEqual(len(buttons), 9)
+            more = next(b for b in view.walk_children() if getattr(b, "label", "") == "More alerts")
+            with patch.object(panel.store, "config", return_value={"preferences": {}}), patch.object(
+                    panel, "overview", AsyncMock(return_value=model)):
+                await more.callback(i)
+            second = i.edit_original_response.await_args.kwargs["view"]
+            self.check(second)
+            bot._connection.store_view(second, i.message.id)
+            self.addCleanup(second.stop)
+            buttons.extend(b for b in second.walk_children() if getattr(b, "label", "") == "Review")
             self.assertEqual(len(buttons), len(model.alerts))
             for b in buttons:
                 j = interaction(uid)

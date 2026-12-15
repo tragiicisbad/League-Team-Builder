@@ -274,6 +274,8 @@ def setup_database():
     setup_titles(cursor)
     import wrapped_store
     wrapped_store.setup(cursor)
+    import season_management
+    season_management.setup(cursor)
     conn.commit()
     conn.close()
 
@@ -489,96 +491,32 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
     return final_rating_change, new_streak
 
 
-def drop_all_role_ratings_to_nearest_hundred():
-    """
-    Season reset helper:
-    Drops every role rating down to the nearest hundred.
-    Example: 1499 -> 1400, 1500 -> 1500.
-    Overall rating is recalculated from selected primary/secondary role ratings.
-    Wins, losses, and streaks are reset to 0. Match history is not deleted here.
-    """
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        UPDATE players
-        SET top_rating = FLOOR(top_rating / 100.0)::int * 100,
-            jungle_rating = FLOOR(jungle_rating / 100.0)::int * 100,
-            mid_rating = FLOOR(mid_rating / 100.0)::int * 100,
-            adc_rating = FLOOR(adc_rating / 100.0)::int * 100,
-            support_rating = FLOOR(support_rating / 100.0)::int * 100,
-            wins = 0,
-            losses = 0,
-            streak = 0,
-            season_rating_change = 0
-    """)
-
-    cursor.execute("""
-        SELECT discord_id, primary_role, secondary_role,
-               top_rating, jungle_rating, mid_rating, adc_rating, support_rating
-        FROM players
-    """)
-
-    players = cursor.fetchall()
-    updated_count = 0
-
-    for row in players:
-        discord_id, primary_role, secondary_role, top, jungle, mid, adc, support = row
-
-        role_ratings = {
-            "Top": top,
-            "Jungle": jungle,
-            "Mid": mid,
-            "ADC": adc,
-            "Support": support
-        }
-
-        def selected_rating(role):
-            if role == "Fill":
-                return round(sum(role_ratings.values()) / len(role_ratings))
-            return role_ratings[role]
-
-        new_overall = round((selected_rating(primary_role) + selected_rating(secondary_role)) / 2)
-
-        cursor.execute("""
-            UPDATE players
-            SET rating = %s
-            WHERE discord_id = %s
-        """, (new_overall, discord_id))
-
-        updated_count += 1
-
-    conn.commit()
-    conn.close()
-
-    return updated_count
-
-
-
-def full_season_rollover(season_name, *, gid, members, token, actor):
-    from seasonal_title_storage import finalize
+def full_season_rollover(*, gid, members, token, actor):
+    import seasonal_title_storage as titles
+    import season_management as seasons
+    import wrapped_store
     with connect() as conn:
-        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-        finalize(conn, season_name, stamp, gid, members, token, actor)
-        import wrapped_store
-        wrapped_store.places(conn, season_name, stamp, gid, members)
-        result = _archive_season(conn, season_name, stamp)
+        conn.execute("SET LOCAL lock_timeout='3s'")
+        if not conn.execute("SELECT pg_try_advisory_xact_lock(737015204303)").fetchone()[0]:
+            raise titles.Changed("Result or rollover in progress")
+        titles.exclusive(conn)
+        plan = seasons.snapshot(conn, gid, members, locked=True)
+        if plan["blocks"] or plan["token"] != token:
+            raise titles.Changed("Blocked or stale rollover preview")
+        board = plan["board"]
+        name = board["name"]
+        stamp = conn.execute("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US')").fetchone()[0]
+        titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
+        wrapped_store.places(conn, name, stamp, gid, members)
+        result = _archive_season(conn, name, stamp, plan["rows"])
+        if result["archived_players"] != len(plan["rows"]) or result["archived_matches"] != plan["matches"]:
+            raise titles.Changed("Archive size changed")
         wrapped_store.begin(conn)
-        return result
+        return seasons.activate(conn, plan, result, gid, actor)
 
 
-def _archive_season(conn, season_name, archived_at):
-    """
-    Full season rollover:
-    1. Archives current player standings into season_player_history.
-    2. Archives current match history into season_match_history.
-    3. Drops every role rating down to the nearest hundred.
-    4. Recalculates overall rating from selected primary/secondary roles.
-    5. Resets wins, losses, and streaks to 0.
-    6. Clears current match history.
-
-    It does not delete player profiles.
-    """
+def _archive_season(conn, season_name, archived_at, projections):
+    """Freeze the official counters and relationships before applying the approved projections."""
     cursor = conn.cursor()
     cursor.execute("""
         INSERT INTO season_player_history (
@@ -620,55 +558,13 @@ def _archive_season(conn, season_name, archived_at):
           AND season_name=%s AND archived_at=%s ORDER BY id DESC LIMIT 1)
         WHERE live_id IS NOT NULL""", (season_name, archived_at))
 
-    cursor.execute("""
-        UPDATE players
-        SET top_rating = FLOOR(top_rating / 100.0)::int * 100,
-            jungle_rating = FLOOR(jungle_rating / 100.0)::int * 100,
-            mid_rating = FLOOR(mid_rating / 100.0)::int * 100,
-            adc_rating = FLOOR(adc_rating / 100.0)::int * 100,
-            support_rating = FLOOR(support_rating / 100.0)::int * 100,
-            wins = 0,
-            losses = 0,
-            streak = 0,
-            season_best_win_streak = 0,
-            season_best_loss_streak = 0,
-            season_rating_change = 0
-    """)
-
-    cursor.execute("""
-        SELECT discord_id, primary_role, secondary_role,
-               top_rating, jungle_rating, mid_rating, adc_rating, support_rating
-        FROM players
-    """)
-
-    players = cursor.fetchall()
-    updated_players = 0
-
-    for row in players:
-        discord_id, primary_role, secondary_role, top, jungle, mid, adc, support = row
-
-        role_ratings = {
-            "Top": top,
-            "Jungle": jungle,
-            "Mid": mid,
-            "ADC": adc,
-            "Support": support
-        }
-
-        def selected_rating(role):
-            if role == "Fill":
-                return round(sum(role_ratings.values()) / len(role_ratings))
-            return role_ratings[role]
-
-        new_overall = round((selected_rating(primary_role) + selected_rating(secondary_role)) / 2)
-
-        cursor.execute("""
-            UPDATE players
-            SET rating = %s
-            WHERE discord_id = %s
-        """, (new_overall, discord_id))
-
-        updated_players += 1
+    cursor.executemany("""UPDATE players SET rating=%s,top_rating=%s,jungle_rating=%s,
+        mid_rating=%s,adc_rating=%s,support_rating=%s,wins=0,losses=0,streak=0,
+        season_best_win_streak=0,season_best_loss_streak=0,season_rating_change=0
+        WHERE discord_id=%s""", [(*r["after"],r["uid"]) for r in projections])
+    updated_players = cursor.rowcount
+    if updated_players != archived_players:
+        raise ValueError("Incomplete reset")
 
     cursor.execute("DELETE FROM matches")
     deleted_matches = cursor.rowcount

@@ -110,9 +110,9 @@ def verify():
     commit(undo, ACTOR)
     assert report().summary.games == 1 and original == preserved()
     assert titles.read(10, ids)[0]["awards"]["grinder"]["text"] == "21 games"
-    board = titles.read(10, ids, False)[0]
-    db.full_season_rollover("Archive", gid=10, members=ids,
-        token=titles.rollover_token("Archive", board), actor=UID)
+    from season_fixture import prepare
+    db.full_season_rollover(gid=10, members=ids,
+        token=prepare(10, ids, "Archive"), actor=UID)
     assert legacy() == one and report().summary.games == 1
     assert report().archives[0][0] == "Archive"
     a = h.audit_history()

@@ -36,3 +36,5 @@ The signed current streak still appears on profiles. Each official result also s
 No title calculation depends on historical names, identity recovery, match rosters, tournament snapshots or rating replay. [Relationship analytics](player-relationships.md) retain their separate evidence rules.
 
 See the [Hall of Fame](hall-of-fame.md) and [administrator guide](seasonal-title-administration.md).
+
+The [Season Management Center](season-management.md) supplies the public schedule. A deadline leaves ownership provisional until staff commits the transition. The ten categories, eligibility and tiebreakers are unchanged.

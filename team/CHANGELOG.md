@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-preseason-01 — Season Management Center
+- By — @70xrightt • Claim #98
+- Changed — Added private dashboard readiness, schedule setup, standings countdown, four rating policies and paged previews. Unified season reset commands behind one typed rollover, preserved title and Wrapped evidence, and added receipts, delivery repair and optional ceremonies. Wrapped remains manual.
+- Verified — 470 unit tests, 25 command-directory checks within that suite, frontend checks, compilation, whitespace and 15 disposable PostgreSQL scripts passed. Four synthetic transitions covered all reset modes, delivery interruption, repeated names and Mayrams isolation. No live rollover, announcement or Wrapped release.
+- Follow-up — 70xrightt-preseason-acceptance-01
+
 ## 2026-12-15 — 70xrightt-roadmap-02 — Development priorities and approved Tickety retirement
 - By — @70xrightt • Documentation claim #96
 - Changed — Ordered eight roadmap projects, consolidated existing proposals and removed rejected ideas. Tickety retirement awaits operational verification. All feature work remains unclaimed.
