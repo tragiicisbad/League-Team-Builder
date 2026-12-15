@@ -165,8 +165,11 @@ class Channel:
                 raise discord.HTTPException(SimpleNamespace(status=500, reason="Unavailable"), "interrupted acknowledgement")
         return message
 
-    async def edit(self, *, overwrites, **kwargs):
-        self._overwrites = overwrites
+    async def edit(self, *, overwrites=None, name=None, **kwargs):
+        if name is not None:
+            self.name = name
+        if overwrites is not None:
+            self._overwrites = overwrites
 
     async def delete(self, **kwargs):
         if self.delete_failure:
@@ -234,6 +237,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        self.next_interaction = 10000
         self.guild = Guild()
         self.config = TicketConfig(10, 11, 12, 13, frozenset({20}))
         self.store = TestStore()
@@ -254,7 +258,9 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         await self.service.manage_panel(self.admin, "publish")
 
     def interaction(self, channel_id, message_id, member):
-        return SimpleNamespace(guild_id=10, guild=self.guild, channel_id=channel_id,
+        self.next_interaction += 1
+        return SimpleNamespace(id=self.next_interaction,
+                               guild_id=10, guild=self.guild, channel_id=channel_id,
                                message=SimpleNamespace(id=message_id), user=member,
                                response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                followup=SimpleNamespace(send=AsyncMock()))
@@ -718,6 +724,106 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
         with patch("ticketing.asyncio.sleep", new=AsyncMock()):
             await restarted.recover()
+
+    async def claimed_ticket(self):
+        ticket = await self.create_ticket()
+        staff = self.ticket_click(ticket, self.guild.staff)
+        await self.service.claim(staff)
+        _, menu = await self.service.open_management(staff)
+        return ticket, menu
+
+    async def test_assignment_ownership_stale_menus_and_activity(self):
+        ticket, menu = await self.claimed_ticket()
+        click = lambda member: self.ticket_click(ticket, member)
+        for member in (self.guild.other_staff, self.guild.outsider, self.guild.admin, self.guild.owner):
+            with self.assertRaises(TicketError):
+                await self.service.open_management(click(member))
+            with self.assertRaises(TicketError):
+                await self.service.manage_ticket(click(member), menu, "unclaim")
+        for target in (self.guild.staff, self.guild.owner, self.guild.outsider):
+            with self.assertRaises(TicketError):
+                await self.service.manage_ticket(click(self.guild.staff), menu, "assign", target.id)
+        _, stale = await self.service.open_management(click(self.guild.staff))
+        await self.service.manage_ticket(click(self.guild.staff), menu, "assign", self.guild.other_staff.id)
+        self.assertEqual(self.store.active(10)[0].claimed_by, self.guild.other_staff.id)
+        restarted = TicketService(self.bot, self.config, self.signup, TestStore())
+        _, release = await restarted.open_management(click(self.guild.other_staff))
+        await release.unclaim.callback(click(self.guild.other_staff))
+        self.assertIsNone(self.store.active(10)[0].claimed_by)
+        await restarted.claim(click(self.guild.staff))
+        with self.assertRaises(TicketError):
+            await restarted.manage_ticket(click(self.guild.staff), stale, "unclaim")
+        with self.connect() as conn:
+            rows = conn.execute("""SELECT title,details,created_at FROM ticket_activity
+                WHERE title IN ('Ticket claimed','Ticket unclaimed','Ticket reassigned') ORDER BY rowid""").fetchall()
+        self.assertEqual([r[0] for r in rows], ["Ticket claimed", "Ticket reassigned", "Ticket unclaimed", "Ticket claimed"])
+        for _, details, timestamp in rows:
+            self.assertTrue(timestamp)
+            self.assertTrue({"Ticket", "Creator", "Moderator", "Previous assignment", "New assignment"}
+                            <= json.loads(details).keys())
+        self.assertEqual(json.loads(rows[1][1])["New assignment"], "<@32>")
+
+    async def test_management_rechecks_staff_departure_and_identity(self):
+        ticket, menu = await self.claimed_ticket()
+        staff = self.ticket_click(ticket, self.guild.staff)
+        self.guild.staff.roles = ()
+        with self.assertRaises(TicketError):
+            await self.service.manage_ticket(staff, menu, "unclaim")
+        self.guild.staff.roles = (self.guild.staff_role,)
+        self.store.set_departure(ticket, "pending")
+        with self.assertRaises(TicketError):
+            await self.service.manage_ticket(staff, menu, "rename", "ticket-review")
+        self.store.set_departure(ticket, "cancelled")
+        self.guild.channels[ticket.channel_id].topic = "different"
+        with self.assertRaises(TicketError):
+            await self.service.manage_ticket(staff, menu, "assign", self.guild.other_staff.id)
+        self.assertEqual(self.store.active(10)[0].claimed_by, self.guild.staff.id)
+
+    async def test_rename_checkpoint_recovers_without_repeating_discord_edit(self):
+        ticket, menu = await self.claimed_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        topic = channel.topic
+        staff = self.ticket_click(ticket, self.guild.staff)
+        with self.assertRaises(TicketError):
+            await self.service.manage_ticket(staff, menu, "rename", "@everyone")
+        original = channel.edit
+
+        async def interrupted(**kwargs):
+            await original(**kwargs)
+            raise OSError("lost acknowledgement")
+
+        with patch.object(channel, "edit", side_effect=interrupted) as edit:
+            with self.assertRaises(OSError):
+                await self.service.manage_ticket(staff, menu, "rename", "Signup-Review")
+            await self.recover_once()
+            await self.recover_once()
+            edit.assert_awaited_once()
+        self.assertEqual((channel.name, channel.topic), ("signup-review", topic))
+        _, menu = await self.service.open_management(self.ticket_click(ticket, self.guild.staff))
+        await self.service.manage_ticket(self.ticket_click(ticket, self.guild.staff), menu, "rename", "signup-ready")
+        self.assertEqual(channel.name, "signup-ready")
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Ticket renamed'").fetchone(), (2,))
+
+    async def test_closure_reason_is_private_and_committed_only_on_confirmation(self):
+        ticket = await self.create_ticket()
+        staff = self.ticket_click(ticket, self.guild.staff)
+        staff.response.edit_message = AsyncMock()
+        staff.response.send_modal = AsyncMock()
+        _, view = await self.service.confirm_close(staff)
+        await view.add_reason.callback(staff)
+        modal = staff.response.send_modal.call_args.args[0]
+        modal.note._value = "Private fixture rationale"
+        await modal.on_submit(staff)
+        self.assertNotIn(modal.note.value, staff.response.edit_message.call_args.kwargs["content"])
+        with self.connect() as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM ticket_activity WHERE title='Staff confirmed closure'").fetchone())
+        await view.confirm.callback(staff)
+        with self.connect() as conn:
+            rows = conn.execute("SELECT details FROM ticket_activity WHERE title='Staff confirmed closure'").fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(rows[0][0])["Reason"], modal.note.value)
+        self.assertNotIn(modal.note.value, self.guild.channels[13].uploads[0])
 
     async def test_close_cancellation_owner_revocation_and_stale_confirmations(self):
         ticket = await self.create_ticket()

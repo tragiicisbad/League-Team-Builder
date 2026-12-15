@@ -49,6 +49,28 @@ Use a second account for staff. A player cannot approve their own real ratings. 
 
 The core schema creates `pending_rating_sync`, `staff_opgg_evidence` and the staff activity table. Ticket setup adds `ticket_ratings`, including the additive `manual_override` flag. The private staff evidence rows record the target, ticket scope when present, submitter, canonical account and time. The pending record stores the saved snapshot fingerprint and action details, including override intent when confirmed, until synchronization succeeds or a new review replaces a stale action. Failed checklist delivery uses existing ticket recovery. No additional environment variables are required.
 
+## Staff ticket management
+
+**Claim** an open ticket before using **Manage Ticket** on the pinned checklist. The private menu expires after two minutes. Reopen it after a restart or a change. Only the current claimant can release, transfer or rename the ticket. Other staff, including administrators, cannot take over an existing assignment. The owner cannot manage their own ticket. Existing close permissions remain separate.
+
+- **Unclaim Ticket** returns the ticket to the staff pool. A new claimant must use **Claim**.
+- **Reassign Ticket** transfers the ticket to another current support member or administrator. The bot checks both members again and rejects bots, the ticket owner and self-transfers.
+- **Rename Ticket** changes only the channel name. Use a player-safe name starting with a letter or digit and containing at most 100 ASCII letters, digits, underscores or hyphens. Names are lowercased. Do not include private reasons. The channel ID and managed topic stay intact.
+- **Close** and **Close Now** offer **Closure Reason** in the private confirmation. Enter an optional staff-only reason and then click **Confirm Close**. The bot saves the reason in private activity when closure commits. Cancelling discards the draft. The reason stays out of channel messages, deletion audit text and transcripts.
+
+Native ticket startup creates `native_ticket_management` with the latest staff action ID, moderator, channel and pending rename information. No configuration changes are needed. Assignment changes and their private events commit together. If Discord loses a rename acknowledgement, recovery compares the actual name to the saved request. Check **Ticket rename unconfirmed** before retrying. Recovery never blindly repeats a rename. Before rolling back, finish outstanding renames and preserve the table and staff activity.
+
+### Isolated management acceptance
+
+1. Claim as one support member. Test another staff member, the ticket owner, a bot and an unrelated member as transfer targets. Only a different eligible human staff member should succeed. Confirm private activity records the owner, ticket, prior and new assignments, actor and time.
+2. Reopen a stale menu after reassignment and after removing the actor's staff role. Confirm both fail. Release and reclaim, restart the worker, and check the pin and menu.
+3. Rename the ticket. Verify its topic and ID are unchanged. Repeat with Manage Channels denied and check private activity. Confirm verified countdown controls still work after a rename.
+4. Enter a distinctive fictional closure reason. Cancel once and confirm once. Verify exactly one private reason, no player-visible reason, and one archived transcript before deletion.
+
+### Proposed recovery for archived cases
+
+No reopening control is enabled. A deleted channel cannot be restored. If approved, staff would select the original ticket ID, verify the private archive and member identity, and record a private reason. Under the existing guild lock, check pending cleanup and the unique active ticket constraint. Use any existing active ticket or create one new private channel with a fresh ID and managed marker. Link the old and new ticket IDs in staff activity only. Never copy private evidence into the new channel or alter the old transcript. Decide who may authorize a linked case and how to handle abandoned claims before implementing recovery.
+
 ## Five-minute verification closure
 
 A new **Apply & Verify**, approved missing-profile override or **Assign Verified** following a matching ticket rating save starts one five-minute countdown after successful synchronization. Applying ratings alone, a role observed on startup, older verified tickets, non-ticket actions and administrator simulations never start one. Missing or stale ticket rating evidence leaves the ticket for staff. An unresolved ownership conflict blocks automation.

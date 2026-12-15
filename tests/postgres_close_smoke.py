@@ -39,10 +39,28 @@ async def exercise():
     channel.messages[message.id] = message
     await service.submit_message(message)
     await service.verification_completed(guild.id, owner, guild.staff.id)
-    click = NS(guild=guild, guild_id=guild.id, user=guild.staff, channel_id=channel.id)
+    click = NS(id=100, guild=guild, guild_id=guild.id, user=guild.staff, channel_id=channel.id,
+               message=channel.messages[ticket.welcome_id])
+    await service.claim(click)
+    _, menu = await service.open_management(click)
+    _, stale = await service.open_management(click)
+    click.id += 1
+    await service.manage_ticket(click, menu, "assign", guild.other_staff.id)
+    with TestCase().assertRaises(TicketError):
+        await service.manage_ticket(click, stale, "unclaim")
+    click.user = guild.other_staff
+    _, menu = await service.open_management(click)
+    click.id += 1
+    await service.manage_ticket(click, menu, "rename", "signup-reviewed")
+    assert channel.name == "signup-reviewed"
+    _, menu = await service.open_management(click)
+    click.id += 1
+    await service.manage_ticket(click, menu, "unclaim")
+    assert store.active(guild.id)[0].claimed_by is None
+    click.user = guild.staff
     channel.delete_failure = True
     with TestCase().assertRaisesRegex(TicketError, "pending"):
-        await service.close(click, ticket)
+        await service.close(click, ticket, "Private fixture reason")
     assert store.close_job(ticket).status == "deleting"
     assert len(guild.channels[13].uploads) == 1 and channel.id in guild.channels
     assert not store.active(guild.id)
@@ -64,7 +82,10 @@ async def exercise():
         assert conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id=%s", (ticket.id,)).fetchone() == (guild.staff.id,)
         assert conn.execute("SELECT count(*) FROM ticket_profiles WHERE ticket_id=%s", (ticket.id,)).fetchone() == (1,)
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Ticket deleted'").fetchone() == (1,)
-    print("PostgreSQL staff closure and restart checks passed")
+        for title in ("Ticket claimed", "Ticket reassigned", "Ticket renamed", "Ticket unclaimed", "Staff confirmed closure"):
+            assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title=%s", (title,)).fetchone() == (1,)
+    assert "Private fixture reason" not in guild.channels[13].uploads[0]
+    print("PostgreSQL staff management, closure and restart checks passed")
 
 
 if __name__ == "__main__":

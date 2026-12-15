@@ -146,6 +146,11 @@ class TicketStore:
             setup_activity(conn)
             setup_intake(conn)
             completion.setup(conn)
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_management (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
+                last_action BIGINT NOT NULL, moderator BIGINT NOT NULL,
+                channel_id BIGINT NOT NULL, old_name TEXT, requested_name TEXT
+            )""")
             conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_departures (
                 ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), status TEXT NOT NULL,
                 requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TIMESTAMPTZ
@@ -198,12 +203,14 @@ class TicketStore:
             cursor.executemany("INSERT INTO native_ticket_transcript_parts VALUES (%s, %s, %s)",
                                [(ticket.id, number, data) for number, data in parts])
 
-    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None):
+    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None, reason=None):
         with connect() as conn:
             if automatic:
                 completion.commit_due(conn, ticket, automatic)
             else:
                 completion.supersede(conn, ticket, "Staff confirmed closure", actor_id)
+                ticket_event(conn, ticket, "staff-close", "Staff confirmed closure",
+                             {"Moderator": f"<@{actor_id}>", "Reason": reason or "No reason provided"})
             row = conn.execute(f"""UPDATE native_tickets SET status='closing', closed_by=%s,
                 close_requested_at=CURRENT_TIMESTAMP WHERE id=%s AND guild_id=%s AND channel_id=%s
                 AND welcome_id=%s AND status='open' RETURNING {self.columns}""",
@@ -298,6 +305,61 @@ class TicketStore:
             if event:
                 ticket_event(conn, updated, *event)
             return updated
+
+    def management_version(self, ticket):
+        with connect() as conn:
+            row = conn.execute("SELECT last_action FROM native_ticket_management WHERE ticket_id=%s",
+                               (ticket.id,)).fetchone()
+            return row[0] if row else 0
+
+    def manage(self, ticket, actor, action_id, *, assignee=None, rename=None):
+        # Serialize retries across restarts. A pending rename must be reconciled
+        # against Discord before another action can replace its checkpoint.
+        with connect() as conn:
+            changed = conn.execute("""INSERT INTO native_ticket_management
+                (ticket_id,last_action,moderator,channel_id,old_name,requested_name)
+                VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(ticket_id) DO UPDATE SET
+                last_action=excluded.last_action, moderator=excluded.moderator,
+                old_name=excluded.old_name, requested_name=excluded.requested_name
+                WHERE native_ticket_management.last_action<excluded.last_action
+                AND native_ticket_management.channel_id=excluded.channel_id
+                AND native_ticket_management.requested_name IS NULL""",
+                (ticket.id, action_id, actor, ticket.channel_id, *(rename or (None, None))))
+            if not changed.rowcount:
+                raise TicketError("The ticket changed or a rename is pending. Reopen staff controls.")
+            details = {"Moderator": f"<@{actor}>"}
+            if rename:
+                details.update({"Previous name": rename[0], "Requested name": rename[1]})
+                ticket_event(conn, ticket, f"rename-request:{action_id}", "Ticket rename requested", details)
+                return ticket
+            row = conn.execute(f"""UPDATE native_tickets SET claimed_by=%s
+                WHERE id=%s AND guild_id=%s AND channel_id=%s AND welcome_id=%s AND status='open'
+                AND claimed_by IS NOT DISTINCT FROM %s RETURNING {self.columns}""",
+                (assignee, ticket.id, ticket.guild_id, ticket.channel_id, ticket.welcome_id, ticket.claimed_by)).fetchone()
+            if not row:
+                raise TicketError("The assignment changed. Reopen staff controls.")
+            updated = Ticket(*row)
+            details["Previous assignment"] = f"<@{ticket.claimed_by}>" if ticket.claimed_by else "Unclaimed"
+            details["New assignment"] = f"<@{assignee}>" if assignee else "Unclaimed"
+            title = "Ticket unclaimed" if not assignee else "Ticket reassigned" if ticket.claimed_by else "Ticket claimed"
+            ticket_event(conn, updated, f"assignment:{action_id}", title, details)
+            return updated
+
+    def reconcile_rename(self, ticket, channel):
+        with connect() as conn:
+            pending = conn.execute("""SELECT last_action,moderator,old_name,requested_name
+                FROM native_ticket_management WHERE ticket_id=%s AND channel_id=%s
+                AND requested_name IS NOT NULL FOR UPDATE""", (ticket.id, channel.id)).fetchone()
+            if not pending:
+                return
+            action, actor, previous, requested = pending
+            success = channel.name == requested
+            ticket_event(conn, ticket, f"rename-result:{action}",
+                         "Ticket renamed" if success else "Ticket rename unconfirmed",
+                         {"Moderator": f"<@{actor}>", "Previous name": previous,
+                          "Requested name": requested, "Current name": channel.name}, notify=not success)
+            conn.execute("UPDATE native_ticket_management SET requested_name=NULL WHERE ticket_id=%s", (ticket.id,))
+            return success
 
     def log(self, ticket, key, title, details, *, notify=False):
         with connect() as conn:
@@ -461,6 +523,10 @@ class TicketView(discord.ui.View):
                        custom_id="pcl:tickets:signup:close")
     async def close(self, interaction, button):
         await self.service.run_action(interaction, self.service.confirm_close)
+
+    @discord.ui.button(label="Manage Ticket", custom_id="pcl:tickets:signup:manage", row=1)
+    async def manage(self, interaction, button):
+        await self.service.run_action(interaction, self.service.open_management)
 
     @discord.ui.button(label="View Profiles", style=discord.ButtonStyle.secondary,
                        custom_id="pcl:tickets:signup:profiles")
@@ -927,12 +993,66 @@ class PeakRatingView(discord.ui.View):
         return embed
 
 
+class ManageTicket(discord.ui.View):
+    """Short-lived, private menu opened by the persistent checklist control."""
+
+    def __init__(self, service, ticket, version, name):
+        super().__init__(timeout=120)
+        self.service, self.ticket, self.version, self.name = service, ticket, version, name
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Reassign Ticket", min_values=1, max_values=1)
+    async def reassign(self, interaction, select):
+        await self.service.run_action(interaction, self.service.manage_ticket, self, "assign", select.values[0].id)
+
+    @discord.ui.button(label="Unclaim Ticket")
+    async def unclaim(self, interaction, button):
+        await self.service.run_action(interaction, self.service.manage_ticket, self, "unclaim")
+
+    @discord.ui.button(label="Rename Ticket")
+    async def rename(self, interaction, button):
+        if interaction.user.id != self.ticket.claimed_by or self.is_finished():
+            await interaction.response.send_message("Reopen staff controls.", ephemeral=True)
+            return
+        await interaction.response.send_modal(RenameTicket(self))
+
+
+class RenameTicket(discord.ui.Modal, title="Rename Ticket"):
+    name_field = discord.ui.TextInput(label="Channel name (visible to the player)", max_length=100,
+                                      placeholder="signup-ticket-review")
+
+    def __init__(self, menu):
+        super().__init__(timeout=120)
+        self.menu = menu
+
+    async def on_submit(self, interaction):
+        service = self.menu.service
+        await service.run_action(interaction, service.manage_ticket, self.menu, "rename", self.name_field.value)
+
+
+class ClosureReason(discord.ui.Modal, title="Private closure reason"):
+    note = discord.ui.TextInput(label="Staff activity log only", style=discord.TextStyle.paragraph, max_length=500)
+
+    def __init__(self, confirmation):
+        super().__init__(timeout=120)
+        self.confirmation = confirmation
+
+    async def on_submit(self, interaction):
+        view = self.confirmation
+        if interaction.user.id != view.actor_id or view.is_finished() or not self.note.value.strip():
+            await interaction.response.send_message("Reopen the close confirmation and enter a reason.", ephemeral=True)
+            return
+        view.reason = self.note.value.strip()
+        await interaction.response.edit_message(
+            content="Private reason added. Confirm closure and deletion after private archival?", view=view)
+
+
 class CloseConfirmation(discord.ui.View):
     def __init__(self, service, ticket, actor_id):
         super().__init__(timeout=120)
         self.service = service
         self.ticket = ticket
         self.actor_id = actor_id
+        self.reason = None
 
     @discord.ui.button(label="Confirm Close", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction, button):
@@ -943,7 +1063,14 @@ class CloseConfirmation(discord.ui.View):
             await interaction.response.send_message("This confirmation has expired.", ephemeral=True)
             return
         self.stop()
-        await self.service.run_action(interaction, self.service.close, self.ticket)
+        await self.service.run_action(interaction, self.service.close, self.ticket, self.reason)
+
+    @discord.ui.button(label="Closure Reason", style=discord.ButtonStyle.secondary)
+    async def add_reason(self, interaction, button):
+        if interaction.user.id != self.actor_id or self.is_finished():
+            await interaction.response.send_message("This confirmation is unavailable.", ephemeral=True)
+            return
+        await interaction.response.send_modal(ClosureReason(self))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction, button):
@@ -1001,7 +1128,7 @@ class TicketService:
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             content, view = await action(interaction, *args)
-        except (TicketError, discord.HTTPException, psycopg.Error) as exc:
+        except (TicketError, discord.HTTPException, psycopg.Error, OSError) as exc:
             content, view = self.error_message(exc), None
         options = {"view": view} if view is not None else {}
         try:
@@ -1174,6 +1301,8 @@ class TicketService:
         return matches[0] if matches else None
 
     async def refresh(self, guild, channel, ticket, *, render_closed=False):
+        if ticket.status in ("open", "closing"):
+            self.store.reconcile_rename(ticket, channel)
         message = await self.find_message(channel, ticket.welcome_id, ticket.marker, after=ticket.created_at)
         rendered = replace(ticket, status="closed" if render_closed else ("open" if ticket.status == "creating" else ticket.status))
         player = get_player(ticket.owner_id)
@@ -1202,7 +1331,10 @@ class TicketService:
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None
             mentions = discord.AllowedMentions(everyone=False, users=[discord.Object(ticket.owner_id)], roles=roles, replied_user=False)
             message = await channel.send(text, embed=embed, view=view, allowed_mentions=mentions)
-        elif rendered.status == "closed" or not message.embeds or message.embeds[0].to_dict() != embed.to_dict():
+        elif (rendered.status == "closed" or not message.embeds or message.embeds[0].to_dict() != embed.to_dict()
+              or (rendered.status == "open" and hasattr(message, "components") and not any(
+                  getattr(item, "custom_id", None) == self.ticket_view.manage.custom_id
+                  for row in message.components for item in getattr(row, "children", ())))):
             await message.edit(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
         if not message.pinned:
             await message.pin(reason=ticket.marker)
@@ -1217,7 +1349,7 @@ class TicketService:
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
             actor = await guild.fetch_member(interaction.user.id)
-            if not self.is_staff(actor):
+            if actor.id != interaction.user.id or not self.is_staff(actor):
                 raise TicketError("Only configured support staff can claim tickets.")
             ticket = self.current(interaction)
             if ticket.status != "open":
@@ -1225,10 +1357,70 @@ class TicketService:
             if ticket.claimed_by is not None and ticket.claimed_by != actor.id:
                 raise TicketError(f"This ticket is already claimed by <@{ticket.claimed_by}>.")
             if ticket.claimed_by is None:
-                ticket = self.store.update(ticket, "claimed_by = %s", actor.id,
-                                           event=("claimed", "Ticket claimed", {"Moderator": f"<@{actor.id}>"}))
+                if actor.id == ticket.owner_id or actor.bot:
+                    raise TicketError("Only another staff member can claim this ticket.")
+                ticket = self.store.manage(ticket, actor.id, interaction.id, assignee=actor.id)
             await self.restore(guild, ticket)
             return "Ticket claimed.", None
+
+    async def management_channel(self, guild, actor_id, ticket):
+        actor = await guild.fetch_member(actor_id)
+        if (actor.id != actor_id or actor.bot or actor.id == ticket.owner_id
+                or not self.is_staff(actor) or ticket.status != "open"):
+            raise TicketError("Only another authorized staff member can manage an open ticket.")
+        if ticket.claimed_by != actor_id:
+            raise TicketError("Only the current claimant can manage this ticket. Claim an unassigned ticket first.")
+        if self.store.departure_state(ticket) in ("pending", "deleting"):
+            raise TicketError("This ticket is pending departure cleanup.")
+        channel = await self.managed_ticket_channel(guild, ticket)
+        if not channel:
+            raise TicketError("The original ticket channel is missing.")
+        return channel
+
+    async def open_management(self, interaction):
+        guild = self.guild_for(interaction)
+        with self.store.guard(guild.id):
+            ticket = self.current(interaction)
+            channel = await self.management_channel(guild, interaction.user.id, ticket)
+            self.store.reconcile_rename(ticket, channel)
+            view = ManageTicket(self, ticket, self.store.management_version(ticket), channel.name)
+            return "Choose a staff member to take over, release your claim or rename the channel.", view
+
+    async def manage_ticket(self, interaction, menu, action, value=None):
+        guild = self.guild_for(interaction)
+        actor = interaction.user.id
+        original = menu.ticket
+        with self.store.guard(guild.id):
+            matches = self.store.find("id=%s AND guild_id=%s AND channel_id=%s",
+                                      original.id, guild.id, interaction.channel_id)
+            if (menu.is_finished() or matches != [original] or original.channel_id != interaction.channel_id
+                    or self.store.management_version(original) != menu.version):
+                raise TicketError("These controls are out of date. Reopen Manage Ticket.")
+            channel = await self.management_channel(guild, actor, original)
+            if action == "rename":
+                name = value.strip().lower()
+                if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", name):
+                    raise TicketError("Start with a letter or digit. Use only letters, digits, hyphens and underscores.")
+                if channel.name != menu.name or name == channel.name:
+                    raise TicketError("Check the current channel name and reopen Manage Ticket.")
+                self.store.manage(original, actor, interaction.id, rename=(channel.name, name))
+                menu.stop()
+                await channel.edit(name=name, reason=f"{original.marker}: renamed by staff {actor}")
+                refreshed = await self.managed_ticket_channel(guild, original)
+                if not refreshed or not self.store.reconcile_rename(original, refreshed):
+                    raise TicketError("Rename could not be confirmed. Check the ticket before retrying.")
+                return "Ticket renamed.", None
+            if action == "assign":
+                target = await guild.fetch_member(value)
+                if (target.id != value or target.id in (actor, original.owner_id)
+                        or target.bot or not self.is_staff(target)):
+                    raise TicketError("Choose another authorized staff member who is not the owner.")
+            elif action != "unclaim":
+                raise TicketError("Unknown ticket action.")
+            updated = self.store.manage(original, actor, interaction.id, assignee=value if action == "assign" else None)
+            menu.stop()
+            await self.refresh(guild, channel, updated)
+            return ("Ticket reassigned." if action == "assign" else "Ticket unclaimed."), None
 
     async def authorize_close(self, guild, actor_id, ticket):
         actor = await guild.fetch_member(actor_id)
@@ -1243,7 +1435,7 @@ class TicketService:
         return ("Close this ticket and delete its channel after saving the private transcript?",
                 CloseConfirmation(self, ticket, interaction.user.id))
 
-    async def close(self, interaction, original):
+    async def close(self, interaction, original, reason=None):
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
             matches = self.store.find("id = %s AND guild_id = %s AND channel_id = %s",
@@ -1256,7 +1448,7 @@ class TicketService:
                 raise TicketError("This ticket is pending departure cleanup.")
             if await self.managed_ticket_channel(guild, ticket) is None:
                 raise TicketError("The original ticket channel is missing.")
-            ticket = self.store.begin_close(ticket, interaction.user.id, self.config.archive_id)
+            ticket = self.store.begin_close(ticket, interaction.user.id, self.config.archive_id, reason=reason)
             ticket = await self.finish_staff_close(guild, ticket)
             if self.store.close_job(ticket).status == "missing":
                 return "The ticket channel is already missing. Staff can review the ticket record.", None
