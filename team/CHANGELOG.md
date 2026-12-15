@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 - cxal-draft-ready-01 - Resume a published Captains Draft
+- By - @cxal-dev / Codex
+- Changed - Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
+- Verified - 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
+- Follow-up - cxal-draft-ready-acceptance-01.
+
 ## 2026-12-15 — cxal-ticket-peak-01 — Master+ peak LP autofill (PCL-06e930c8)
 - By — @cxal-dev • Codex
 - Changed — Prefill all five editable role ratings from confirmed Master+ peak LP. Preserve review, the Master floor, existing ticket evidence checks and manual handling for ambiguous roles.

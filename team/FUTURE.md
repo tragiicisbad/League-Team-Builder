@@ -91,6 +91,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Captains Draft
 
+#### cxal-draft-ready-acceptance-01 - Restart during Captains Draft
+- Status - Live acceptance
+- Goal - Keep one draft and one match through a bot restart.
+- Done when - In an isolated guild, ready ten players, restart mid-pick, during role assignment and after one confirmation. Reopen private menus. Verify the same post resumes with no extra check, one match starts and a changed roster requires fresh consent.
+- Notes - Check Railway restart timestamps against the reported incident. Deployment unverified.
+
 #### 70xrightt-draft-eligibility-01 — Evaluate captain availability and eligibility
 - Status — Proposed investigation.
 - Goal — Assess whether availability or participation rules would help staff avoid unavailable captains while preserving selection of the lowest-rated eligible players.
