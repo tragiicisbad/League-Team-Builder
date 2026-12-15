@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-roadmap-02 — Approved roadmap revision
+- Owner and branch — @70xrightt • 70xrightt-roadmap-02
+- Status and last update — In progress • 2026-12-15
+- Scope — Documentation only in team/FUTURE.md and team handoff notes.
+- Handoff — No feature claims or operational work.
