@@ -190,14 +190,16 @@ class SubmissionDiscordTests(unittest.IsolatedAsyncioTestCase):
                 await self.service.review_target(interaction)
 
     async def test_repeated_setup_reuses_saved_resources(self):
-        self.service.resources = AsyncMock()
-        self.service.provision = AsyncMock()
-        self.service.sync = AsyncMock(return_value=(0, 0, 0, 0))
-        with patch.object(intake, "panels", return_value=[self.panel]), patch.object(intake, "execute"):
+        self.service.preflight = AsyncMock(return_value=self.panel)
+        self.service.inspect_guild = AsyncMock(return_value=(self.role, self.verified, [], {}))
+        self.service.provision = AsyncMock(return_value=(SimpleNamespace(id=100), self.verified,
+                                                        SimpleNamespace(id=101), SimpleNamespace(id=102)))
+        self.service.sync_locked = AsyncMock(return_value=(0, 0, 0, 0))
+        with patch.object(intake, "save_panel_resources") as save:
             await self.service.setup(self.guild)
             await self.service.setup(self.guild)
-        self.service.provision.assert_not_awaited()
-        self.assertEqual(self.service.sync.await_count, 2)
+            save.assert_called_with(42, 100, 101, 102, self.panel)
+        self.assertEqual(self.service.sync_locked.await_count, 2)
 
     async def test_departed_player_cannot_be_approved_and_live_approval_removes_only_missing_role(self):
         self.service.check_review_channel = AsyncMock()
