@@ -3,6 +3,7 @@
 import asyncio
 import logging
 
+import return_state
 import discord
 import psycopg
 
@@ -10,14 +11,17 @@ from database import connect
 from ticket_activity import deliver_activity, record_event
 
 
-async def is_present(guild, discord_id):
+async def fetch_present(guild, discord_id):
     try:
-        await guild.fetch_member(discord_id)
+        return await guild.fetch_member(discord_id)
     except discord.NotFound as exc:
         if exc.code == 10007:  # Discord Unknown Member, not Unknown Guild or channel.
-            return False
+            return None
         raise
-    return True
+
+
+async def is_present(guild, discord_id):
+    return await fetch_present(guild, discord_id) is not None
 
 
 def has_player(discord_id):
@@ -25,14 +29,16 @@ def has_player(discord_id):
         return conn.execute("SELECT 1 FROM players WHERE discord_id = %s", (discord_id,)).fetchone() is not None
 
 
-def observe(guild_id, discord_id, present, player, has_tickets):
+def observe(guild_id, discord_id, present, player, has_tickets, *, joined=None, departed=None, verified=None, live_join=False):
     with connect() as conn:
-        previous = conn.execute("SELECT present FROM pcl_membership WHERE guild_id = %s AND discord_id = %s",
+        previous = conn.execute("SELECT present,checked_at FROM pcl_membership WHERE guild_id = %s AND discord_id = %s FOR UPDATE",
                                 (guild_id, discord_id)).fetchone()
         generation = conn.execute("""INSERT INTO pcl_membership (guild_id, discord_id, present) VALUES (%s, %s, %s)
             ON CONFLICT (guild_id, discord_id) DO UPDATE SET checked_at = CURRENT_TIMESTAMP,
                 generation = pcl_membership.generation + CASE WHEN pcl_membership.present <> EXCLUDED.present THEN 1 ELSE 0 END,
                 present = EXCLUDED.present RETURNING generation""", (guild_id, discord_id, present)).fetchone()[0]
+        changed = player and return_state.transition(conn, guild_id, discord_id, previous, present,
+                                                     joined, departed, verified, live_join)
         if not present:
             record_event(conn, f"membership:{guild_id}:{discord_id}:{generation}:left", guild_id, "Player left server", {
                 "Player": f"<@{discord_id}> (`{discord_id}`)",
@@ -40,7 +46,20 @@ def observe(guild_id, discord_id, present, player, has_tickets):
                 "Tickets": "Departure cleanup queued; see ticket outcomes" if has_tickets else "No managed ticket to clean up",
                 "Reason": "Discord confirmed that the member left the configured guild",
             })
-        return (previous[0] if previous else True) != present
+        return changed or (previous[0] if previous else True) != present
+
+
+def reconcile_member(guild_id, member):
+    """Catch a missed gateway transition before signup, verification or queue admission."""
+    joined = return_state.utc(getattr(member, "joined_at", None))
+    if not joined:
+        return
+    with connect() as db:
+        row = db.execute("""SELECT m.present,m.checked_at FROM pcl_membership m
+            JOIN players p ON p.discord_id=m.discord_id WHERE guild_id=%s AND m.discord_id=%s""",
+            (guild_id, member.id)).fetchone()
+    if row and (not row[0] or (return_state.utc(row[1]) and joined > return_state.utc(row[1]))):
+        observe(guild_id, member.id, True, True, False, joined=joined)
 
 
 def candidates(guild_id, ticket_owners, deferred):
@@ -62,10 +81,12 @@ class MembershipMonitor:
         self.lock = asyncio.Lock()
         self.refresh_pending = True
         self.deferred = {}
+        self.join_retries = set()
 
-    async def check(self, guild, discord_id):
+    async def check(self, guild, discord_id, *, removed=None, live_join=False):
         if guild is None or guild.id != self.guild_id or guild.unavailable:
             return
+        when = discord.utils.utcnow() if removed else None
         async with self.lock:
             try:
                 service = self.ticket_service()
@@ -73,12 +94,20 @@ class MembershipMonitor:
                 player = has_player(discord_id)
                 if not tickets and not player:
                     return
-                present = await is_present(guild, discord_id)
-                if observe(guild.id, discord_id, present, player, bool(tickets)) and player:
+                member = await fetch_present(guild, discord_id)
+                present = member is not None
+                roles = getattr(removed, "roles", None)
+                verified = None if roles is None else any(role.name == "Verified" for role in roles)
+                if observe(guild.id, discord_id, present, player, bool(tickets),
+                           joined=getattr(member, "joined_at", None), live_join=live_join or discord_id in self.join_retries,
+                           departed=None if present else when, verified=verified) and player:
                     self.refresh_pending = True
+                self.join_retries.discard(discord_id)
                 if tickets:
                     await service.handle_membership(guild, tickets, present)
             except (discord.HTTPException, psycopg.Error) as exc:
+                if live_join:
+                    self.join_retries.add(discord_id)
                 self.deferred[discord_id] = asyncio.get_running_loop().time() + 300
                 logging.warning("Membership observation pending (%s)", type(exc).__name__)
 

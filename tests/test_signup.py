@@ -25,7 +25,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace = {
             'discord': discord, 'asyncio': asyncio, 'psycopg': psycopg,
             'bot': SimpleNamespace(dispatch=Mock()),
-            'signup_locks': WeakValueDictionary(), 'RANK_RATINGS': {'Iron IV': 0},
+            'awaiting_return': lambda uid, member=None: False, 'signup_locks': WeakValueDictionary(), 'RANK_RATINGS': {'Iron IV': 0},
             'COLOR_SUCCESS': discord.Color.green(), 'role_emoji': lambda role: '',
             'role_option': lambda role, description: discord.SelectOption(label=role, description=description),
             'role_display_name': lambda role: 'Bot' if role == 'ADC' else role,
@@ -56,6 +56,18 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.select(view, 1, 'Mid', click)
         self.namespace['save_player'].assert_not_called()
         self.assertIn('no longer active', click.followup.send.await_args.args[0])
+
+    async def test_return_uses_existing_ticket_service_without_preference_write(self):
+        self.namespace["awaiting_return"] = lambda uid, member: True
+        click = self.interaction(42)
+        click.guild_id = 10
+        service = SimpleNamespace(config=SimpleNamespace(guild_id=10), create=AsyncMock(), run_action=AsyncMock())
+        self.namespace["native_tickets"] = service
+        await self.namespace["open_signup"](click, 42)
+        await service.run_action.await_args.args[1](click)
+        service.create.assert_awaited_once_with(click, returning=True)
+        self.assertIsNone(await self.namespace["save_signup_preferences"](click.user, "Mid", "Top", "None"))
+        self.namespace["save_player"].assert_not_called()
 
     async def test_slash_and_button_launch_the_same_private_signup(self):
         slash = self.interaction(42)

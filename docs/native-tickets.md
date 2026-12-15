@@ -139,7 +139,31 @@ Closure records the actor and request time and pauses posting. The staff-only Di
 
 - Accept `op.gg`, `www.op.gg`, and region-matching `<region>.op.gg` hosts with `/lol/summoners/<region>/<name>-<tag>` or `/summoners/<region>/<name>-<tag>`. Supported region codes are `na`, `euw`, `eune`, `kr`, `br`, `jp`, `lan`, `las`, `oce`, `tr`, `ru`, `me`, `ph`, `sg`, `th`, `tw`, and `vn`. Percent-encoded names and `%23` separators are supported. Casing, query strings, and trailing slashes do not create a second record. The bot stores the original link separately from its canonical URL and region/Riot ID key. No profile URL is fetched.
 - One supported, identifiable profile satisfies submission. Ambiguous slugs, multiple identities, a Riot ID matching another player's stored association, and changes to previously recorded submission messages go to review. Existing Verified members also go to review. A format error does not count as an account. A submitted URL cannot establish account existence, ownership, or rank. **View Profiles** exposes all retained profiles to the owner and staff. Evidence is retained on edits and deletions; a message deleted before the bot ever observed it cannot be reconstructed.
-- Leave `TICKET_ACTIVITY_CHANNEL_ID` unset to keep activity pending in PostgreSQL without posting it. Configure `PCL_MEMBERSHIP_GUILD_ID` explicitly for leaderboard eligibility independent of native ticket enablement. With native tickets configured, both guild IDs must match. Enable Server Members and Message Content intents. Discord API `Unknown Member` in that guild is the confirmation used for absence. A cache miss, a different 404, rate limits, and guild outages do not authorize removal. Reconciliation checks up to ten tracked IDs per two-minute cycle, even if a raw departure event was missed. It does not enumerate the entire guild. A successful member lookup restores active-list eligibility, without assigning Verified or resetting any data. A returning player may need a new ticket if the previous one was already archived or deleted.
+- Leave `TICKET_ACTIVITY_CHANNEL_ID` unset to keep activity pending in PostgreSQL without posting it. Configure `PCL_MEMBERSHIP_GUILD_ID` explicitly for leaderboard eligibility independent of native ticket enablement. With native tickets configured, both guild IDs must match. Enable Server Members and Message Content intents. Discord API `Unknown Member` in that guild is the confirmation used for absence. A cache miss, a different 404, rate limits, and guild outages do not authorize removal. Reconciliation checks up to ten tracked IDs per two-minute cycle, even if a raw departure event was missed. It does not enumerate the entire guild. A successful lookup establishes presence. A recognized return requires staff approval before active Discord rankings and queue access resume. A returning player may need a new ticket if the previous one was already archived or deleted.
+
+## Returning members
+
+A rejoin never opens a ticket or grants Verified. The membership monitor matches the configured guild and Discord ID to an existing registration. A first successful background lookup alone leaves continuous members unchanged. A confirmed absence followed by presence, a registered member joining, or a Discord join time newer than the last successful membership observation starts a review. A changed name has no effect. Use the existing **Sign Up** button or **Create Signup Ticket**. Repeated clicks open the same private channel. A paused panel prevents new return tickets.
+
+The bot uses UTC receipt time of the live Discord removal event when a lookup confirms absence, and Discord’s join timestamp. Polling can detect absence but cannot establish the actual departure time. Missing or inconsistent timestamps require manual review. A recorded interval of exactly 90 days or longer requires reassessment. Staff can approve shorter returns after checking history and account evidence. Neither elapsed time nor a role triggers approval. Previously verified status is unavailable when Discord did not provide the departing member’s roles. Original registration dates are unavailable in the current player schema. Match history on the review card uses exact Discord IDs. Legacy name-only matches can be absent from this view.
+
+**Review Return** on the pin opens a private staff card. The owner cannot review their own case. Reopen the card after a decision, evidence or registration change, timeout, or restart. Claim, transfer, rename and close use the regular ticket controls. Return reviews do not receive player inactivity reminders.
+
+1. Check current preferences, ratings, approved profile and League of Graphs. Staff can change preferences with **Update Information**. This applies the existing overall calculation to the saved lanes when preferences change. For account changes use **Submit OP.GG** and the existing **Approve Public OP.GG** workflow in **Reassess Rank**. Obtain consent and resolve conflicts first. No fresh submission is needed for a valid approved link. An unresolved ownership conflict blocks approval.
+2. Use **Reassess Rank** for the existing peak preview. Compare old and proposed lanes and use **Apply Ratings** only for an intentional change. Resolve any outstanding role sync there. Use **Confirm Current Ratings** after reassessment, including when retaining the current values. A new season or evidence change can invalidate the review. The bot never restores a departure snapshot.
+3. Use **Manual Review** for every return. Check the authoritative staff records for disciplinary history and participation restrictions, any unknown absence, ownership and all ticket exceptions. Record the rationale in the private field. The optional player message is visible in the ticket. Without usable account evidence, the explicit typed confirmation is `NO OP.GG`. Use it only under the existing exception policy.
+
+| Decision | Effect |
+| --- | --- |
+| `clear` | Attests that staff checked the evidence and history and found no disqualifying history or active restriction. |
+| `history` | Records deliberate clearance with a private rationale for previous bans or suspensions after restrictions have ended. |
+| `restricted` | Blocks approval across departures. Only an administrator can record `lifted` after verifying the restriction has ended externally. This does not lift a Discord sanction. |
+| `request` or `hold` | Keeps the review open. For a request, write the specific question in the player message. Resolve the hold by recording a new review. A separate Manage Ticket hold must also be changed to Waiting for Staff. |
+
+There is no complete historical sanctions database. Discord membership excludes an active guild ban. The bot checks current timeouts and retains observed ban and timeout signals for registered members when Discord delivers events. Events can be missed during outages or because of Discord permissions. An empty signal list is never clearance. If history or an external restriction cannot be verified, keep the case on hold.
+
+4. **Approve Return** rechecks membership, staff authority, cycle, ticket, evidence and roles. Rank and queue roles sync before Verified. Once confirmed, eligibility resumes, Missing OP.GG reconciliation is requested and the usual five-minute confirmation, cancellation, resume and archive safeguards apply. If a previous verification ticket remains after rejoining, staff must archive it using **Close** and open a fresh ticket for the new cycle.
+5. **Decline Return** requires typing `DECLINE` and entering a private reason. Player feedback is separate and optional. The decision preserves the registration and ticket evidence. Use normal staff closure when ready. A new departure invalidates prior controls and follows guarded departure cleanup.
 
 ## Administrator signup sandbox
 
@@ -154,8 +178,15 @@ Use a Discord account with the guild **Administrator** permission. Use the nativ
 | `!testsignup unranked` | Simulated account with no qualifying Solo/Duo history |
 | `!testsignup multiple` | Two distinct fictional profiles, for manual ticket review |
 | `!testsignup noopgg` | Support primary, Bot secondary, no avoided role and no OP.GG evidence |
+| `!testsignup returning` | Short absence and fictional approved profile |
+| `!testsignup returning90` | Exact reassessment boundary |
+| `!testsignup returningreview` | Fictional prior suspension |
+| `!testsignup returningmissing` | Missing profile evidence |
+| `!testsignup returningunknown` | Missing departure time |
 | `!testsignup clear` | Remove your own test session and channel immediately |
 | `!testsignup help` | Show command usage |
+
+Return fixtures illustrate review requirements and use the existing simulated rating controls. They do not exercise real return decisions, eligibility or role assignments.
 
 1. Run `!testsignup`. Open the private link the bot sends, or find the channel in Tickets if your Discord DMs are closed. Check the pinned TEST MODE message. Another invocation opens the same session. Clear it before choosing another scenario.
 2. Click **Set Peak Rank**, choose **Platinum**, then **I**. Expect Top **Gold I (1500)**, Jungle **Gold I (1500)**, Mid **Platinum I (1900)**, Bot/ADC **Platinum III (1700)**, and Support **Gold I (1500)**.

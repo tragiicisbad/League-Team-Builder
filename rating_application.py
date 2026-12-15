@@ -5,10 +5,12 @@ import json
 import logging
 from uuid import uuid4
 
+import return_state
 import discord
 import psycopg
 
 from database import connect
+from membership import reconcile_member
 from ticket_completion import schedule
 from pcl_ratings import ROLES
 from opgg_profiles import parse_profile
@@ -79,6 +81,10 @@ def snapshot(conn, target, ticket, *, editor):
                   role_ratings=dict(zip(ROLES, row[4:9])), version=row[9], discord_id=target,
                   approved=approved.url if approved and approved.name else None, needs_evidence=bool(ticket and not verified),
                   completed=bool(verified and not editor), verified_by=verified, conflicts=conflicts)
+    if ticket:
+        cycle = return_state.current(conn, ticket.guild_id, target)
+        if cycle and cycle.ticket_id == ticket.id:
+            player["return_cycle"] = cycle.cycle
     if staff_rows:
         player["staff_profiles"] = [row[0] for row in staff_rows]
     if approved and approved.name and any(name and (name.lower(), tag.lower(), region) !=
@@ -169,6 +175,7 @@ class RatingApplication:
         if (actor.id != interaction.user.id or member.id != self.target
                 or member.bot or not self.staff_check(actor)):
             raise TicketError("Check staff permissions and the target member.")
+        reconcile_member(guild.id, member)
         return member
 
     def read(self, conn, ticket):
@@ -281,6 +288,8 @@ class RatingApplication:
                         raise TicketError("Use Set Peak Rank to confirm manual verification without OP.GG.")
                     if needs_review and reviewed != (fingerprint(context),):
                         raise TicketError("Complete account and manual review in Set Peak Rank first.")
+                if return_state.blocked(conn, self.guild_id, self.target):
+                    raise TicketError("Use Review Return in the active signup ticket.")
             assigned = await self.assign(member, actor)
             # Reconcile an unrecorded ticket after a partial failure, but don't
             # emit another completion when the role and ticket already agree.
@@ -304,6 +313,12 @@ class RatingApplication:
             member = await self.authorize(interaction, ticket)
             with connect() as conn:
                 context = self.read(conn, ticket)
+                cycle = return_state.current(conn, self.guild_id, self.target, lock=True)
+                if cycle and cycle.status != "approved" and (
+                        not ticket or cycle.ticket_id != ticket.id or cycle.status in ("away", "declined")):
+                    raise TicketError("Open the current return ticket first.")
+                if verify and cycle and cycle.status != "approved":
+                    raise TicketError("Use Apply Ratings alone, then Review Return to verify.")
                 if context != expected:
                     raise TicketError("Registration, evidence or ratings changed. Reopen Set Peak Rank.")
                 player = context[0]

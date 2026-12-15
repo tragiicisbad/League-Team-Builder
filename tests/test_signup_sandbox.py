@@ -61,6 +61,17 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         await self.sandbox.submit(message)
         return message
 
+    async def test_fictional_return_scenarios_are_isolated(self):
+        for name in ("returning", "returning90", "returningreview", "returningmissing", "returningunknown"):
+            await self.open(name)
+            session = self.session()
+            self.assertIn("fictional return review", str(self.sandbox.embed(session).to_dict()))
+            self.assertEqual(bool(session.state["profiles"]), name != "returningmissing")
+            with self.connect() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM pcl_return_reviews").fetchone(), (0,))
+                self.assertEqual(db.execute("SELECT count(*) FROM native_tickets").fetchone(), (0,))
+            await self.sandbox.clear(self.guild, self.admin.id)
+
     async def test_noopgg_apply_cancel_confirm_and_staff_submission(self):
         channel = await self.open("noopgg")
 

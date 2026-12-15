@@ -50,6 +50,7 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
             teams = [json.dumps([f"Top: Player {i}" for i in range(start, start + 5)]) for start in (0, 5)]
             conn.execute("INSERT INTO matches VALUES (1, ?, ?, 'blue', '2026-01-01')", teams)
             ticket_activity.setup_activity(conn)
+            membership.return_state.setup(conn)
 
     async def test_authoritative_departure_with_no_tickets_and_rejoin(self):
         guild = Guild()
@@ -66,7 +67,8 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT present FROM pcl_membership WHERE discord_id=30").fetchone(), (1,))
             self.assertEqual(conn.execute("SELECT rating, season_rating_change FROM players WHERE discord_id=30").fetchone(), (2100, 23))
-            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity").fetchone(), (1,))
+            self.assertTrue(membership.return_state.blocked(conn, 10, 30))
+        self.assertEqual(database.get_leaderboard(1)[0][0], "Player 1")
 
     async def test_missing_cache_guild_or_api_error_is_not_departure(self):
         guild = Guild()
@@ -116,7 +118,7 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
                 self.connection.close()
 
         namespace = {"connect": lambda: RankConnection(self.connect()), "MIN_WINRATE_GAMES": 5, "MIN_LEADERBOARD_GAMES": 5,
-                     "ACTIVE_LEADERBOARD_PLAYER": database.ACTIVE_LEADERBOARD_PLAYER, "membership_guild_id": database.membership_guild_id}
+                     "DISCORD_LEADERBOARD_PLAYER": database.DISCORD_LEADERBOARD_PLAYER, "membership_guild_id": database.membership_guild_id}
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'bot.py', 'exec'), namespace)
         for function in functions:
             self.assertEqual(namespace[function.name](1)[0][0], "Player 2")
