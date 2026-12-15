@@ -38,12 +38,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Follow the [runbook](../docs/native-tickets.md#staff-ratings-and-verification), including role hierarchy failure, retry after restart, simultaneous staff actions, checklist recovery, private activity, the missing-OP.GG override and an active draft with unchanged eligibility order.
 - Notes — Keep ticket closure manual. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
 
-#### 70xrightt-onboarding-history-01 — Validate rolling 12-month ranked peak sources
-- Status — Technical investigation. High priority.
-- Goal — Find a reliable, permitted source for the highest Solo/Duo rank and historical Master+ LP reached within the previous 12 months.
-- Done when — Document Riot, OP.GG and other provider coverage, date accuracy, Master+ LP, quotas, costs, permissions and reliability. Distinguish a current rank, a seasonal peak, and an actual rolling 12-month peak. If evidence is insufficient, document manual proof and any proposed fallback for approval.
-- Notes — `riot_integration.py` resolves Riot IDs and supports tournament results; current `opgg_profiles.py` validates submitted URLs locally. Neither establishes a qualifying historical peak. Verify provider permissions before integration and obtain approval before changing the metric.
-
 #### 70xrightt-onboarding-auto-01 — Verify eligible players automatically
 - Status — Confirmed long-term objective. High priority after prerequisites.
 - Goal — When reliable evidence and all eligibility conditions are met, calculate and apply the ratings and assign Verified without staff entry.

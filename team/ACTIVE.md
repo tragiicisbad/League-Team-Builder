@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-onboarding-history-01 — Ranked peak source investigation and account links
+- Owner and branch — @70xrightt • 70xrightt-onboarding-history-01
+- Status and last update — In progress • 2026-12-14
+- Scope — Provider feasibility, validated account links, staff history preview and isolated sandbox evidence.
+- Handoff — Document coverage and provider permissions before enabling live retrieval.
