@@ -14,10 +14,19 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 - **[CONFIRMED IN SOURCE]** The first reply means `native_tickets is None`. The second means that same condition **or** the command guild differs from the loaded native-ticket guild. Both together on the same running bot indicate that the core ticket service was unavailable when the panel command ran. An archive permission failure or a failed sandbox table alone does not generate the first reply.
 - **[REQUIRES RAILWAY ACCESS]** Confirm the running bot service, deployment commit, effective variables, startup logs, and existing PostgreSQL reference. No live variables or logs were inspected for this handoff.
 - **[REQUIRES DISCORD ACCESS]** Match the actual server, panel text channel, Tickets category, archive text channel, support role IDs, and optional private activity log. Check effective bot channel permissions, role hierarchy, privileged intents, and staff-destination privacy.
-- **[PENDING LIVE VERIFICATION]** Once an authorized operator has applied a verified configuration, use `!ticketpanel publish` and `!testsignup` in the configured guild. Validate the Platinum I preview, then complete the separate native-ticket acceptance checks in an isolated guild and database.
+- **[OWNER ACCEPTED 2026-12-15]** [Native ticket feature sign-off](../team/CHANGELOG.md#owner-acceptance-2026-12-15) is recorded. For future regression checks, once an authorized operator has applied a verified configuration, use `!ticketpanel publish` and `!testsignup` in the configured guild. Validate the Platinum I preview, then complete the separate native-ticket acceptance checks in an isolated guild and database.
 - **[RESOLVED]** No production root cause or fix is verified. Keep Tickety operational until retirement is explicitly approved.
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
+
+## Peak application timeout checks
+
+Open a fresh **Set Peak Rank** after any deployment. The private preview expires after five minutes of inactivity. In an isolated guild and database, start with zero ratings, Mid / Fill / avoid ADC, one staff-submitted OP.GG and Diamond III. Check Mid 2500, all four other roles 2300 and overall 2420.
+
+1. Press **Apply Ratings** twice quickly. Expect a private receipt, one save, unchanged verification and no countdown.
+2. On a fresh fixture press **Apply & Verify**. Expect one save, confirmed Verified and one five-minute countdown. Missing evidence still requires a separate override confirmation.
+3. Simulate a denied rank role in the isolated guild. If the receipt reports a pending sync, correct role access, reopen **Set Peak Rank** and use **Retry Discord Sync**. Check saved values before repeating any action with an uncertain outcome.
+4. Filter bot logs for `peak_apply` and the interaction reference. At INFO, dispatch and acknowledgement identify callback delivery and latency. Errors distinguish acknowledgement, application, save, receipt and private feedback. A receipt edit failure can follow a successful save. Check the private fallback and saved state. If no dispatch appears with INFO enabled, check the current worker and reopen the preview.
 
 ## Staff rating workflow update
 

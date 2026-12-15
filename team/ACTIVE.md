@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-peak-apply-01 — Peak Rating Preview button timeouts
-- Owner and branch — @70xrightt • 70xrightt-peak-apply-01
-- Status and last update — In progress • 2026-12-15
-- Scope — PeakRatingView dispatch, rating application and recovery, Components V2 lifecycle checks, docs and tests.
-- Handoff — Reproduce both staff actions through discord.py and check slow saves and duplicate interactions.

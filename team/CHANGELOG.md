@@ -10,6 +10,43 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-peak-apply-01 — Peak preview interaction recovery
+- By — @70xrightt • Claim #116
+- Changed — Both apply actions, sync retries and manual verification confirmations acknowledge before waiting for preview work. Database saves and recovery checkpoints run off the event loop. Added private receipt fallback and sanitized diagnostics. Rating policy unchanged.
+- Verified — 511 Python tests, frontend checks, compilation, diff validation and disposable PostgreSQL rating, completion and return tests passed. Reproduced late acknowledgement under contention. Production trigger unconfirmed.
+- Follow-up — [Isolated Discord checks](../docs/railway-ticket-handoff.md#peak-application-timeout-checks) before live sign-off.
+
+## 2026-12-15 — 70xrightt-acceptance-review-01 — Owner sign-off
+
+### Owner acceptance 2026-12-15
+
+@70xrightt marked all 14 pending feature acceptance items valid. This records owner acceptance. No new live tests were run or individual test outcomes asserted. The [original checklists](https://github.com/tragiicisbad/League-Team-Builder/blob/0c0b25bb68511a66040a61ca0dfbc0f78e5e7500/team/FUTURE.md#cross-feature-acceptance) remain available for regression testing.
+
+- Staff tools — Audit Center, administrator self-management and staff dashboard.
+- Discord experience — Command Directory and Components V2.
+- Queue operations — Queue recovery, draft interactions and result delivery.
+- Registration — Onboarding ratings and role recovery, native ticket pilot and OP.GG setup.
+- Seasons and statistics — Season Management, Wrapped, seasonal titles, historical recovery and Synergy & Rivals.
+
+Accepted task IDs (including the feature portion of the queue policy item)
+
+- `70xrightt-staff-audit-acceptance-01`
+- `70xrightt-preseason-acceptance-01`
+- `70xrightt-admin-self-acceptance-01`
+- `70xrightt-command-directory-acceptance-01`
+- `70xrightt-discord-ui-acceptance-01`
+- `70xrightt-queue-recovery-acceptance-01`
+- `70xrightt-onboarding-acceptance-01`
+- `70xrightt-tickets-pilot-01`
+- `70xrightt-staff-dashboard-acceptance-01`
+- `70xrightt-stats-season-acceptance-01`
+- `70xrightt-seasonal-titles-acceptance-01`
+- `70xrightt-stats-history-acceptance-01`
+- `70xrightt-stats-relationships-acceptance-01`
+- `70xrightt-opgg-setup-acceptance-01`
+
+Queue enforcement policy and operational Tickety retirement remain open. This sign-off changes no player verification, production settings, release permissions or active development claims.
+
 ## 2026-12-15 — 70xrightt-voice-lobbies-acceptance-01 — Voice lobbies verified
 - By — @70xrightt • #115
 - Verified — The project owner confirmed live Discord voice lobby operation after the test-fill update.

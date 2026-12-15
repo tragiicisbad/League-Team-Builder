@@ -1,5 +1,7 @@
 """Persist one approved lane set, then resume Discord work independently of the preview."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
 import logging
@@ -20,6 +22,29 @@ from rating_review import changes, missing_evidence, validate_review, validate_v
 from ticket_activity import record_event
 from ticket_intake import add_review, ensure_intake, mark_verified, peak_evidence, ticket_event
 from ticketing import TicketError, TicketService, TicketStore
+
+
+def transaction(operation, *args):
+    with connect() as conn:
+        return operation(conn, *args)
+
+
+@asynccontextmanager
+async def rating_guard(guild_id):
+    # Keep the existing cross-process ticket lock across Discord calls.
+    # Never release it while its worker is still acquiring it.
+    guard = TicketStore().guard(guild_id)
+    entering = asyncio.create_task(asyncio.to_thread(guard.__enter__))
+    try:
+        await asyncio.shield(entering)
+    except asyncio.CancelledError:
+        await entering
+        await asyncio.to_thread(guard.__exit__, None, None, None)
+        raise
+    try:
+        yield
+    finally:
+        await asyncio.to_thread(guard.__exit__, None, None, None)
 
 
 def fingerprint(context):
@@ -169,14 +194,14 @@ class RatingApplication:
             await self.tickets.channel(guild, ticket.channel_id, discord.TextChannel)
         if ticket and (ticket.owner_id != self.target or ticket.guild_id != self.guild_id or ticket.status != "open"):
             raise TicketError("This ticket is no longer open for the selected player.")
-        if self.active() != ticket:
+        if await asyncio.to_thread(self.active) != ticket:
             raise TicketError("The ticket changed. Reopen Set Peak Rank.")
         member = await guild.fetch_member(self.target)
         actor = await guild.fetch_member(interaction.user.id)
         if (actor.id != interaction.user.id or member.id != self.target
                 or member.bot or not self_mgmt.allowed(guild, actor, self.target, self.staff_check)):
             raise TicketError("Check staff permissions and the target member.")
-        reconcile_member(guild.id, member)
+        await asyncio.to_thread(reconcile_member, guild.id, member)
         return member
 
     def read(self, conn, ticket):
@@ -196,8 +221,7 @@ class RatingApplication:
 
     async def peak_context(self, interaction, ticket):
         await self.authorize(interaction, ticket)
-        with connect() as conn:
-            context = self.read(conn, ticket)
+        context = await asyncio.to_thread(transaction, self.read, ticket)
         if context[0]["completed"] and not context[0].get("retry"):
             raise TicketError("This ticket is already verified.")
         return context
@@ -325,52 +349,54 @@ class RatingApplication:
         if ticket:
             await self.tickets.signup_saved(self.target)
 
+    def prepare(self, conn, ticket, actor, expected, proposal, ratings, review, verify, override):
+        context = self.read(conn, ticket)
+        cycle = return_state.current(conn, self.guild_id, self.target, lock=True)
+        if cycle and cycle.status != "approved" and (
+                not ticket or cycle.ticket_id != ticket.id or cycle.status in ("away", "declined")):
+            raise TicketError("Open the current return ticket first.")
+        if verify and cycle and cycle.status != "approved":
+            raise TicketError("Use Apply Ratings alone, then Review Return to verify.")
+        if context != expected:
+            raise TicketError("Registration, evidence or ratings changed. Reopen Set Peak Rank.")
+        player = context[0]
+        if player.get("retry"):
+            key = player["pending"]
+            payload = json.loads(conn.execute(
+                "SELECT payload FROM pending_rating_sync WHERE operation=%s", (key,)).fetchone()[0])
+            if verify != payload["verify"] or proposal is not None:
+                raise TicketError("Retry the pending role sync first.")
+        else:
+            if player.get("pending"):
+                record_event(conn, player["pending"] + ":superseded", self.guild_id,
+                             "Pending rating sync superseded after data change",
+                             {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>"})
+                conn.execute("DELETE FROM pending_rating_sync WHERE operation=%s", (player["pending"],))
+                for field in ("pending", "retry", "pending_verify"):
+                    player.pop(field)
+            key, payload = save_ratings(conn, context, ticket, actor, self.guild_id, self.source,
+                                        proposal, ratings, review, verify, override=override)
+        return key, payload
+
     async def apply(self, interaction, ticket, expected, proposal, ratings, review, verify, *, override=False):
         actor = interaction.user.id
-        with TicketStore().guard(self.guild_id):
+        async with rating_guard(self.guild_id):
             member = await self.authorize(interaction, ticket)
-            with connect() as conn:
-                context = self.read(conn, ticket)
-                cycle = return_state.current(conn, self.guild_id, self.target, lock=True)
-                if cycle and cycle.status != "approved" and (
-                        not ticket or cycle.ticket_id != ticket.id or cycle.status in ("away", "declined")):
-                    raise TicketError("Open the current return ticket first.")
-                if verify and cycle and cycle.status != "approved":
-                    raise TicketError("Use Apply Ratings alone, then Review Return to verify.")
-                if context != expected:
-                    raise TicketError("Registration, evidence or ratings changed. Reopen Set Peak Rank.")
-                player = context[0]
-                if player.get("retry"):
-                    key = player["pending"]
-                    payload = json.loads(conn.execute(
-                        "SELECT payload FROM pending_rating_sync WHERE operation=%s", (key,)).fetchone()[0])
-                    if verify != payload["verify"] or proposal is not None:
-                        raise TicketError("Retry the pending role sync first.")
-                else:
-                    if player.get("pending"):
-                        record_event(conn, player["pending"] + ":superseded", self.guild_id,
-                                     "Pending rating sync superseded after data change",
-                                     {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>"})
-                        conn.execute("DELETE FROM pending_rating_sync WHERE operation=%s", (player["pending"],))
-                        for field in ("pending", "retry", "pending_verify"):
-                            player.pop(field)
-                    key, payload = save_ratings(conn, context, ticket, actor, self.guild_id, self.source,
-                                                proposal, ratings, review, verify, override=override)
+            key, payload = await asyncio.to_thread(
+                transaction, self.prepare, ticket, actor, expected, proposal, ratings, review, verify, override)
             try:
                 if not await self.sync_rank(member, payload["total"]):
                     raise TicketError("Check the rank role, Manage Roles and bot hierarchy.")
                 member = await self.authorize(interaction, ticket)
                 if verify:
-                    with connect() as conn:
-                        self.check_saved(conn, ticket, payload)
+                    await asyncio.to_thread(transaction, self.check_saved, ticket, payload)
                     await self.assign(member, actor)
-                with connect() as conn:
-                    self.finish(conn, ticket, actor, key, payload)
-            except (discord.HTTPException, TicketError, psycopg.Error) as exc:
+                await asyncio.to_thread(transaction, self.finish, ticket, actor, key, payload)
+            except (discord.HTTPException, TicketError, psycopg.Error, OSError) as exc:
                 logging.warning("Rating sync pending (%s)", type(exc).__name__)
                 try:
-                    with connect() as conn:
-                        record_event(conn, key + ":failed", self.guild_id, "Rating sync needs retry",
+                    await asyncio.to_thread(transaction, record_event, key + ":failed", self.guild_id,
+                                     "Rating sync needs retry",
                                      {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
                                       "Source": self.source, "Ticket": payload["details"]["Ticket"],
                                       "Failure": type(exc).__name__, "Verification": "Unconfirmed" if verify else "Unchanged"})
@@ -382,7 +408,7 @@ class RatingApplication:
             if ticket:
                 await self.tickets.signup_saved(self.target)
             await self.refresh(member)
-        except (discord.HTTPException, psycopg.Error) as exc:
+        except Exception as exc:
             logging.warning("Refresh pending after completed rating sync (%s)", type(exc).__name__)
         return "Ratings saved and Verified confirmed." if verify else "Ratings saved. Verification unchanged."
 
