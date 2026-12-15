@@ -302,3 +302,9 @@ Startup creates `pcl_return_reviews` with a single current cycle per guild and p
 4. Confirm one welcome and countdown. Cancel, resume, restart, block archive upload, then restore permissions. Check private archive receipt before channel deletion, one transcript on retry and untouched replacement tickets. Verify activity attribution and timestamps.
 
 **Rollback.** Pause new panel intake, stop the worker if approvals or cleanup are unsafe, and reconcile outstanding grants in Discord. Preserve both tables, tickets and archives. A previous build lacks the new access gate. Keep queues and verification paused for unresolved returns until staff have reconciled them or a corrected worker is running. Redeploy only an authorized revision. Keep Tickety available.
+
+## Private staff dashboard
+
+The [staff dashboard](staff-dashboard.md) uses the existing PostgreSQL connection and configured membership guild. No additional Railway variable or service is required. Its independent ready listener initializes panel settings and the request log. Publication is opt-in after permission checks. Keep the dashboard separate from ticket, activity and archive channels.
+
+Dashboard ticket decisions use the existing guild guard, managed channel, support and claimant restrictions. A selected ticket must still match its stored identity. Review evidence and approve verification on the original checklist. For a failed close, inspect the original archive and cleanup checkpoints and restore permissions before retrying. Never delete a channel to clear an alert. Disabling the dashboard leaves ticket processing and standalone commands running. See [permissions](staff-dashboard-permissions.md) and [isolated testing](staff-dashboard-testing.md).

@@ -4,6 +4,8 @@ from uuid import uuid4
 import queue_recovery as recovery
 import queue_enforcement as penalties
 import queue_commands
+import staff_dashboard
+import sys
 import itertools
 import json
 import copy
@@ -1092,6 +1094,7 @@ READY_CHECK_SECONDS = 300
 last_blue_team = []
 last_red_team = []
 last_teams_message_id = None
+match_revision = 0
 last_teams_channel_id = None
 last_teams_embed_title = "Balanced Teams Generated"
 last_teams_embed_description = None
@@ -3671,6 +3674,8 @@ def save_queue_snapshot():
         conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
                      "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
     last_queue_snapshot = payload
+    if panel := getattr(bot, "staff_dashboard", None):
+        panel.wake.set()
 
 
 async def deliver_queue_notices():
@@ -6129,6 +6134,11 @@ async def generate_teams(ctx, drafted=None):
 
 @bot.command()
 async def swap(ctx, player_one_arg: str, player_two_arg: str):
+    async with result_lock:
+        await swap_players(ctx, player_one_arg, player_two_arg)
+
+
+async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
     """
     Lets staff manually adjust generated teams.
     Active bets are refunded because team membership or roles may change.
@@ -6212,13 +6222,15 @@ async def swap(ctx, player_one_arg: str, player_two_arg: str):
     updated = await update_teams_message(embed)
 
     if updated:
-        await ctx.message.add_reaction("✅")
+        if react:
+            await ctx.message.add_reaction("✅")
     else:
         msg = await ctx.send(embed=embed)
         last_teams_message_id = msg.id
         last_teams_channel_id = ctx.channel.id
 
     await open_betting_for_current_match(ctx.guild)
+    return True
 
 def format_result_change_lines(player_changes, sign):
     lines = []
@@ -6530,7 +6542,10 @@ async def record_result(ctx, winner: str):
 
     # Delete the old queue post after a game result, then create a fresh queue post in the same channel.
     old_queue_channel = await delete_queue_message()
+    post_roster = tuple(player_queue), tuple(waitlist_queue)
     new_queue_message = await create_queue_message(old_queue_channel, replace_existing=False)
+    if new_queue_message and last_result_rollback:
+        last_result_rollback["successor"] = (new_queue_message.id, *post_roster)
 
     if promoted:
         promoted_names = ", ".join(player["name"] for player in promoted)
@@ -6581,7 +6596,11 @@ async def rollback_latest(ctx):
         )
         return
 
+    global match_revision
+    match_revision += 1
     rollback_data = last_result_rollback
+    rollback_data["rollback_started"] = True
+    sync_after_restore = []
 
     # Undo rating, role rating, wins, and losses changes.
     for change in rollback_data["player_changes"]:
@@ -6596,7 +6615,7 @@ async def rollback_latest(ctx):
 
         new_overall = update_overall_rating_from_selected_roles(change["discord_id"])
         member = ctx.guild.get_member(change["discord_id"]) if ctx.guild else None
-        await sync_member_rank_role(member, new_overall)
+        sync_after_restore.append((member, new_overall))
 
     # Undo betting settlement and coin rewards.
     rollback_betting_id = rollback_data.get("betting_id")
@@ -6604,7 +6623,6 @@ async def rollback_latest(ctx):
     if rollback_betting_id is not None:
         rollback_betting_settlement(rollback_betting_id)
         active_betting_id = rollback_betting_id
-        await update_betting_message(rollback_betting_id)
 
     for discord_id, reward_amount in rollback_data.get("coin_rewards", []):
         add_coins(discord_id, -reward_amount)
@@ -6627,8 +6645,14 @@ async def rollback_latest(ctx):
     # Delete the post-result queue message, then recreate the pre-result locked queue.
     old_queue_channel = bot.get_channel(rollback_data.get("queue_channel_id")) if rollback_data.get("queue_channel_id") else ctx.channel
     await delete_queue_message()
-    await create_queue_message(old_queue_channel, replace_existing=False)
+    async with queue_creation_lock:
+        if queue_message_id is None:
+            await create_queue_message_unlocked(old_queue_channel, replace_existing=False)
     await update_queue_message()
+    for member, overall in sync_after_restore:
+        await sync_member_rank_role(member, overall)
+    if rollback_betting_id is not None:
+        await update_betting_message(rollback_betting_id)
 
     last_teams_embed_title = "Result Rolled Back"
     last_teams_embed_description = "The previous result was undone. Admins can now select the correct winner."
@@ -7271,6 +7295,7 @@ register_relationships(bot)
 register_history(bot)
 bot.seasonal_standings_service = lambda: season_standings_board
 seasonal_title_discord.register(bot)
+staff_dashboard.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)

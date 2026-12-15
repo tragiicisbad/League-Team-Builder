@@ -153,13 +153,19 @@ class CompletionView(discord.ui.View):
         await self.service.run_action(interaction, control, self.service, "close")
 
 
-async def control(interaction, service, action):
+async def control(interaction, service, action, *, selected=None, expected_job=None):
     from ticketing import CloseConfirmation
 
     guild = service.guild_for(interaction)
     actor = interaction.user.id
     with service.store.guard(guild.id):
-        matches = service.store.find("guild_id=%s AND channel_id=%s", guild.id, interaction.channel_id)
+        if selected:
+            ticket = await service.dashboard_ticket(interaction, selected)
+            channel_id = ticket.channel_id
+            message_id = expected_job.message_id
+        else:
+            channel_id, message_id = interaction.channel_id, interaction.message.id
+        matches = service.store.find("guild_id=%s AND channel_id=%s", guild.id, channel_id)
         if not matches:
             raise TicketError("This ticket is no longer active.")
         ticket = matches[0]
@@ -169,10 +175,14 @@ async def control(interaction, service, action):
             raise TicketError("This ticket is unavailable.")
         with connect() as conn:
             job = load(conn, ticket)
+        if selected:
+            if not job or not message_id or job != expected_job:
+                raise TicketError("The countdown changed. Refresh before continuing.")
+            check_message(service, await channel.fetch_message(message_id), ticket)
         # A visible button may arrive before recovery checkpoints a lost send.
         # Only adopt the bot-authored marker from the original managed channel.
         if job and not job.message_id and job.state == "scheduled" and job.dirty:
-            message = await channel.fetch_message(interaction.message.id)
+            message = await channel.fetch_message(message_id)
             check_message(service, message, ticket)
             with connect() as conn:
                 conn.execute("""UPDATE native_ticket_completion SET message_id=%s
@@ -180,7 +190,7 @@ async def control(interaction, service, action):
                     (message.id, ticket.id))
         with connect() as conn:
             job = load(conn, ticket)
-            if (not job or job.message_id != interaction.message.id
+            if (not job or job.message_id != message_id
                     or job.state not in ("scheduled", "cancelled")):
                 raise TicketError("This confirmation is out of date.")
             if action == "close":

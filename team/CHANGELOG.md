@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-staff-dashboard-01 — Private Discord operations panel
+- By — @70xrightt • 70xrightt-staff-dashboard-01
+- Changed — Added opt-in staffpanel setup and recovery, private queue and match controls, member and ticket management, verification and account handoffs, moderation, history, statistics, audit, diagnostics and settings. Preserved original ticket and game service checks.
+- Verified — 351 Python tests after seasonal title integration, frontend, compilation, diff checks and disposable PostgreSQL fixtures including 5,000 fictional players and simulated Discord routes. No live publication or deployment.
+- Follow-up — 70xrightt-staff-dashboard-acceptance-01. See [operations](../docs/staff-dashboard.md), [permissions](../docs/staff-dashboard-permissions.md) and [testing](../docs/staff-dashboard-testing.md).
+
 ## 2026-12-15 — 70xrightt-seasonal-titles-01 — Exclusive seasonal titles and Hall of Fame
 - By — @70xrightt
 - Changed — Intentionally superseded PR #68. Retired collectible commands, workers and capture triggers while preserving legacy data. Added ten exclusive standings, automatic profile records, a permanent Hall of Fame, private evidence review, confirmed transactional rollover, archived corrections and controlled ceremony publication. See [administration](../docs/seasonal-title-administration.md).

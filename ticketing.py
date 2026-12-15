@@ -1408,13 +1408,30 @@ class TicketService:
             ticket = self.store.update(ticket, "welcome_id = %s, status = %s", message.id, status, event=event)
         return ticket
 
-    async def claim(self, interaction):
+    async def dashboard_ticket(self, interaction, expected):
+        """Revalidate a server-side selection under the normal guild guard."""
+        guild = self.guild_for(interaction)
+        actor = await guild.fetch_member(interaction.user.id)
+        if actor.bot or actor.id == expected.owner_id or not self.is_staff(actor):
+            raise TicketError("Another support moderator is required.")
+        matches = self.store.find("id=%s AND guild_id=%s AND channel_id=%s",
+                                  expected.id, guild.id, expected.channel_id)
+        if (matches != [expected] or expected.status != "open"
+                or self.store.departure_state(expected) in ("pending", "deleting")):
+            raise TicketError("This ticket changed. Refresh the dashboard.")
+        channel = await self.managed_ticket_channel(guild, expected)
+        perms = channel.permissions_for(actor) if channel else None
+        if not perms or not perms.view_channel or not perms.read_message_history:
+            raise TicketError("Ticket access required.")
+        return expected
+
+    async def claim(self, interaction, *, selected=None):
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
             actor = await guild.fetch_member(interaction.user.id)
             if actor.id != interaction.user.id or not self.is_staff(actor):
                 raise TicketError("Only configured support staff can claim tickets.")
-            ticket = self.current(interaction)
+            ticket = await self.dashboard_ticket(interaction, selected) if selected else self.current(interaction)
             if ticket.status != "open":
                 raise TicketError("This ticket is closing.")
             if ticket.claimed_by is not None and ticket.claimed_by != actor.id:
@@ -1453,14 +1470,15 @@ class TicketService:
             return (f"**{status}** · Post a request before selecting Await Player. "
                     "Await Staff and Hold stop player reminders.", view)
 
-    async def manage_ticket(self, interaction, menu, action, value=None):
+    async def manage_ticket(self, interaction, menu, action, value=None, *, selected=None):
         guild = self.guild_for(interaction)
         actor = interaction.user.id
         original = menu.ticket
         with self.store.guard(guild.id):
+            channel_id = (await self.dashboard_ticket(interaction, selected)).channel_id if selected else interaction.channel_id
             matches = self.store.find("id=%s AND guild_id=%s AND channel_id=%s",
-                                      original.id, guild.id, interaction.channel_id)
-            if (menu.is_finished() or matches != [original] or original.channel_id != interaction.channel_id
+                                      original.id, guild.id, channel_id)
+            if (menu.is_finished() or matches != [original] or original.channel_id != channel_id
                     or self.store.management_version(original) != menu.version):
                 raise TicketError("These controls are out of date. Reopen Manage Ticket.")
             channel = await self.management_channel(guild, actor, original)
@@ -1506,11 +1524,12 @@ class TicketService:
         return ("Close this ticket and delete its channel after saving the private transcript?",
                 CloseConfirmation(self, ticket, interaction.user.id))
 
-    async def close(self, interaction, original, reason=None):
+    async def close(self, interaction, original, reason=None, *, selected=None):
         guild = self.guild_for(interaction)
         with self.store.guard(guild.id):
+            channel_id = (await self.dashboard_ticket(interaction, selected)).channel_id if selected else interaction.channel_id
             matches = self.store.find("id = %s AND guild_id = %s AND channel_id = %s",
-                                      original.id, guild.id, interaction.channel_id)
+                                      original.id, guild.id, channel_id)
             if not matches or matches[0].welcome_id != original.welcome_id or matches[0].owner_id != original.owner_id:
                 raise TicketError("This close confirmation is out of date.")
             ticket = matches[0]
