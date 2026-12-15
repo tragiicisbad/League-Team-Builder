@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-tickets-reminders-01 — Configure inactivity reminders and closure
-- Owner and branch — @70xrightt • 70xrightt-tickets-reminders-01
-- Status and last update — In progress • 2026-12-14
-- Scope — Durable player reminders in ticketing.py, ticket reminder module, ticket_activity.py, bot.py as needed, tests, sample configuration, native ticket documentation and team board. Reuse guarded transcript and cleanup recovery.
-- Handoff — Start only when staff explicitly request player input. Proposed reminders at 24 and 48 hours. Keep 72-hour inactive closure disabled by default pending team approval. Exclude staff waits, holds, reviews, conflicts, exceptions, verification timers and recovery.
