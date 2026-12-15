@@ -98,7 +98,7 @@ def opportunity(channel, roster):
         if not member or member.bot or member.is_timed_out():
             continue
         p = channel.permissions_for(member)
-        if p.view_channel and p.read_message_history and p.add_reactions:
+        if p.view_channel and p.read_message_history:
             result.add(uid)
     return result
 

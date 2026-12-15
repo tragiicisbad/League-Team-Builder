@@ -16,7 +16,7 @@ def exercise(db):
     check = dict(id=uuid4().hex, panel=100, guild=10, mode="captains", confirmed=set(range(1, 10)))
     players = dict.fromkeys((9, 7, 2, 5, 4, 6, 8, 3, 1, 10))
     waiting = dict.fromkeys((22, 15, 19))
-    recovery.save(db, dict(ready={"id": check["id"]}, players=players, waitlist=waiting))
+    recovery.save(db, dict(ready={"id": check["id"], "confirmed": sorted(check["confirmed"])}, players=players, waitlist=waiting))
     result = recovery.recover(players, waiting, check["confirmed"], lambda *_: True)
     snapshot = dict(ready=None, players=result.players, waitlist=result.waiting)
     with db.transaction(force_rollback=True):

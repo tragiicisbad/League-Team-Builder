@@ -466,10 +466,5 @@ def register(bot, app):
     bot.add_listener(startup, "on_resumed")
     bot.add_listener(service.health.observe, "on_interaction")
 
-    async def reaction(payload):
-        if payload.message_id in (app.queue_message_id, getattr((app.ready_check or {}).get("message"), "id", None)):
-            service.wake.set()
-
-    bot.add_listener(reaction, "on_raw_reaction_add")
     for event in ("on_guild_channel_update", "on_guild_role_update", "on_member_remove", "on_signup_saved"):
         bot.add_listener(changed, event)

@@ -43,7 +43,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
                   mayram_ratings=Mock(), calculate_streak_rating_change=Mock(),
                   refund_active_betting=AsyncMock(), update_queue_message=AsyncMock(),
                   send_embed=AsyncMock(), COLOR_SUCCESS=1, queue_creation_lock=asyncio.Lock(),
-                  datetime=Mock(), build_queue_embed=lambda: discord.Embed(title="Queue"), QueueTeamsView=discord.ui.View, JOIN_EMOJI='+')
+                  datetime=Mock(), build_queue_embed=lambda: discord.Embed(title="Queue"), QueueTeamsView=discord.ui.View)
         async def delete():
             ns['queue_message_id'] = None
         ns['delete_queue_message'] = delete
@@ -59,6 +59,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(ns['player_queue'])
         channel = SimpleNamespace(id=77, send=AsyncMock())
         self.assertIsNotNone(await ns['create_queue_message'](channel, replace_existing=False))
+        channel.send.return_value.add_reaction.assert_not_awaited()
         self.assertEqual(ns['active_queue_type'], 'open')
 
     async def test_restore_excludes_pending_returns_before_queue_unlock(self):

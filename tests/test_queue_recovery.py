@@ -53,7 +53,7 @@ def bot_functions():
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
         queue_snapshot save_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
-        on_raw_reaction_add on_raw_reaction_remove website_join_queue add_to_queue_or_waitlist
+        QueueTeamsView website_join_queue add_to_queue_or_waitlist
     """.split())
     tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
@@ -73,10 +73,8 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         recovery.setup_activity(self.db)
         self.clock = Mock(return_value=1000.)
         self.message = NS(id=50, edit=AsyncMock(), add_reaction=AsyncMock())
-        async def users(limit):
-            for uid in ():
-                yield NS(id=uid)
-        self.message.reactions = [NS(emoji="+", me=True, users=users)]
+        self.message.author = NS(id=500)
+        self.message.components = [NS(to_dict=lambda: self.message.edit.await_args.kwargs["view"].to_components()[0])]
         self.channel = NS(id=8, guild=NS(id=1), send=AsyncMock(return_value=self.message),
                           fetch_message=AsyncMock(return_value=self.message))
         self.ns = dict(globals(), penalties=Mock(), player_queue=roster(ORDER), waitlist_queue=roster(WAIT),
@@ -84,7 +82,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
                        active_queue_type="open", ready_retry=0, queue_message_id=44, queue_channel_id=8,
                        queue_expiration_timestamp=lambda: None, captain_draft=None, time=NS(time=self.clock),
                        queue_heading=lambda: "PCL", queue_color=lambda: 123, READY_CHECK_SECONDS=300,
-                       MAX_QUEUE_SIZE=10, JOIN_EMOJI="+", COLOR_WARNING=123, promotion_eligible=lambda *_: True,
+                       MAX_QUEUE_SIZE=10, COLOR_WARNING=123, promotion_eligible=lambda *_: True,
                        bot=NS(get_channel=lambda _: self.channel, is_ready=lambda: True, user=NS(id=500)),
                        riot=NS(enabled=lambda: False), teams=NS(callback=AsyncMock()), start_captain_draft=AsyncMock(),
                        SimpleNamespace=NS, update_queue_message=AsyncMock(), touch_queue_activity=Mock(),
@@ -101,6 +99,85 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.clock.return_value = check["deadline"]
         check["event"].set()
         await check["task"]
+
+    def click(self, uid):
+        return NS(user=NS(id=uid), message=self.message, channel_id=8,
+                  response=NS(defer=AsyncMock(), is_done=lambda: False), followup=NS(send=AsyncMock()))
+
+    def assert_closed(self):
+        payload = self.message.edit.await_args.kwargs["view"].to_components()
+        self.assertEqual([(c["label"], c["style"], c["disabled"]) for c in pcl_ui.walk(payload)
+                          if c["type"] == 2], [("READY", 3, True), ("DECLINE", 4, True)])
+
+    async def test_all_ready_buttons_and_repeat_finish_once(self):
+        check = await self.start()
+        controls = self.ns["ReadyControls"]()
+        await asyncio.gather(*(controls.ready.callback(self.click(uid)) for uid in ORDER + ORDER))
+        await check["task"]
+        self.ns["teams"].callback.assert_awaited_once()
+        self.assertEqual(check["confirmed"], set(ORDER))
+        self.assert_closed()
+        self.message.add_reaction.assert_not_awaited()
+
+    async def test_button_received_before_timeout_counts_after_defer(self):
+        check = await self.start()
+        controls = self.ns["ReadyControls"]()
+        for uid in ORDER[1:-1]:
+            await controls.ready.callback(self.click(uid))
+        i = self.click(ORDER[-1])
+        release = asyncio.Event()
+
+        async def slow(**kwargs):
+            await release.wait()
+
+        i.response.defer.side_effect = slow
+        last = asyncio.create_task(controls.ready.callback(i))
+        await asyncio.sleep(0)
+        timeout = asyncio.create_task(self.expire(check))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(last, timeout)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[1:] + WAIT[:1])
+        self.assert_closed()
+
+    async def test_ack_failure_never_creates_a_miss(self):
+        check = await self.start()
+        i = self.click(ORDER[0])
+        i.response.defer.side_effect = missing(10062)
+        with self.assertRaises(discord.NotFound):
+            await self.ns["ReadyControls"]().ready.callback(i)
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        self.ns["penalties"].enforce.assert_not_called()
+
+    async def test_disabled_or_missing_buttons_exempt_entire_check(self):
+        check = await self.start()
+        self.message.components = []
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        self.ns["penalties"].enforce.assert_not_called()
+
+    async def test_saved_confirmation_mismatch_aborts_recovery(self):
+        check = await self.start()
+        await self.ns["confirm_ready"](check, ORDER[0])
+        check["confirmed"].clear()
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        self.ns["penalties"].enforce.assert_not_called()
+
+    async def test_disconnect_requires_new_confirmations(self):
+        check = await self.start()
+        await self.ns["ReadyControls"]().ready.callback(self.click(ORDER[0]))
+        await self.ns["interrupt_ready_check"]()
+        await asyncio.sleep(0)
+        self.assert_closed()
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        fresh = await self.start()
+        self.assertNotEqual(fresh["id"], check["id"])
+        self.assertFalse(fresh["confirmed"])
+        self.ns["penalties"].enforce.assert_not_called()
+        self.ns["cancel_ready_check"]()
 
     async def test_nested_ready_and_decline_current_message_only(self):
         check = await self.start()
@@ -137,7 +214,9 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         fresh = await self.start()
         self.assertEqual(fresh["deadline"], 1600)
         self.assertNotEqual(check["id"], fresh["id"])
-        await self.ns["on_raw_reaction_add"](NS(message_id=50, user_id=2, emoji="old"))
+        self.message.add_reaction.assert_not_awaited()
+        for event in ("on_raw_reaction_add", "on_raw_reaction_remove"):
+            self.assertNotIn("async def " + event, Path("bot.py").read_text(encoding="utf8"))
         self.assertFalse(await self.ns["confirm_ready"](check, 2))
         from aiohttp import web
         with self.assertRaises(web.HTTPConflict):
@@ -153,20 +232,27 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.ns["get_player"] = lambda uid: {"discord_id": uid}
         self.ns["bot"].get_guild = lambda uid: NS(get_member=lambda uid: member)
         self.ns["penalties"].restriction.return_value = "Private restriction"
-        self.message.remove_reaction = AsyncMock()
         with self.assertRaises(web.HTTPForbidden):
             await self.ns["website_join_queue"](77)
-        await self.ns["on_raw_reaction_add"](NS(message_id=44, guild_id=1, channel_id=8, user_id=77, emoji="+"))
-        member.send.assert_awaited_once_with("Private restriction")
+        i = NS(message=NS(id=44), channel_id=8, user=member, response=NS(defer=AsyncMock()),
+               followup=NS(send=AsyncMock()))
+        controls = self.ns["QueueTeamsView"]()
+        await controls.join.callback(i)
+        self.assertEqual(i.followup.send.await_args.args[0], "Private restriction")
         self.channel.send.assert_not_awaited()
         self.assertNotIn(77, self.ns["waitlist_queue"])
         self.ns["penalties"].restriction.return_value = None
+        await controls.join.callback(i)
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT + (77,))
+        await controls.leave.callback(i)
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT)
         await self.ns["website_join_queue"](77)
         self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT + (77,))
 
     async def test_join_during_reconciliation_stays_behind_waitlist(self):
         check = await self.start()
-        check["confirmed"].update(ORDER[:-1])
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
         self.ns.update(awaiting_return=lambda *_: False, queue_eligibility=lambda _: None,
                        apply_high_rating_fill_rule=lambda p: p)
         self.ns["penalties"].restriction.return_value = None
@@ -207,7 +293,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
             await self.ns["confirm_ready"](check, 2)
         self.clock.return_value = check["deadline"]
         self.assertFalse(await self.ns["confirm_ready"](check, 5))
-        self.assertFalse(await self.ns["confirm_ready"](check, 2, False))
+        self.assertEqual(check["confirmed"], {2})
         await self.expire(check)
         self.assertEqual(tuple(self.ns["player_queue"]), (2,) + WAIT)
 
@@ -251,7 +337,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.ns["ready_check"])
 
     async def test_publication_failure_and_retry(self):
-        self.message.add_reaction.side_effect = missing(10008)
+        self.message.edit.side_effect = missing(10008)
         self.assertIsNone(await self.start())
         self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
         self.assertIsNone(await self.start())
@@ -263,12 +349,14 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             await self.ns["retire_interrupted"](data)
         self.assertEqual(self.db.execute("SELECT count(*) FROM ticket_activity").fetchone(), (2,))
+        self.assert_closed()
         self.ns["cancel_ready_check"]()
 
     async def test_cancel_during_publication(self):
-        async def cancel(_):
+        async def cancel(**kwargs):
             self.assertIsNone(self.ns["ready_check"]["deadline"])
             self.ns["cancel_ready_check"]()
-        self.message.add_reaction.side_effect = cancel
+            return self.message
+        self.channel.send.side_effect = cancel
         self.assertIsNone(await self.start())
         self.assertEqual(tuple(self.ns["player_queue"]), ORDER)

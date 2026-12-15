@@ -45,7 +45,7 @@ class PolicyTests(unittest.TestCase):
         member.bot = False
         member.is_timed_out.return_value = False
         permissions = channel.permissions_for.return_value
-        permissions.add_reactions = True
+        permissions.add_reactions = False
         check = dict(guild=10, id="check", mode="open", deadline=NOW.timestamp(),
                      policy=policy, eligible={1}, uncertain=False)
         with patch.object(penalties, "policy", return_value=policy), patch.object(penalties, "record") as record:
@@ -55,7 +55,7 @@ class PolicyTests(unittest.TestCase):
             record.reset_mock()
             penalties.enforce(db, channel, dict(check, uncertain=True), [1], NOW)
             penalties.enforce(db, channel, check, [1], NOW + timedelta(seconds=20))
-            permissions.add_reactions = False
+            permissions.read_message_history = False
             penalties.enforce(db, channel, check, [1], NOW)
             penalties.enforce(db, channel, dict(check, policy=None), [1], NOW)
             record.assert_not_called()

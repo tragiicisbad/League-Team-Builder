@@ -1,10 +1,12 @@
 # PCL priority requeue
 
+Use green **JOIN** and red **LEAVE** on the Discord signup card. Green **READY** confirms once for this check. Red **DECLINE** leaves the queue. Adding or removing emoji has no effect. Website participation remains available. No reaction permission is required.
+
 All standard 5v5 queues using the ready check keep their signup post, mode and original expiry. On a five-minute timeout confirmed players retain their relative signup order. The first eligible waitlisted members fill the vacancies in FIFO order. Remaining players keep their waitlist order. New joins come last. Retention gives no role, team or captain advantage.
 
-Every full replacement roster gets a new message, identity and five-minute window after reaction setup. **All ten players must confirm again.** The old post expires. Website confirmations include the displayed check ID. Refresh older browser sessions before confirming. If removed, toggle the signup reaction off and back on or use the normal website join. With no confirmations, only eligible waitlisted members carry over. Automated recovery never extends the original queue lifetime.
+Every full replacement roster gets a new message, identity and five-minute window once the integrated controls are published. **All ten players must confirm again.** The old post expires. Website confirmations include the displayed check ID. Refresh older browser sessions before confirming. If removed, select JOIN again or use the normal website join. With no confirmations, only eligible waitlisted members carry over. Automated recovery never extends the original queue lifetime.
 
-A voluntary departure invalidates that check, preserves the remaining roster and fills vacancies. A reset, interrupted publication, lost Discord connection, missing check post or unreliable reaction delivery cannot produce penalties. An interrupted check is replaced after connectivity recovers. Test queues bypass automatic checks. Captains Draft starts only after unanimous confirmation and keeps its established captain policy.
+A voluntary departure invalidates that check, preserves the remaining roster and fills vacancies. A reset, interrupted publication, lost Discord connection, missing check post or unreliable button delivery cannot produce penalties. An interrupted check is replaced after connectivity recovers. Test queues bypass automatic checks. Captains Draft starts only after unanimous confirmation and keeps its established captain policy.
 
 ## Persistence and rollout
 
@@ -12,17 +14,20 @@ Run one bot worker for the shared queue. PostgreSQL startup reuses bot_queue_sta
 
 A restart discards previous confirmations and preserves the saved queue. An expired queue closes before any new launch. The recovery transaction locks the saved generation, records private activity and commits the new ordered snapshot together. If PostgreSQL is unavailable, restore connectivity and inspect the live panel before any staff reset.
 
-Deploy the bot and its static website together after authorization. No changes to the reference React app are required. To roll back, pause intake, let any active game finish, stop the worker and roll back bot and website to the same approved revision. The prior build clears queues on timeout. Avoid enabling new ready checks on that build.
+Deploy the bot and its static website together after authorization. No changes to the reference React app are required. To roll back, pause intake, let any active game finish, stop the worker and roll back bot and website to the same approved revision. Older builds may depend on reactions. Verify permissions and recovery in isolation before reopening intake.
 
 ## Isolated Discord acceptance
 
-Use a test guild, separate bot and disposable database. Confirm the bot can post embeds, add reactions and read history. Verify the private activity destination separately.
+Use a test guild, separate bot and disposable database. Confirm the bot can post messages, embed links and read history with Add Reactions denied. Verify the private activity destination separately.
 
 1. Queue ten accounts in a nonnumeric order. Confirm nine, let one time out and check the original panel shows nine retained positions. Rejoin normally and verify all ten must confirm again.
 2. Repeat with three waiting, then with seven confirmations and two waiting. Check FIFO, remaining vacancies and a second independent timeout. Try zero confirmations and confirm normal expiration still wins.
-3. Mix web and Discord confirmations. Replay an old web request and react on an expired check. Remove an active signup, lock or cancel a queue during publication and check the prior timer cannot change the replacement.
-4. Restart during a check. Delete a check post, revoke Add Reactions and interrupt the database separately. Restore access and confirm positions survive, without duplicate panels or punishments.
+3. Mix web and Discord confirmations. Replay an old web request and try a stale button. Remove an active signup, lock or cancel a queue during publication and check the prior timer cannot change the replacement.
+4. Restart during a check. Delete a check post, disconnect the gateway and interrupt the database separately. Restore access and confirm positions survive, without duplicate panels or punishments.
 5. Exercise Open, Emerald, Diamond, Mayrams and Captains. Check that a failed check starts neither team generation nor a draft. Confirm normal game and result controls after all ten respond.
+
+6. Add and remove a checkmark manually on both posts. Verify unchanged membership and progress. Try duplicate READY clicks and DECLINE. Check that every completed, interrupted or expired check has disabled controls.
+7. On a Captains signup, verify the two lowest eligible captains. Excuse a captain as staff. Double-click Start Draft while delaying the test database. Confirm one draw and private feedback for stale or unauthorized clicks. Choose First Pick, let the other captain choose side, then draft eight players in snake order. Assign all five roles per side from private menus and confirm both teams. Verify one match. Repeat with a side choice first.
 
 ## Optional enforcement
 
@@ -32,9 +37,9 @@ Only enabled, uninterrupted five-minute checks in the configured guild count. Th
 
 Queue startup creates `pcl_queue_misses` (per generation and member, UTC time, policy, notification and forgiveness state) and `pcl_queue_limits` (per guild and member, cooldown, review and version). There is no backfill. Recovery and penalties commit together. Keep both tables on rollback. No player registration, rating, history or role is modified.
 
-No strikes apply for a changed roster, voluntary departure, reset, cancellation, queue expiry, sandbox, test fill, missing panel, publication failure, restart, disconnect, lost reaction delivery or interrupted database write. Missing member access, active timeouts and uncertain timing also exempt participants. Permissions and the bot reaction establish an available opportunity, not proof someone read a message. Disabled DMs fall back to authenticated queue status. Delivery failures go to private activity. Do not post a player's history in public.
+No strikes apply for a changed roster, voluntary departure, reset, cancellation, queue expiry, sandbox, test fill, missing panel, publication failure, restart, disconnect, failed button acknowledgement or interrupted database write. Missing member access, active timeouts and uncertain timing also exempt participants. Recovery requires an intact bot post with enabled READY and DECLINE controls, an uninterrupted connection and matching stored confirmations. These checks cannot prove a member read the post. Disabled DMs fall back to authenticated queue status. Delivery failures go to private activity. Do not post a player's history in public.
 
-For isolated acceptance, test one through five misses with fictional accounts, including a closed DM inbox. Compare reaction and authenticated web admission, eligibility on restoration and waitlist promotion. Verify the private history remains absent from public queue and failed-check embeds. Never enable penalties in production for testing.
+For isolated acceptance, test one through five misses with fictional accounts, including a closed DM inbox. Compare button and authenticated web admission, eligibility on restoration and waitlist promotion. Verify the private history remains absent from public queue and failed-check embeds. Never enable penalties in production for testing.
 
 ## Private commands and staff decisions
 

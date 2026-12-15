@@ -62,7 +62,8 @@ class Modernization(unittest.IsolatedAsyncioTestCase):
             layout = ui.layout(game["build_queue_embed"](), game["QueueTeamsView"]())
             post = wire(layout)
             header_row = ui.components(post)[0]["components"][1]
-            self.assertEqual([c["label"] for c in header_row["components"]], ["Join", "Leave"])
+            self.assertEqual([c["label"] for c in header_row["components"]], ["JOIN", "LEAVE"])
+            self.assertEqual([c["style"] for c in header_row["components"]], [3, 4])
             self.assertIn(f"{size}/10 registered", ui.text(post))
             self.assertIn(f"Waitlist · {waiting}", ui.text(post))
             self.assertEqual(ui.text(post).count("Available"), 10-size)
