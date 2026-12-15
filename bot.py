@@ -29,6 +29,7 @@ from weakref import WeakValueDictionary
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import self_management as self_mgmt
+import staff_audit
 import psycopg
 import riot_integration as riot
 import return_state
@@ -1712,7 +1713,11 @@ async def run_clear_queue_from_button(interaction, queue_name):
     await interaction.response.defer(ephemeral=True)
 
     target_channel = bot.get_channel(queue_channel_id) if queue_channel_id else interaction.channel
+    previous_game = last_teams_message_id
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
+    await staff_audit.observed(interaction.guild.id, interaction.user.id, "Matches" if previous_game else "Queue",
+                               "Match cancelled" if previous_game else "Queue cleared",
+                               key=interaction.id, game=previous_game)
     await delete_queue_message()
     await update_queue_message()
     await ensure_queue_launcher(repost=True)
@@ -2402,7 +2407,9 @@ class QueueLauncherView(discord.ui.View):
             if queue_message_id or queue_locked or player_queue:
                 await interaction.followup.send("There is already an active queue or game.", ephemeral=True)
                 return
-            await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
+            posted = await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
+        if posted and is_admin_member(interaction.user):
+            await staff_audit.observed(interaction.guild.id, interaction.user.id, "Queue", "Queue published", key=interaction.id)
         await interaction.followup.send("Queue started.", ephemeral=True)
 
     @discord.ui.button(label="Open - All Ranks", emoji="🌐", style=discord.ButtonStyle.primary, custom_id="pcl_queue_open", row=0)
@@ -2472,7 +2479,9 @@ class QueueRestartView(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True)
-        await create_queue_message(interaction.channel, replace_existing=False)
+        posted = await create_queue_message(interaction.channel, replace_existing=False)
+        if posted and is_admin_member(interaction.user):
+            await staff_audit.observed(interaction.guild.id, interaction.user.id, "Queue", "Queue restarted", key=interaction.id)
 
         try:
             await interaction.message.edit(**pcl_ui.card(content="Queue restarted.", edit=True))
@@ -3255,6 +3264,9 @@ async def save_signup_preferences(member, primary, secondary, avoided, *, can_co
             member.id, member.display_name, "Iron IV", RANK_RATINGS["Iron IV"],
             primary, secondary, avoided,
         )
+        if created and getattr(member, "guild", None):
+            import staff_audit
+            await staff_audit.observed(member.guild.id, None, "Players", "Player registered", target=member.id)
         await sync_member_rank_role(member, overall)
         queue_role_synced = await sync_member_primary_queue_role(member, primary)
         if not created:
@@ -3914,9 +3926,17 @@ async def website_moderate(discord_id, body):
                     raise web.HTTPNotFound(text="Player not found.")
                 from psycopg import sql
                 with connect() as conn:
+                    conn.execute("SELECT 1 FROM players WHERE discord_id=%s FOR UPDATE", (uid,))
+                    prior = get_player(uid, transaction=conn)
+                    if prior is None:
+                        raise web.HTTPNotFound(text="Player not found.")
                     assignments = sql.SQL(', ').join(sql.SQL('{} = %s').format(sql.Identifier(role_column(role))) for role in ROLES)
                     conn.execute(sql.SQL('UPDATE players SET {} WHERE discord_id = %s').format(assignments), tuple(ratings[role] for role in ROLES) + (uid,))
-                rating = update_overall_rating_from_selected_roles(uid)
+                    rating = update_overall_rating_from_selected_roles(uid, transaction=conn)
+                    staff_audit.record(conn, guild.id, discord_id, "Players", "Website rating adjustment",
+                                       target=uid, source="Website",
+                                       prior={"rating": prior["rating"], "role_ratings": prior["role_ratings"]},
+                                       resulting={"rating": rating, "role_ratings": ratings})
                 target = guild.get_member(uid)
                 if target:
                     await sync_member_rank_role(target, rating)
@@ -3924,7 +3944,12 @@ async def website_moderate(discord_id, body):
                 await update_queue_message()
             else:
                 raise web.HTTPBadRequest(text="Unknown moderator action.")
-            print(f"Website moderator {discord_id}: {action}; player={body.get('player_id')}; ratings={body.get('ratings')}")
+            if action != "rating":
+                label = {"start": "Queue published", "cancel": "Queue cleared",
+                         "remove": "Queue removal", "delete_player": "Player deleted"}[action]
+                await staff_audit.observed(guild.id, discord_id, "Players" if action == "delete_player" else "Queue",
+                                           label, source="Website", target=uid if action in ("remove", "delete_player") else None,
+                                           outcome="recorded" if action == "remove" else "success")
         players = []
         for uid in get_all_player_ids():
             player = get_player(uid)
@@ -4360,6 +4385,8 @@ async def queuepost(ctx, duration: str = None):
     try:
         await create_queue_message(ctx.channel, replace_existing=True, duration_seconds=duration_seconds)
 
+        import staff_audit
+        await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue published", key=ctx.message.id)
         duration_text = (
             f"This queue is set for **{format_queue_duration(duration_seconds)}** and also expires after 1 hour without signup activity."
             if duration_seconds
@@ -4400,6 +4427,8 @@ async def setqueuetime(ctx, duration: str):
     restart_queue_expire_task()
     await update_queue_message()
 
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue timer updated",
+                               key=ctx.message.id, resulting={"seconds": duration_seconds})
     await send_embed(
         ctx,
         "Queue Timer Updated",
@@ -4549,8 +4578,13 @@ async def clearqueue(ctx):
     if not await require_admin(ctx):
         return
 
+    previous_game = last_teams_message_id
     refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
 
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Matches" if previous_game else "Queue",
+                               "Match cancelled" if previous_game else "Queue cleared",
+                               key=ctx.message.id, game=previous_game)
     await delete_queue_message()
     await update_queue_message()
     await ensure_queue_launcher(repost=True)
@@ -4914,12 +4948,15 @@ async def player_editor(ctx, member):
     return None
 
 
-def apply_player_edit(guild, actor, uid, event_id, action, update, *values, recalculate=False):
+def apply_player_edit(guild, actor, uid, event_id, action, update, *values, recalculate=False, reason=None):
     """Commit the edit, derived overall and private self-audit together."""
     if not self_mgmt.allowed(guild, actor, uid, is_admin_member):
         raise TicketError("You cannot manage this player.")
     with connect() as db:
         if not db.execute("SELECT 1 FROM players WHERE discord_id=%s FOR UPDATE", (uid,)).fetchone():
+            return None
+        if db.execute("SELECT 1 FROM pcl_audit_events WHERE guild=%s AND request=%s",
+                      (guild.id, event_id)).fetchone():
             return None
         event_key = f"player-edit:{guild.id}:{event_id}"
         if actor.id == uid and db.execute("SELECT 1 FROM ticket_activity WHERE event_key=%s", (event_key,)).fetchone():
@@ -4930,6 +4967,7 @@ def apply_player_edit(guild, actor, uid, event_id, action, update, *values, reca
         if recalculate:
             update_overall_rating_from_selected_roles(uid, transaction=db)
         after = get_player(uid, transaction=db)
+        staff_audit.edited(db, guild.id, actor.id, uid, event_id, action, before, after, reason)
         if actor.id == uid:
             changes = self_mgmt.audit(actor.id, uid)
             for key in ("rating", "rank", "primary_role", "secondary_role", "avoided_role", "role_ratings"):
@@ -5176,6 +5214,8 @@ async def resetplayer(ctx, member: discord.Member):
         await send_embed(ctx, "Reset Failed", "Could not reset that player's ratings.", COLOR_ERROR)
         return
 
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Players", "Player reset", target=member.id, key=ctx.message.id)
     new_overall = update_overall_rating_from_selected_roles(member.id)
     await sync_member_rank_role(member, new_overall)
 
@@ -5203,6 +5243,7 @@ async def clearhistory(ctx):
         return
 
     deleted_matches = clear_match_history_manual()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Match history cleared", key=ctx.message.id)
 
     await send_embed(
         ctx,
@@ -5218,6 +5259,7 @@ async def resetallratings(ctx):
         return
 
     reset_count = reset_all_players_ratings_manual()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "All ratings reset", key=ctx.message.id)
 
     player_queue.clear()
     waitlist_queue.clear()
@@ -5253,6 +5295,7 @@ async def convertratingscale(ctx, confirmation: str = None):
         return
 
     updated_count = convert_all_players_to_new_rating_scale()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Rating scale converted", key=ctx.message.id)
     cancel_ready_check()
     player_queue.clear()
     waitlist_queue.clear()
@@ -5311,6 +5354,7 @@ async def factoryreset(ctx, confirmation: str = None):
         return
 
     counts = factory_reset_all_data()
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Factory reset", key=ctx.message.id)
 
     player_queue.clear()
     waitlist_queue.clear()
@@ -5368,6 +5412,8 @@ async def syncrankroles(ctx):
             await sync_member_rank_role(member, new_overall)
             synced_count += 1
 
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Rank role maintenance",
+                               outcome="recorded", key=ctx.message.id, resulting={"processed": synced_count})
     await send_embed(
         ctx,
         "Rank Roles Synced",
@@ -5408,6 +5454,8 @@ async def syncqueueroles(ctx):
         extra = "" if len(failed_players) <= 10 else f" and {len(failed_players) - 10} more"
         failed_text = f"\nCould not update: **{preview}{extra}**"
 
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Queue role maintenance",
+                               outcome="recorded", key=ctx.message.id, resulting={"processed": synced_count})
     await send_embed(
         ctx,
         "Queue Roles Synced",
@@ -5456,6 +5504,9 @@ async def removeunverifiedsignups(ctx):
                 verified_role,
                 reason="League bot signup verification cleanup"
             )
+            import staff_audit
+            await staff_audit.observed(ctx.guild.id, ctx.author.id, "Players", "Verification removed", target=member.id,
+                                        key=f"remove-verified:{ctx.message.id}:{member.id}")
             removed_count += 1
         except discord.Forbidden:
             failed_members.append(member.display_name)
@@ -5511,6 +5562,8 @@ async def removeplayer(ctx, *, target: str):
         )
         return
 
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Players", "Player deleted", target=discord_id, key=ctx.message.id)
     player_queue.pop(discord_id, None)
     waitlist_queue.pop(discord_id, None)
     if not queue_locked:
@@ -5556,6 +5609,8 @@ async def removeplayerid(ctx, discord_id: int):
         )
         return
 
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Players", "Player deleted", target=discord_id, key=ctx.message.id)
     player_queue.pop(discord_id, None)
     waitlist_queue.pop(discord_id, None)
     if not queue_locked:
@@ -5583,6 +5638,8 @@ async def lockqueue(ctx):
     queue_locked = True
     stop_queue_expire_task()
     await update_queue_message()
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue locked", key=ctx.message.id)
     await send_embed(ctx, "Queue Locked", "The active queue is now locked. New players will be placed on the waitlist.", COLOR_WARNING)
 
 
@@ -5598,6 +5655,8 @@ async def unlockqueue(ctx):
     promoted = refill_active_queue_from_waitlist()
     await update_queue_message()
 
+    import staff_audit
+    await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue unlocked", key=ctx.message.id)
     if promoted:
         promoted_names = ", ".join(player["name"] for player in promoted)
         await send_embed(ctx, "Queue Unlocked", f"The queue is open again. Promoted from waitlist: {promoted_names}", COLOR_SUCCESS)
@@ -5706,6 +5765,30 @@ class EditRatingsView(pcl_ui.View):
         self.target_member = target_member
         self.selected_roles = {}
         self.selected_ratings = {}
+        self.reasons = {}
+
+    @discord.ui.button(label="Rating reason", row=3)
+    async def rating_reason(self, interaction, button):
+        editor = self
+        owner = interaction.user.id
+
+        def allowed(i):
+            return (i.guild and i.guild.id == editor.target_member.guild.id and i.user.id == owner
+                    and not editor.is_finished()
+                    and self_mgmt.allowed(i.guild, i.user, editor.target_member.id, is_admin_member))
+
+        class Reason(discord.ui.Modal, title="Next role rating adjustment"):
+            note = discord.ui.TextInput(label="Optional reason", required=False, max_length=120)
+
+            async def on_submit(self, i):
+                if not allowed(i):
+                    return await i.response.send_message("Editor access required.", ephemeral=True)
+                editor.reasons[owner] = self.note.value
+                await i.response.send_message("Applies to your next role rating change here.", ephemeral=True)
+
+        if not allowed(interaction):
+            return await interaction.response.send_message("Editor access required.", ephemeral=True)
+        await interaction.response.send_modal(Reason())
 
     async def set_role_rating(self, interaction: discord.Interaction, role: str, rating: int):
         guild = interaction.guild
@@ -5728,7 +5811,8 @@ class EditRatingsView(pcl_ui.View):
             return
 
         updated = apply_player_edit(guild, actor, self.target_member.id, interaction.id, "Role rating updated",
-                                    update_player_role_rating_manual, role, rating, recalculate=True)
+                                    update_player_role_rating_manual, role, rating, recalculate=True,
+                                    reason=self.reasons.pop(actor.id, None))
 
         if not updated:
             await interaction.response.send_message(
@@ -6027,6 +6111,10 @@ async def generate_teams(ctx, drafted=None):
                                             best_red, queue_test_mode, drafted)
         except Exception as exc:
             voice_lobbies.failure("finalize", exc)
+    import staff_audit
+    if not staff_audit.REQUEST.get() and getattr(getattr(ctx, "guild", None), "id", None):
+        await staff_audit.observed(ctx.guild.id, getattr(getattr(ctx, "author", None), "id", None),
+                                   "Matches", "Teams generated", game=last_teams_message_id)
     save_queue_snapshot()
 
     if active_queue_type != "mayram":
@@ -6149,6 +6237,10 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
         except Exception as exc:
             voice_lobbies.failure("swap", exc)
     await open_betting_for_current_match(ctx.guild)
+    import staff_audit
+    if not staff_audit.REQUEST.get() and getattr(getattr(ctx, "guild", None), "id", None):
+        await staff_audit.observed(ctx.guild.id, getattr(getattr(ctx, "author", None), "id", None),
+                                   "Matches", "Players swapped", game=last_teams_message_id)
     return True
 
 def format_result_change_lines(player_changes, sign):
@@ -6219,7 +6311,8 @@ async def record_result(ctx, winner: str):
             try:
                 changes = mayram_ratings.record(last_teams_message_id,
                     [p['discord_id'] for p in last_blue_team], [p['discord_id'] for p in last_red_team],
-                    winner, calculate_streak_rating_change)
+                    winner, calculate_streak_rating_change, guild=getattr(ctx.guild, "id", None),
+                    actor=getattr(getattr(ctx, "author", None), "id", None))
             except ValueError as exc:
                 await ctx.send(str(exc))
                 return
@@ -6334,6 +6427,10 @@ async def record_result(ctx, winner: str):
                     sync.append((uid, update_overall_rating_from_selected_roles(uid, transaction=conn)))
 
             wrapped_store.after_result(conn, observations, saved_match_id)
+            import staff_audit
+            staff_audit.record(conn, getattr(ctx.guild, "id", None), getattr(getattr(ctx, "author", None), "id", None),
+                               "Matches", "Match result", game=saved_match_id, resulting={"winner": winner},
+                               key=f"result:{saved_match_id}")
 
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
@@ -6499,6 +6596,10 @@ async def rollback_latest(ctx):
              rollback_data["last_match_history_message_id"])).rowcount == 1
         if deleted_match:
             wrapped_store.rollback(conn, rollback_data["match_id"])
+            import staff_audit
+            staff_audit.record(conn, getattr(ctx.guild, "id", None), getattr(getattr(ctx, "author", None), "id", None),
+                               "Matches", "Match rollback", game=rollback_data["match_id"],
+                               key=f"rollback:{rollback_data['match_id']}")
             for change in rollback_data["player_changes"]:
                 rollback_player_match_update(conn, **change)
                 uid = change["discord_id"]
@@ -7161,6 +7262,8 @@ async def ticketpanel(ctx, action="publish"):
         return
     try:
         result = await native_tickets.manage_panel(ctx, action)
+        await staff_audit.observed(ctx.guild.id, ctx.author.id, "System",
+                                   "Ticket panel " + ("disabled" if action=="disable" else "published"), key=ctx.message.id)
     except (TicketError, discord.HTTPException, psycopg.Error) as exc:
         result = native_tickets.error_message(exc)
     await ctx.send(result, allowed_mentions=discord.AllowedMentions.none())

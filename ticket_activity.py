@@ -7,6 +7,7 @@ import os
 import discord
 import pcl_ui
 import psycopg
+import staff_audit
 
 from database import connect
 
@@ -23,6 +24,8 @@ COLORS = {"Ticket created": 0x57F287, "Verification completed": 0x57F287,
 
 
 def setup_activity(conn):
+    if isinstance(conn, psycopg.Cursor):  # PostgreSQL core initialization, before editors can run.
+        staff_audit.setup(conn)
     conn.execute("""
             CREATE TABLE IF NOT EXISTS ticket_activity (
                 event_key TEXT PRIMARY KEY, guild_id BIGINT NOT NULL,
@@ -35,6 +38,8 @@ def setup_activity(conn):
 
 
 def record_event(conn, key, guild_id, title, details, *, notify=False):
+    if staff_audit.REQUEST.get():
+        details = dict(details, **{"Audit request": staff_audit.REQUEST.get()})
     conn.execute("""INSERT INTO ticket_activity (event_key, guild_id, title, details, notify_staff)
                     VALUES (%s, %s, %s, %s, %s) ON CONFLICT (event_key) DO NOTHING""",
                  (key, guild_id, title, json.dumps(details), notify))
@@ -59,6 +64,16 @@ def restrict_staff_channel(channel, guild, support_ids, *, attachments=False):
         raise ValueError("Bot permissions are incomplete in the staff destination")
 
 
+def pending_delivery(conn, guild_id):
+    """Self-management and its linked delivery receipts remain private in storage."""
+    return conn.execute("""SELECT event_key, title, details, notify_staff, created_at
+                FROM ticket_activity WHERE guild_id = %s AND delivered_id IS NULL
+                AND coalesce(details::jsonb->>'Administrative self-action','') <> 'Yes'
+                AND NOT coalesce(starts_with(details::jsonb->>'Creator',
+                     coalesce(details::jsonb->>'Closed by',details::jsonb->>'Verified by',details::jsonb->>'Actor') || ' '),false)
+                ORDER BY created_at, event_key LIMIT 25""", (guild_id,)).fetchall()
+
+
 async def deliver_activity(guild):
     raw_id = os.getenv("TICKET_ACTIVITY_CHANNEL_ID", "")
     if not raw_id:
@@ -73,9 +88,7 @@ async def deliver_activity(guild):
         with connect() as conn:
             if not conn.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", (7754, guild.id % 2147483647)).fetchone()[0]:
                 return
-            rows = conn.execute("""SELECT event_key, title, details, notify_staff, created_at
-                FROM ticket_activity WHERE guild_id = %s AND delivered_id IS NULL
-                ORDER BY created_at, event_key LIMIT 25""", (guild.id,)).fetchall()
+            rows = pending_delivery(conn, guild.id)
             if not rows:
                 return
             existing = {}
@@ -92,6 +105,8 @@ async def deliver_activity(guild):
                 if not message_id:
                     embed = discord.Embed(title=title, timestamp=created, color=COLORS.get(title, 0xED4245))
                     for label, value in json.loads(details).items():
+                        if label == "Audit request":
+                            continue
                         embed.add_field(name=label, value=str(value)[:1024], inline=False)
                     embed.set_footer(text=marker)
                     roles = [discord.Object(role) for role in sorted(support_ids)] if notify else []

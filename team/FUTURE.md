@@ -86,6 +86,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Cross-feature acceptance
 
+#### 70xrightt-staff-audit-acceptance-01 — Audit Center private acceptance
+- Status — Live acceptance
+- Goal — Exercise the [isolated Discord checklist](../docs/staff-audit.md#isolated-discord-acceptance) with synthetic records.
+- Done when — Staff-only access, revoked permissions, silent self-actions, private CSV, linked reversal conflicts, role retry, season navigation and retention diagnostics pass on desktop and mobile. No production reversal or purge.
+
 #### 70xrightt-preseason-acceptance-01 — Season Management live acceptance
 - Status — Live acceptance
 - Goal — Follow the [isolated checklist](../docs/season-management.md#isolated-acceptance) before authorized staff configure the actual season.

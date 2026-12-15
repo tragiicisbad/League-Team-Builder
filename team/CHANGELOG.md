@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-staff-audit-01 — Staff Activity & Audit Center
+- By — @70xrightt • Claim #99
+- Changed — Added [private audit search](../docs/staff-audit.md), individual staff activity, filtered CSV, silent self-action records, linked editor reversals and two-calendar-month retention. Connected Season Management receipts and existing operational sources.
+- Verified — 477 Python tests, frontend checks, compilation, whitespace, focused Ruff and 16 isolated PostgreSQL scripts passed. Fixtures covered all five reversal types, replay, stale and competing edits, silent delivery, calendar boundaries and the season hook. No production reversals, data changes or live Discord acceptance.
+- Follow-up — 70xrightt-staff-audit-acceptance-01
+
 ## 2026-12-15 — 70xrightt-preseason-01 — Season Management Center
 - By — @70xrightt • Claim #98
 - Changed — Added private dashboard readiness, schedule setup, standings countdown, four rating policies and paged previews. Unified season reset commands behind one typed rollover, preserved title and Wrapped evidence, and added receipts, delivery repair and optional ceremonies. Wrapped remains manual.

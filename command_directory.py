@@ -291,13 +291,24 @@ class Directory:
         await i.followup.send(view=Preview(self, i, pages, viewer_index=viewer_index, examples=examples),
                               ephemeral=True, allowed_mentions=pcl_ui.NONE)
 
+    async def managed_sync(self, guild, actor, request, action, plan=None, revision=None):
+        import staff_audit
+        state = None
+        try:
+            state = await self.sync(guild, action, plan, revision, actor)
+            return state
+        finally:
+            if action in ("publish", "toggle", "repair"):
+                await staff_audit.observed(guild.id, actor, "System", "Command directory " + action,
+                                           key=request, outcome="failed" if not state or state.get("error") else "success")
+
     async def screen(self, i, action="status", *, plan=None, revision=None, new=False, dashboard=False):
         await admin(i.guild, self.app, i.user.id)
         note = ""
         if action == "back":
             action = "status"
         if action in ("publish", "toggle", "repair", "refresh", "verify", "status"):
-            state = await self.sync(i.guild, action, plan, revision, i.user.id)
+            state = await self.managed_sync(i.guild, i.user.id, getattr(i, "id", None), action, plan, revision)
             if action in ("publish", "refresh", "repair"):
                 note = f"Updated {state.get('edits', 0)} cards."
             elif action in ("verify", "status") and state.get("roles") and not state.get("error"):
@@ -492,7 +503,7 @@ def register(bot, app):
             try:
                 actor = await admin(ctx.guild, app, ctx.author.id)
                 if action in ("refresh", "repair"):
-                    state = await service.sync(ctx.guild, action, actor=actor.id)
+                    state = await service.managed_sync(ctx.guild, actor.id, ctx.message.id, action)
                     await ctx.send(f"Directory synchronized • {state['edits']} cards updated.",
                                    delete_after=12, allowed_mentions=pcl_ui.NONE)
                 else:

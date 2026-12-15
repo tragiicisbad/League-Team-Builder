@@ -7,6 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 import database
+import staff_audit
 
 
 def connection():
@@ -19,6 +20,7 @@ def connection():
 def setup():
     with connection() as db, db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(775406)")
+        staff_audit.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_staff_panel(
             guild bigint PRIMARY KEY, channel bigint, message bigint, enabled boolean DEFAULT false,
             revision bigint DEFAULT 0, preferences jsonb DEFAULT '{}', digest text,

@@ -54,8 +54,8 @@ async def player(page, i, uid):
     page.button("Verification", lambda j: tickets(child(page, "Verification"), j, "All", owner=uid), 0)
     if hasattr(page.service, "penalties"):
         page.button("Restrictions", lambda j: page.service.penalties(child(page, "Moderation"), j, uid), 0)
-    if hasattr(page.service, "audit") and (await page.guard(i)).guild_permissions.administrator:
-        page.button("Audit", lambda j: page.service.audit(child(page, "Action log"), j, target=uid), 0)
+    if hasattr(page.service, "audit"):
+        page.button("View activity", lambda j: page.service.audit(child(page, "Action log"), j, target=uid), 0)
     if not p:
         return await page.show(i)
 
@@ -138,7 +138,7 @@ async def player(page, i, uid):
         view.interaction_check = validate
         await private(j, embed=a.build_edit_ratings_embed(member, a.get_player(uid)), view=view)
 
-    async def change(j, first, second, avoid):
+    async def change(j, first, second, avoid, reason=""):
         allowed = {role.lower(): role for role in a.ROLES}
         values = [allowed.get(x.lower()) for x in (first, second, avoid)]
         if avoid.lower() == "none":
@@ -154,7 +154,7 @@ async def player(page, i, uid):
             if preferences(a.get_player(uid)) != previous or a.awaiting_return(uid, fresh):
                 raise Denied("Preferences changed or a return review is required.")
             updated = a.apply_player_edit(guild, actor, uid, k.id, "Role preferences updated",
-                                          a.update_player_role_preferences_manual, *values, recalculate=True)
+                                          a.update_player_role_preferences_manual, *values, recalculate=True, reason=reason)
             if not updated:
                 raise Denied("Registration unavailable.")
             overall = updated["rating"]
@@ -168,7 +168,10 @@ async def player(page, i, uid):
 
     if uid != page.actor or self_mgmt.grant(guild, await page.guard(i)):
         page.button("Ratings & peak rank", edit, 2)
-        page.form("Role preferences", list(zip(("Primary", "Secondary", "Avoid"), previous)), change, 2)
+        if hasattr(page.service, "audit"):
+            page.button("Rating history", lambda j: page.service.audit(child(page, "Audit Center"), j,
+                                                                       target=uid, rating_history=True), 2)
+        page.form("Role preferences", list(zip(("Primary", "Secondary", "Avoid"), previous)) + [("Reason?", None)], change, 2)
         tracker = links.MissingTracker(guild, page.actor, a.is_admin_member, a.VERIFIED_ROLE_NAME)
         page.button("Assign / replace OP.GG", lambda j: j.response.send_modal(links.ProfileEntry(tracker, uid)),
                     3, immediate=True)

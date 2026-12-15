@@ -68,7 +68,12 @@ async def queue(page, i):
                 return f"Created {a.QUEUE_TYPES[value]} in {dest.mention}"
             dest = channel(page, a.queue_channel_id)
             if action == "Clear":
+                previous_game = a.last_teams_message_id
                 await a.clear_5v5_queue_state_unlocked("Staff dashboard clear")
+                if previous_game:
+                    import staff_audit
+                    await staff_audit.observed(page.guild.id, page.actor, "Matches", "Match cancelled",
+                                               game=previous_game, key=j.id)
                 await a.delete_queue_message()
                 await a.update_queue_message()
                 await a.ensure_queue_launcher(repost=True)

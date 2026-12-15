@@ -1,5 +1,6 @@
 """PCL staff dashboard. A single managed guild, with no default publication."""
 import asyncio
+import staff_audit
 import seasonal_title_discord as seasonal
 import datetime as dt
 import time
@@ -172,7 +173,11 @@ class Service:
                                 action, target, previous, reason)
         try:
             await page.guard(i)
-            result = await execute(i)
+            token = staff_audit.REQUEST.set(i.id)
+            try:
+                result = await execute(i)
+            finally:
+                staff_audit.REQUEST.reset(token)
         except Exception:
             await asyncio.to_thread(store.finish, i.id, "failed", "Inspect current state")
             raise
@@ -304,6 +309,9 @@ class Service:
                     initialized = True
                 gid = self.app.membership_guild_id()
                 guild = self.bot.get_guild(gid) if gid else None
+                if guild and getattr(self, "_audit_due", 0) <= asyncio.get_running_loop().time():
+                    await asyncio.to_thread(staff_audit.cleanup)
+                    self._audit_due = asyncio.get_running_loop().time() + 3600
                 cfg = await asyncio.to_thread(store.config, gid) if guild else None
                 if cfg and cfg["enabled"]:
                     delay = cfg["preferences"].get("interval", 60)

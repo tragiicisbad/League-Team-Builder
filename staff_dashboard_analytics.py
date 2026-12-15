@@ -54,10 +54,12 @@ async def moderation(p, i, uid=None):
         await private(j, embed=await asyncio.to_thread(view.render), view=view)
 
     p.button("Cases & recent events", dashboard, 2)
+    p.button("Administrative history", lambda j: p.service.audit(sub(p, "Audit Center"), j,
+                                                                target=uid, category="Moderation"), 2)
     await p.show(i)
 
 
-PERIODS = {"Today": 1, "Last 7 days": 7, "Last 30 days": 30, "Current season": None, "All time": 0}
+PERIODS = {"Today": 1, "Last 7 days": 7, "Last 30 days": 30, "Current season": None, "Retained history": 0}
 # Only exact mentions from known actor fields. Ignore Claimant, Creator and automation.
 METRICS = """WITH events AS (
  SELECT title,substring(CASE WHEN title IN ('Ticket claimed','Ticket reassigned','Staff confirmed closure',
@@ -76,6 +78,7 @@ METRICS = """WITH events AS (
  UNION ALL SELECT 'Dashboard operations',actor::text,created FROM pcl_staff_actions
  WHERE guild=%(gid)s AND outcome='success')
  SELECT title,count(*) n FROM events WHERE actor IS NOT NULL AND stamp >= %(since)s
+ AND stamp >= ((now() AT TIME ZONE 'UTC' - interval '2 months') AT TIME ZONE 'UTC')
  AND (%(actor)s::text IS NULL OR actor=%(actor)s) GROUP BY title ORDER BY title"""
 
 
@@ -91,8 +94,10 @@ def metrics(gid, actor, since):
 async def activity(p, i, period="Last 7 days", actor=None):
     member = await p.guard(i)
     cfg = await asyncio.to_thread(store.config, p.guild.id)
-    if not member.guild_permissions.administrator and (actor or not cfg["preferences"].get("activity", True)):
-        raise Denied("Only administrators may inspect private staff totals.")
+    p.section("**Audit Center**\nSearch recorded actions and staff contributions.", "Audit Center",
+              lambda j: p.service.routes["Audit Center"](sub(p, "Audit Center"), j))
+    if not member.guild_permissions.administrator and not cfg["preferences"].get("activity", True):
+        return await p.show(i)
     today, _ = store.bounds(cfg["preferences"].get("offset", 0))
     days = PERIODS[period]
     p.embed.description = f"**{period}** · " + (f"<@{actor}>" if actor else "Team")
@@ -105,18 +110,19 @@ async def activity(p, i, period="Last 7 days", actor=None):
             f"{row['title']} · **{row['n']}**" for row in data)
         if not actor:
             rows = await asyncio.to_thread(store.rows, """SELECT avg(extract(epoch FROM closed_at-created_at))/60 minutes
-                FROM native_tickets WHERE guild_id=%s AND closed_at>=%s""", p.guild.id, since)
+                FROM native_tickets WHERE guild_id=%s AND closed_at>=%s
+                AND closed_at>=((now() AT TIME ZONE 'UTC' - interval '2 months') AT TIME ZONE 'UTC')""", p.guild.id, since)
             if rows[0]["minutes"] is not None:
                 p.embed.description += f"\nAll closures · mean {rows[0]['minutes']:.1f} min"
-    p.embed.set_footer(text="Partial recorded activity only • No reliable first-response metric or performance score")
+    p.embed.set_footer(text="Last two months at most · Partial recorded activity • No reliable first-response metric or performance score")
     def change(j, when=period, who=actor):
         return activity(Page(p.service, p.guild, p.actor, "Activity"), j, when, who)
     p.refresh = change
     p.select("Period", {k: k for k in PERIODS}, lambda j, k: change(j, k), 0)
-    if member.guild_permissions.administrator:
+    if cfg["preferences"].get("activity", True) or member.guild_permissions.administrator:
         p.member(lambda j, uid: change(j, period, uid), 1, "Inspect moderator")
         p.button("Team", lambda j: change(j, period, None), 2)
-        p.button("Action log", lambda j: audit(sub(p, "Action log"), j), 2)
+        p.button("Action log", lambda j: p.service.audit(sub(p, "Action log"), j), 2)
     await p.show(i)
 
 
@@ -139,52 +145,6 @@ NATIVE_LOG = """SELECT * FROM (
     'Public OP.GG profile removed','OP.GG submission approved','OP.GG submission rejected',
     'Manual Verification Override','Ratings saved · Discord sync pending','Manual ratings saved without OP.GG')
  ) native WHERE actor IS NOT NULL AND guild=%s"""
-
-
-async def audit(p, i, target=None, actor=None, module=None, outcome=None, dates=None, offset=0, native=False):
-    p.admin = True
-    await p.guard(i)
-    args = [p.guild.id]
-    sql = NATIVE_LOG if native else "SELECT * FROM pcl_staff_actions WHERE guild=%s"
-    for key, value in (("target", str(target) if target else None), ("actor", actor),
-                       ("module", module), ("outcome", outcome)):
-        if value:
-            sql += f" AND {key}=%s"
-            args.append(value)
-    if dates:
-        sql += " AND created>=%s AND created<%s"
-        args.extend(dates)
-    rows = await asyncio.to_thread(store.rows, sql+" ORDER BY created DESC,ref DESC LIMIT 6 OFFSET %s", *args, offset)
-    p.embed.description = ("Native service events · UTC · selected actor records, all entry points" if native else
-                           "Dashboard requests · UTC · pending means completion unconfirmed")
-    for row in rows[:5]:
-        p.embed.add_field(name=f"{row['module']} · {row['action']} · {row['outcome']}",
-            value=f"<@{row['actor']}> → {row['target']} · <t:{int(row['created'].timestamp())}:f>\n"
-            f"{row['previous']} → {row['resulting'] or '—'}\nRef {row['ref']}", inline=False)
-
-    def update(j, **kwargs):
-        opts = dict(target=target, actor=actor, module=module, outcome=outcome, dates=dates, native=native)
-        return audit(Page(p.service, p.guild, p.actor, "Action log"), j, **(opts | kwargs))
-
-    async def filters(j, name, state, start, end):
-        if state and (native or state not in ("success", "failed", "pending")):
-            raise Denied("Leave outcome empty for native events. Dashboard outcomes are success, failed or pending.")
-        try:
-            interval = tuple(dt.datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
-                             for v in (start, end)) if start or end else None
-        except ValueError:
-            raise Denied("Provide both UTC dates as YYYY-MM-DD.") from None
-        await update(j, module=name, outcome=state, dates=interval)
-    p.refresh = lambda j: update(j, offset=offset)
-    p.member(lambda j, uid: update(j, actor=uid), 0, "Moderator")
-    p.member(lambda j, uid: update(j, target=uid), 1, "Player target")
-    p.form("Filters", [(x+"?", None) for x in ("Exact module", "Outcome", "From UTC", "Until UTC exclusive")], filters, 2)
-    p.button("Dashboard" if native else "Native events", lambda j: update(j, native=not native, outcome=None), 2)
-    if offset:
-        p.button("Previous", lambda j: update(j, offset=offset-5), 2)
-    if len(rows)>5:
-        p.button("Next", lambda j: update(j, offset=offset+5), 2)
-    await p.show(i)
 
 
 async def recovery(p, i):
@@ -279,6 +239,9 @@ async def statistics(p, i):
 
 
 def install(service):
-    service.audit, service.penalties = audit, moderation
-    service.routes.update({"History": recovery, "Activity": activity, "Action log": audit,
+    service.penalties = moderation
+    service.routes.update({"History": recovery, "Activity": activity,
         "Moderation": moderation, "Queue penalties": moderation, "Statistics": statistics})
+
+    import staff_audit_views
+    staff_audit_views.install(service)
