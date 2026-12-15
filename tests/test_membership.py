@@ -137,9 +137,9 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
         current = dict(name="Current season", archived="", awards=winners(stats), games=10, participants=len(stats))
         with patch("season_standings.boards", AsyncMock(return_value=[current])):
             await board.update()
-        embed = next(iter(channel.messages.values())).embeds[0]
-        self.assertNotIn("<@30>", str(embed.to_dict()))
-        self.assertIn("<@32>", str(embed.to_dict()))
+        wire = next(iter(channel.messages.values())).view.to_components()
+        self.assertNotIn("<@30>", str(wire))
+        self.assertIn("<@32>", str(wire))
 
     async def test_membership_filter_and_cleanup_both_run_when_both_apply(self):
         guild = Guild()
@@ -174,6 +174,7 @@ class ActivityDeliveryTests(unittest.IsolatedAsyncioTestCase):
             await ticket_activity.deliver_activity(guild)
             await ticket_activity.deliver_activity(guild)  # simulate checkpoint not visible after successful send
             self.assertEqual(len(log_channel.messages), 1)
-            embed = next(iter(log_channel.messages.values())).embeds[0]
-            self.assertEqual(embed.title, "Ticket created")
-            self.assertEqual(embed.fields[0].value, "<@30>")
+            import pcl_ui
+            wire = pcl_ui.text(next(iter(log_channel.messages.values())))
+            self.assertIn("Ticket created", wire)
+            self.assertIn("<@30>", wire)

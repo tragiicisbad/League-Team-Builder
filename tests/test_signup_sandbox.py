@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
+import pcl_ui
 
 from pcl_ratings import normalized_preference
 from signup_sandbox import EXAMPLE, SECOND_EXAMPLE, SandboxStore, SignupSandbox, parse_test_scenario
@@ -83,7 +84,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         async def preview():
             welcome = channel.messages[self.session().welcome_id]
             interaction = self.interaction(channel, welcome)
-            await welcome.view.peak.callback(interaction)
+            await welcome.control("peak").callback(interaction)
             view = interaction.followup.send.call_args.kwargs["view"]
             self.addCleanup(view.stop)
             for index, value in ((0, "Platinum"), (1, "IV")):
@@ -156,7 +157,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 channel = await self.open(scenario)
                 welcome = channel.messages[self.session().welcome_id]
                 click = self.interaction(channel, welcome)
-                await welcome.view.peak.callback(click)
+                await welcome.control("peak").callback(click)
                 preview = click.followup.send.call_args.kwargs["view"]
                 self.addCleanup(preview.stop)
                 self.assertTrue(any(item.url and "leagueofgraphs.com" in item.url
@@ -249,17 +250,17 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 channel = await self.open("fresh")
                 original = self.session()
                 welcome = channel.messages[original.welcome_id]
-                self.assertIn("⬜ Signup completed", welcome.embeds[0].fields[0].value)
+                self.assertIn("⬜ Signup completed", pcl_ui.text(welcome))
                 if order == "opgg_first":
                     await self.submit(channel, EXAMPLE)
-                    self.assertIn("✅ OP.GG received", welcome.embeds[0].fields[0].value)
-                await welcome.view.signup.callback(self.interaction(channel, welcome))
+                    self.assertIn("✅ OP.GG received", pcl_ui.text(welcome))
+                await welcome.control("signup").callback(self.interaction(channel, welcome))
                 save = self.signup.call_args.kwargs["test_save"]
                 await save(self.interaction(channel), "Mid", "ADC", "Jungle")
                 if order == "signup_first":
                     await self.submit(channel, EXAMPLE)
-                self.assertIn("✅ Signup completed", welcome.embeds[0].fields[1].value)
-                self.assertIn("✅ OP.GG received", welcome.embeds[0].fields[1].value)
+                self.assertIn("✅ Signup completed", pcl_ui.text(welcome))
+                self.assertIn("✅ OP.GG received", pcl_ui.text(welcome))
                 await self.submit(channel, EXAMPLE + "/?discard=1")
                 self.assertEqual(len(self.session().state["profiles"]), 1)
                 await self.submit(channel, SECOND_EXAMPLE, self.guild.owner)
@@ -272,7 +273,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         channel = await self.open()
         welcome = channel.messages[self.session().welcome_id]
         click = self.interaction(channel, welcome)
-        await welcome.view.peak.callback(click)
+        await welcome.control("peak").callback(click)
         view = click.followup.send.call_args.kwargs["view"]
         self.addCleanup(view.stop)
 
@@ -298,21 +299,21 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.session().state["verified"])
         self.assertEqual(self.session().state["ratings"]["Top"], 1600)
         self.assertIn("✅ Verified", str(self.sandbox.embed(self.session()).to_dict()))
-        self.assertTrue(welcome.view.peak.disabled)
-        await welcome.view.signup.callback(self.interaction(channel, welcome))
+        self.assertTrue(welcome.control("peak").disabled)
+        await welcome.control("signup").callback(self.interaction(channel, welcome))
         self.signup.assert_not_awaited()
         with self.connect() as conn:
             for table in ("ticket_activity", "ticket_intake", "ticket_ratings", "native_tickets"):
                 self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))
         welcome.delete = AsyncMock()
-        await welcome.view.reset.callback(self.interaction(channel, welcome))
+        await welcome.control("reset").callback(self.interaction(channel, welcome))
         self.assertNotIn("verified", self.session().state)
 
     async def test_manual_unranked_review(self):
         channel = await self.open("unranked")
         welcome = channel.messages[self.session().welcome_id]
         click = self.interaction(channel, welcome)
-        await welcome.view.peak.callback(click)
+        await welcome.control("peak").callback(click)
         view = click.followup.send.call_args.kwargs["view"]
         self.addCleanup(view.stop)
 
@@ -343,7 +344,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         channel = await self.open()
         welcome = channel.messages[self.session().welcome_id]
         click = self.interaction(channel, welcome)
-        await welcome.view.peak.callback(click)
+        await welcome.control("peak").callback(click)
         view = click.followup.send.call_args.kwargs["view"]
         self.addCleanup(view.stop)
         tier = view.children[0]
@@ -376,7 +377,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             welcome = channel.messages[session.welcome_id]
             if name == "fill":
                 click = self.interaction(channel, welcome)
-                await welcome.view.peak.callback(click)
+                await welcome.control("peak").callback(click)
                 view = click.followup.send.call_args.kwargs["view"]
                 self.addCleanup(view.stop)
                 tier = view.children[0]
@@ -397,7 +398,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             await stale_save(self.interaction(channel), "Jungle", "Top", "Mid")
             self.assertEqual(self.session().state["roles"][0], "Top")
             welcome.delete = AsyncMock()
-            await welcome.view.reset.callback(self.interaction(channel, welcome))
+            await welcome.control("reset").callback(self.interaction(channel, welcome))
             self.assertEqual(self.session().state, self.session().original)
             self.assertNotEqual(self.session().welcome_id, welcome.id)
             with self.assertRaises(TicketError):
@@ -408,18 +409,18 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         channel = await self.open()
         welcome = channel.messages[self.session().welcome_id]
         confirm_click = self.interaction(channel, welcome)
-        await welcome.view.close.callback(confirm_click)
+        await welcome.control("close").callback(confirm_click)
         confirmation = confirm_click.response.send_message.call_args.kwargs["view"]
         self.addCleanup(confirmation.stop)
         welcome.delete = AsyncMock()
-        await welcome.view.reset.callback(self.interaction(channel, welcome))
+        await welcome.control("reset").callback(self.interaction(channel, welcome))
         stale = self.interaction(channel)
         await confirmation.confirm.callback(stale)
         self.assertIn("stale", stale.followup.send.call_args.args[0])
         self.assertIn(channel.id, self.guild.channels)
         current = channel.messages[self.session().welcome_id]
         confirm_click = self.interaction(channel, current)
-        await current.view.close.callback(confirm_click)
+        await current.control("close").callback(confirm_click)
         confirmation = confirm_click.response.send_message.call_args.kwargs["view"]
         await confirmation.confirm.callback(self.interaction(channel))
         self.assertNotIn(channel.id, self.guild.channels)

@@ -1,5 +1,6 @@
 """Personal navigation. Shared messages only dispatch, never receive private edits."""
 import asyncio
+import pcl_ui
 from uuid import uuid4
 from discord import ui
 from staff_dashboard_layout import ACTIONS, ROOT, TEAL, note
@@ -16,6 +17,10 @@ class Denied(Exception):
 
 
 async def private(i, content=None, **kwargs):
+    # Domain controllers can also be opened from the dashboard.
+    if isinstance(kwargs.get("view"), pcl_ui.Integrated):
+        kwargs.update(pcl_ui.card(kwargs.pop("embed", None), kwargs["view"], content))
+        content = None
     kwargs.update(ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
     if i.response.is_done():
         return await i.followup.send(content, wait=True, **kwargs)

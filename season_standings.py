@@ -1,5 +1,6 @@
 """Persistent Discord season accolade board."""
 import asyncio
+import pcl_ui
 import logging
 import discord
 
@@ -70,10 +71,15 @@ class SeasonStandings:
             if previous:
                 try:
                     message = await channel.fetch_message(previous)
-                    await message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                    if message.author.id != self.bot.user.id:
+                        return False
+                    payload = pcl_ui.card(embed, edit=True)
+                    if not pcl_ui.current(message, payload["view"]):
+                        await message.edit(**payload)
                     return True
-                except discord.NotFound:
-                    pass
-            message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                except discord.NotFound as exc:
+                    if exc.code != 10008:
+                        raise
+            message = await channel.send(**pcl_ui.card(embed))
             await asyncio.to_thread(remember, channel.id, message.id)
             return True

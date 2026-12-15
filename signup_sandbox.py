@@ -1,5 +1,6 @@
 """Administrator-only onboarding sessions, stored outside player and ticket records."""
 
+import pcl_ui
 import asyncio
 from dataclasses import dataclass, replace
 import json
@@ -202,11 +203,11 @@ class SandboxView(discord.ui.View):
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             await interaction.response.send_message(self.sandbox.error_message(exc), ephemeral=True)
             return
-        await interaction.response.send_message("Delete this test channel and its temporary data?",
-                                                view=SandboxClose(self.sandbox, session), ephemeral=True)
+        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content='Delete this test channel and its temporary data?',
+            view=SandboxClose(self.sandbox, session)))
 
 
-class SandboxClose(discord.ui.View):
+class SandboxClose(pcl_ui.View):
     def __init__(self, sandbox, session):
         super().__init__(timeout=120)
         self.sandbox = sandbox
@@ -303,9 +304,9 @@ class SignupSandbox:
         view.signup.disabled = view.peak.disabled = bool(session.state.get("verified"))
         embed = self.embed(session)
         if message is None:
-            message = await channel.send(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+            message = await channel.send(**pcl_ui.card(embed, view, marker=session.welcome_marker))
         else:
-            await message.edit(embed=embed, view=view)
+            await message.edit(**pcl_ui.card(embed, view, marker=session.welcome_marker, edit=True))
         if not message.pinned:
             await message.pin(reason="PCL test signup controls")
         if session.welcome_id != message.id:

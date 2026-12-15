@@ -59,7 +59,7 @@ async def exercise(schema):
             failure = interaction.followup.send.await_args.kwargs["embed"]
             assert "Panel message persistence" in str(failure.to_dict())
         assert not panel.panels()[0].enabled and len(server.messages) == 1
-        assert "disabled" in server.messages[0].embeds[0].description
+        assert "disabled" in panel.pcl_ui.text(server.messages[0])
         restarted = panel.SubmissionService(server.bot, None, ["Moderator"], "Verified")
         restarted.task = service.task
         assert failure.fields[-1].value in str((await restarted.report(guild, "status")).to_dict())

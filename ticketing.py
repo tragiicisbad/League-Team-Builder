@@ -1,5 +1,6 @@
 """Native signup tickets backed by durable PostgreSQL state."""
 
+import pcl_ui
 import asyncio
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -411,7 +412,7 @@ def ticket_overwrites(guild, owner, support_roles):
 def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None, *, staff_profile=False, override=False, approved=False):
     valid = [profile for profile in profiles if profile[0] and profile[2]]
     links = [profile for profile in profiles if profile[0]]
-    embed = discord.Embed(title="Welcome to the PCL!", color=discord.Color.blue(), description=(
+    embed = discord.Embed(title="PCL | Player Registration", color=pcl_ui.TEAL, description=(
         f"Welcome <@{ticket.owner_id}>! Complete these steps to get verified for custom games.\n\n"
         "**Step 1 — Register Your Roles**\nClick **Sign Up** and select your preferred roles.\n\n"
         "**Step 2 — Submit Your OP.GG**\nPaste **one profile only**: the account with your highest Solo/Duo peak "
@@ -440,7 +441,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
         if ratings:
             next_step = "Ratings assigned. Staff verification is pending."
         elif not signed_up:
-            next_step = "Click **Sign Up** below to register your preferred roles."
+            next_step = "Select **Sign Up** to register your preferred roles."
         elif valid or approved:
             next_step = "Profile received. Staff will review the submitted account."
         else:
@@ -458,8 +459,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
         title = "⚠️ Multiple Accounts Detected" if "Multiple distinct accounts" in reasons else "⚠️ Manual Verification Required"
         embed.add_field(name=title, inline=False, value=("Staff review is required. For multiple accounts, staff use the highest "
                         "qualifying Solo/Duo peak across the submissions. Submission alone does not establish smurfing."))
-    if ticket.claimed_by:
-        embed.add_field(name="Claimed by", value=f"<@{ticket.claimed_by}>")
+    embed.add_field(name="Assigned staff", value=f"<@{ticket.claimed_by}>" if ticket.claimed_by else "Unclaimed")
     if ticket.status in ("closing", "closed"):
         actor = f"<@{ticket.closed_by}>" if ticket.closed_by else "Member departure"
         embed.add_field(name="Status", value=f"{'Closed' if ticket.status == 'closed' else 'Archival pending'} • {actor}")
@@ -500,7 +500,7 @@ def profile_link_chunks(profiles):
         yield chunk
 
 
-class PanelView(discord.ui.View):
+class PanelView(pcl_ui.View):
     def __init__(self, service):
         super().__init__(timeout=None)
         self.service = service
@@ -511,7 +511,7 @@ class PanelView(discord.ui.View):
         await self.service.run_action(interaction, self.service.create)
 
 
-class ReturnLauncher(discord.ui.View):
+class ReturnLauncher(pcl_ui.View):
     def __init__(self, service):
         super().__init__(timeout=None)
         self.service = service
@@ -522,7 +522,9 @@ class ReturnLauncher(discord.ui.View):
         await open_review(self.service, interaction)
 
 
-class TicketView(discord.ui.View):
+class TicketView(pcl_ui.View):
+    field_actions = {"Next step": "pcl:tickets:signup:register"}
+
     def __init__(self, service):
         super().__init__(timeout=None)
         self.service = service
@@ -593,7 +595,9 @@ class TicketView(discord.ui.View):
 
 async def open_peak_rating(interaction, service, ticket, context, *, test=False):
     view = PeakRatingView(service, ticket, interaction.user.id, context, test=test)
-    await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True, allowed_mentions=NO_MENTIONS)
+    await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=view.embed(),
+        view=view,
+        allowed_mentions=NO_MENTIONS))
 
 
 class PeakLPModal(discord.ui.Modal, title="Master+ peak LP"):
@@ -634,7 +638,9 @@ class AdjustRatings(discord.ui.Modal, title="Adjust proposed PCL ratings"):
             view.ratings = dict(zip(ROLES, map(int, values)))
             view.review = None
             view.refresh_controls()
-            await interaction.response.edit_message(embed=view.embed(), view=view)
+            await interaction.response.edit_message(**pcl_ui.card(embed=view.embed(),
+                view=view,
+                edit=True))
 
 
 class ReviewException(discord.ui.Modal, title="Confirm manual review"):
@@ -654,7 +660,9 @@ class ReviewException(discord.ui.Modal, title="Confirm manual review"):
                 return
             self.view.review = self.note.value.strip()
             self.view.refresh_controls()
-            await interaction.response.edit_message(embed=self.view.embed(), view=self.view)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.view.embed(),
+                view=self.view,
+                edit=True))
 
 
 class StaffOPGGModal(discord.ui.Modal):
@@ -695,14 +703,19 @@ class StaffOPGGModal(discord.ui.Modal):
             view.refresh_controls()
             notice = "Public profile approved." if self.approve else "Private evidence recorded. Review the current accounts before approving ratings."
             if self.direct:
-                await interaction.followup.send(notice, embed=view.embed(), view=view, ephemeral=True,
-                                                allowed_mentions=NO_MENTIONS)
+                await interaction.followup.send(ephemeral=True, **pcl_ui.card(content=notice,
+                    embed=view.embed(),
+                    view=view,
+                    allowed_mentions=NO_MENTIONS))
             else:
-                await interaction.edit_original_response(content=notice, embed=view.embed(), view=view,
-                                                         allowed_mentions=NO_MENTIONS)
+                await interaction.edit_original_response(**pcl_ui.card(content=notice,
+                    embed=view.embed(),
+                    view=view,
+                    allowed_mentions=NO_MENTIONS,
+                    edit=True))
 
 
-class VerificationOverride(discord.ui.View):
+class VerificationOverride(pcl_ui.View):
     def __init__(self, preview, control):
         super().__init__(timeout=120)
         self.preview = preview
@@ -728,10 +741,11 @@ class VerificationOverride(discord.ui.View):
                 await interaction.response.send_message("This override is no longer active for you.", ephemeral=True)
                 return
             self.stop()
-            await interaction.response.edit_message(content="Manual verification canceled.", embed=None, view=None)
+            await interaction.response.edit_message(**pcl_ui.card(content='Manual verification canceled.',
+                edit=True))
 
 
-class PeakRatingView(discord.ui.View):
+class PeakRatingView(pcl_ui.View):
     def __init__(self, service, ticket, actor_id, context, *, test=False):
         super().__init__(timeout=300)
         self.service = service
@@ -788,7 +802,9 @@ class PeakRatingView(discord.ui.View):
             self.ratings = {}
             self.review = None
             self.refresh_controls()
-            await interaction.response.edit_message(embed=self.embed(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
+                view=self,
+                edit=True))
 
     async def adjust(self, interaction, button):
         if await self.validate(interaction, button):
@@ -818,8 +834,9 @@ class PeakRatingView(discord.ui.View):
             embed.add_field(name="Player", value=player)
             embed.add_field(name="Selected Peak", value=self.proposal.peak_rank or "Manual ratings; no qualifying peak")
             embed.add_field(name="Proposed Overall", value=rating_label(overall(self.context[0], self.ratings)))
-            await interaction.response.send_message(embed=embed, view=VerificationOverride(self, button),
-                                                    ephemeral=True, allowed_mentions=NO_MENTIONS)
+            await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=embed,
+                view=VerificationOverride(self, button),
+                allowed_mentions=NO_MENTIONS))
             return
         await self.commit(interaction, verify)
 
@@ -833,7 +850,8 @@ class PeakRatingView(discord.ui.View):
             await interaction.followup.send(message + " Reopen Set Peak Rank to check current status.", ephemeral=True)
             return
         self.stop()
-        await interaction.edit_original_response(content=message, embed=None, view=None)
+        await interaction.edit_original_response(**pcl_ui.card(content=message,
+            edit=True))
 
     def refresh_controls(self):
         self.clear_items()
@@ -851,7 +869,9 @@ class PeakRatingView(discord.ui.View):
                         return
                     self.tier = tier_select.values[0]
                     self.refresh_controls()
-                    await interaction.response.edit_message(embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
+                        view=self,
+                        edit=True))
 
             tier_select.callback = choose_tier
             self.add_item(tier_select)
@@ -887,7 +907,9 @@ class PeakRatingView(discord.ui.View):
                     self.tier = self.proposal = self.review = None
                     self.ratings = {}
                     self.refresh_controls()
-                    await interaction.response.edit_message(embed=self.embed(), view=self)
+                    await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
+                        view=self,
+                        edit=True))
 
             change.callback = change_peak
             self.add_item(change)
@@ -920,7 +942,8 @@ class PeakRatingView(discord.ui.View):
                     await interaction.response.send_message("This peak selection is no longer active for you.", ephemeral=True)
                     return
                 self.stop()
-                await interaction.response.edit_message(content="Peak calculation canceled.", embed=None, view=None)
+                await interaction.response.edit_message(**pcl_ui.card(content='Peak calculation canceled.',
+                    edit=True))
 
         cancel.callback = cancel_selection
         self.add_item(cancel)
@@ -945,7 +968,9 @@ class PeakRatingView(discord.ui.View):
                 await interaction.response.send_message(str(exc), ephemeral=True)
                 return
             self.refresh_controls()
-            await interaction.response.edit_message(embed=self.embed(), view=self)
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.embed(),
+                view=self,
+                edit=True))
 
     def embed(self):
         player, profiles, reasons, _ = self.context
@@ -1022,7 +1047,7 @@ class PeakRatingView(discord.ui.View):
         return embed
 
 
-class ManageTicket(discord.ui.View):
+class ManageTicket(pcl_ui.View):
     """Short-lived, private menu opened by the persistent checklist control."""
 
     def __init__(self, service, ticket, version, name):
@@ -1084,11 +1109,12 @@ class ClosureReason(discord.ui.Modal, title="Private closure reason"):
             await interaction.response.send_message("Reopen the close confirmation and enter a reason.", ephemeral=True)
             return
         view.reason = self.note.value.strip()
-        await interaction.response.edit_message(
-            content="Private reason added. Confirm closure and deletion after private archival?", view=view)
+        await interaction.response.edit_message(**pcl_ui.card(content='Private reason added. Confirm closure and deletion after private archival?',
+            view=view,
+            edit=True))
 
 
-class CloseConfirmation(discord.ui.View):
+class CloseConfirmation(pcl_ui.View):
     def __init__(self, service, ticket, actor_id):
         super().__init__(timeout=120)
         self.service = service
@@ -1123,7 +1149,8 @@ class CloseConfirmation(discord.ui.View):
             await interaction.response.send_message("This confirmation has expired.", ephemeral=True)
             return
         self.stop()
-        await interaction.response.edit_message(content="Ticket left open.", view=None)
+        await interaction.response.edit_message(**pcl_ui.card(content='Ticket left open.',
+            edit=True))
 
 
 class TicketService:
@@ -1173,9 +1200,11 @@ class TicketService:
             content, view = await action(interaction, *args)
         except (TicketError, discord.HTTPException, psycopg.Error, OSError) as exc:
             content, view = self.error_message(exc), None
-        options = {"view": view} if view is not None else {}
         try:
-            await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True, **options)
+            if view is not None:
+                await interaction.followup.send(ephemeral=True, **pcl_ui.card(content=content, view=view))
+            else:
+                await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
         except discord.NotFound:
             # The successful close may have removed this interaction's channel.
             if action != self.close:
@@ -1240,14 +1269,35 @@ class TicketService:
     async def find_message(self, channel, message_id, marker, *, after=None):
         if message_id:
             try:
-                return await channel.fetch_message(message_id)
-            except discord.NotFound:
-                pass
+                message = await channel.fetch_message(message_id)
+            except discord.NotFound as exc:
+                if exc.code != 10008:
+                    raise
+            else:
+                if message.author.id != self.bot.user.id or not pcl_ui.marked(message, marker):
+                    raise TicketError("The managed ticket message changed. Check its original post.")
+                return message
         async for message in channel.history(limit=None, after=after):
-            if (message.author.id == self.bot.user.id
-                    and any(embed.footer.text == marker for embed in message.embeds)):
+            if message.author.id == self.bot.user.id and pcl_ui.marked(message, marker):
                 return message
         return None
+
+    def signup_layout(self):
+        return pcl_ui.layout(discord.Embed(title="PCL | Player Registration", colour=pcl_ui.TEAL),
+            self.panel_view, marker=PANEL_MARKER, actions={
+                "pcl:tickets:signup:create": "**Play custom games**\nOpen a private ticket to register or return for verification."})
+
+    async def restore_panel(self, guild):
+        with self.store.guard(guild.id):
+            mid = self.store.panel(guild.id)
+            if not mid:
+                return
+            channel = await self.channel(guild, self.config.panel_id, discord.TextChannel)
+            message = await self.find_message(channel, mid, PANEL_MARKER)
+            if message and message.id == mid:
+                view = self.signup_layout()
+                if not pcl_ui.current(message, view):
+                    await message.edit(content=None, embed=None, view=view, allowed_mentions=NO_MENTIONS)
 
     async def manage_panel(self, ctx, action):
         if ctx.guild is None or ctx.guild.id != self.config.guild_id:
@@ -1263,20 +1313,17 @@ class TicketService:
                 self.store.disable_panel(guild.id)
                 message = await self.find_message(channel, message_id, PANEL_MARKER)
                 if message:
-                    await message.edit(view=None)
+                    await message.edit(**pcl_ui.card(content="Registration paused.", marker=PANEL_MARKER, edit=True))
                 return "Native intake is disabled. Existing tickets remain available."
             await self.archive_channel(guild)
             await self.channel(guild, self.config.category_id, discord.CategoryChannel)
             self.support_roles(guild)
-            embed = discord.Embed(title="Welcome to the PCL!", color=discord.Color.blue(), description=(
-                "Looking to participate in our custom games?\n\n"
-                "Create a signup ticket to register your preferred roles and begin verification."
-            )).set_footer(text=PANEL_MARKER)
             message = await self.find_message(channel, message_id, PANEL_MARKER)
+            view = self.signup_layout()
             if message:
-                await message.edit(embed=embed, view=self.panel_view)
+                await message.edit(content=None, embed=None, view=view, allowed_mentions=NO_MENTIONS)
             else:
-                message = await channel.send(embed=embed, view=self.panel_view)
+                message = await channel.send(view=view, allowed_mentions=NO_MENTIONS)
             self.store.save_panel(guild.id, message.id)
             return f"Signup ticket panel ready: {message.jump_url}"
 
@@ -1393,12 +1440,11 @@ class TicketService:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None
             mentions = discord.AllowedMentions(everyone=False, users=[discord.Object(ticket.owner_id)], roles=roles, replied_user=False)
-            message = await channel.send(text, embed=embed, view=view, allowed_mentions=mentions)
-        elif (rendered.status == "closed" or not message.embeds or message.embeds[0].to_dict() != embed.to_dict()
-              or (rendered.status == "open" and hasattr(message, "components") and not any(
-                  getattr(item, "custom_id", None) == self.ticket_view.manage.custom_id
-                  for row in message.components for item in getattr(row, "children", ())))):
-            await message.edit(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+            message = await channel.send(**pcl_ui.card(embed, view, text, marker=ticket.marker, allowed_mentions=mentions))
+        else:
+            payload = pcl_ui.card(embed, view, marker=ticket.marker, edit=True)
+            if not pcl_ui.current(message, payload["view"]):
+                await message.edit(**payload)
         if not message.pinned:
             await message.pin(reason=ticket.marker)
         if ticket.status == "creating" or ticket.welcome_id != message.id:
@@ -1568,7 +1614,7 @@ class TicketService:
             if not ticket.welcome_id:
                 raise TicketError("This legacy ticket has no proof of channel ownership.")
             welcome = await channel.fetch_message(ticket.welcome_id)
-            if welcome.author.id != self.bot.user.id or not any(e.footer.text == ticket.marker for e in welcome.embeds):
+            if welcome.author.id != self.bot.user.id or not pcl_ui.marked(welcome, ticket.marker):
                 raise TicketError("The original ticket welcome could not be verified.")
         return channel
 
@@ -1689,6 +1735,7 @@ class TicketService:
         async for message in channel.history(limit=None, oldest_first=True, before=ticket.close_requested_at):
             content = message.content or ""
             if message.author.id == self.bot.user.id:
+                content += "\n" + pcl_ui.text(message)
                 for embed in message.embeds:
                     content += "\n" + "\n".join(filter(None, [embed.title, embed.description,
                                                                 *(f"{field.name}: {field.value}" for field in embed.fields)]))
@@ -1896,6 +1943,10 @@ class TicketService:
         while not self.bot.is_closed():
             guild = self.bot.get_guild(self.config.guild_id)
             if guild is not None and self.bot.is_ready():
+                try:
+                    await self.restore_panel(guild)
+                except (TicketError, discord.HTTPException, psycopg.Error, ValueError) as exc:
+                    self.error_message(exc)
                 try:
                     with connect() as conn:
                         interrupted = conn.execute("""SELECT discord_id FROM pcl_return_reviews

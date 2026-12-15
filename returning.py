@@ -1,4 +1,5 @@
 """Staff decisions for an existing registration. Only the launcher is public."""
+import pcl_ui
 from dataclasses import dataclass
 import json
 
@@ -272,7 +273,7 @@ async def authorize(service, interaction, ticket):
     completion.check_private(service, channel, ticket)
     welcome_message = await channel.fetch_message(ticket.welcome_id)
     if (welcome_message.author.id != service.bot.user.id
-            or not any(embed.footer.text == ticket.marker for embed in welcome_message.embeds)):
+            or not pcl_ui.marked(welcome_message, ticket.marker)):
         raise TicketError(STALE)
     return channel, await guild.fetch_member(ticket.owner_id)
 
@@ -326,13 +327,14 @@ async def open_review(service, interaction):
             await service.scan_submissions(interaction.guild, ticket, complete=True)
             with connect() as db:
                 case = read_case(db, ticket, member)
-        await interaction.followup.send(embed=card(service, case), ephemeral=True, allowed_mentions=NO_MENTIONS,
-                                        view=Controls(service, ticket, case, interaction.user.id))
+        await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=card(service, case),
+            allowed_mentions=NO_MENTIONS,
+            view=Controls(service, ticket, case, interaction.user.id)))
     except ERRORS as exc:
         await interaction.followup.send(service.error_message(exc), ephemeral=True)
 
 
-class Controls(discord.ui.View):
+class Controls(pcl_ui.View):
     def __init__(self, service, ticket, case, actor):
         super().__init__(timeout=600)
         self.service, self.ticket, self.case, self.actor = service, ticket, case, actor

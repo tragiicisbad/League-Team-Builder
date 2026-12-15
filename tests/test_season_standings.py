@@ -124,6 +124,8 @@ class Discord(unittest.IsolatedAsyncioTestCase):
             view.move(mode)
             e = view.draw(self.data)
             self.assertLess(len(e), 6000)
+            ui.pcl_ui.card(e, view)
+            self.assertEqual(view.to_components()[0]["type"], 17)
             self.assertLessEqual(len(view.children), 25)
             self.assertTrue(all(len(getattr(item, "options", [])) <= 25 for item in view.children))
             if mode == "all":
@@ -135,7 +137,7 @@ class Discord(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ui.board_embed(board(1), True).fields), 10)
 
     async def test_authorization_expiry_and_stale_control(self):
-        run = AsyncMock()
+        run = AsyncMock(return_value="Confirmed.")
         for actor, auth, expires in [(9, True, False), (7, False, False), (7, True, True), (7, True, False)]:
             v = admin.Private(self.ctx, [(discord.Embed(), "Confirm", run)])
             v.render()

@@ -55,7 +55,7 @@ class StaffTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(controls, "apply") as apply:
             await confirm.confirm.callback(interaction)
             apply.assert_not_called()
-        self.assertIn("Staff access", interaction.edit_original_response.await_args.kwargs["content"])
+        self.assertIn("Staff access", str(interaction.edit_original_response.await_args.kwargs["view"].to_components()))
         view.stop()
 
     async def test_registration_and_private_delivery(self):

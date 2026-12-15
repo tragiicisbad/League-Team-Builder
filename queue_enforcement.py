@@ -1,4 +1,5 @@
 """Private queue discipline. No historical inference or writes to player records."""
+import pcl_ui
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -181,7 +182,7 @@ async def deliver(guild):
             WHERE guild_id=%s AND player=%s AND generation=%s""", (guild.id, uid, key))
     try:
         member = await guild.fetch_member(uid)
-        await member.send(embed=notification(count, minutes, until, review))
+        await member.send(**pcl_ui.card(embed=notification(count, minutes, until, review)))
     except (discord.HTTPException, OSError):
         title = "Queue notification delivery failed"
     else:
