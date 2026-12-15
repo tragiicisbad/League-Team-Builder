@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## cxal-role-records-01 — Role-specific leaderboard records
+- Owner and branch — @cxal-dev • cxal-dev/cxal-role-records-01
+- Status and last update — In progress • 2026-12-15
+- Scope — interactive_board.py, tests/test_interactive_board.py, LEADERBOARD.md and related leaderboard help. Use role games for records, sorting and eligibility.
+- Handoff — Review via implementation PR. DevHub tools unavailable.
