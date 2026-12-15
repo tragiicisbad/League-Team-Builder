@@ -136,14 +136,14 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(view.stop)
         namespace["captain_draft"] = view
         setup = view.embed()
-        self.assertIn(f"Iron IV • [OP.GG]({profiles[0]})", setup.fields[0].value)
-        self.assertIn(f"Iron III • [OP.GG]({profiles[1]})", setup.fields[1].value)
-        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", setup.fields[2].value)
+        self.assertIn(f"[Iron IV]({profiles[0]})", setup.fields[0].value)
+        self.assertIn(f"[Iron III]({profiles[1]})", setup.fields[1].value)
+        self.assertIn(f"[Iron II]({profiles[2]})", setup.fields[2].value)
         view.started, view.priority_captain, view.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
         view.refresh_controls()
         before = view.embed()
-        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", before.fields[-1].value)
-        self.assertIn(f"Iron I • [OP.GG]({profiles[3]})", before.fields[-1].value)
+        self.assertIn(f"[Iron II]({profiles[2]})", before.fields[-1].value)
+        self.assertIn(f"[Iron I]({profiles[3]})", before.fields[-1].value)
         self.assertIn("Same \\*Name\\*", before.fields[-1].value)
         self.assertIn("Bronze IV\n", before.fields[-1].value)
         namespace["player_queue"][2]["rating"] = 2600
@@ -151,8 +151,8 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view.children[0]._values = ["2"]
         await view.children[0].callback(pick)
         after = pick.response.edit_message.call_args.kwargs["embed"]
-        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", after.fields[0].value)
-        self.assertIn(f"Iron III • [OP.GG]({profiles[1]})", after.fields[1].value)
+        self.assertIn(f"[Iron II]({profiles[2]})", after.fields[0].value)
+        self.assertIn(f"[Iron III]({profiles[1]})", after.fields[1].value)
         for embed in (setup, before, after):
             for field in embed.fields:
                 self.assertNotRegex(field.value, r"\(\d+\)")
@@ -160,13 +160,17 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lookup.call_count, 3)
         lookup.assert_called_with(view.roster)
         removed = profiles.pop(2)
-        self.assertNotIn(removed, str(view.embed().to_dict()))
+        revoked = view.embed().fields[0].value
+        self.assertNotIn(removed, revoked)
+        self.assertIn("— Iron II", revoked)
         lookup.side_effect = psycopg.OperationalError("unavailable")
         next_pick = self.interaction(1)
         view.children[0]._values = ["3"]
         await view.children[0].callback(next_pick)
         self.assertEqual(view.turn, 2)
-        self.assertNotIn("[OP.GG]", str(next_pick.response.edit_message.call_args.kwargs["embed"].to_dict()))
+        failed_render = str(next_pick.response.edit_message.call_args.kwargs["embed"].to_dict())
+        self.assertIn("Iron I", failed_render)
+        self.assertNotIn("https://op.gg", failed_render)
 
     async def test_long_approved_links_fit_discord_when_roster_is_full(self):
         namespace = self.draft_namespace()
@@ -193,8 +197,9 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(embed.fields), 25)
             self.assertTrue(all(len(field.value) <= 1024 and len(field.name) <= 256 for field in embed.fields))
             displayed = "\n".join(field.value for field in embed.fields)
-            for url in profiles.values():
-                self.assertEqual(displayed.count(f"[OP.GG]({url})"), 1)
+            self.assertNotIn("[OP.GG]", displayed)
+            for uid, url in profiles.items():
+                self.assertEqual(displayed.count(f"[Master +{view.roster[uid]['rating'] - 2800}]({url})"), 1)
             if complete:
                 self.assertIn(" - Support", displayed)
 

@@ -2,9 +2,11 @@
 
 from contextlib import nullcontext
 import logging
+from uuid import uuid4
 
 from database import connect
 from opgg_profiles import parse_profile
+from ticket_activity import record_event
 
 
 class ProfileLinkError(ValueError):
@@ -45,10 +47,23 @@ def approved_elsewhere(conn, player_id, name, tag):
                         (player_id, name.lower(), tag.lower())).fetchone() is not None
 
 
+def public_profile_owner_conflict(conn, player_id, profile):
+    return approved_elsewhere(conn, player_id, profile.name, profile.tag) or conn.execute(
+        """SELECT 1 FROM riot_accounts
+           WHERE discord_id <> %s AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
+        (player_id, profile.name.lower(), profile.tag.lower()),
+    ).fetchone() is not None
+
+
+def stored_public_profile(conn, player_id):
+    row = conn.execute("SELECT profile_url FROM approved_opgg_profiles WHERE discord_id = %s",
+                       (player_id,)).fetchone()
+    return row[0] if row else None
+
+
 def approved_profile_url(player_id, conn=None):
     with (connect() if conn is None else nullcontext(conn)) as conn:
-        row = conn.execute("SELECT profile_url FROM approved_opgg_profiles WHERE discord_id = %s", (player_id,)).fetchone()
-    return _validated_public_profile_url(row[0]) if row else None
+        return _validated_public_profile_url(stored_public_profile(conn, player_id))
 
 
 def _validated_public_profile_url(url):
@@ -85,9 +100,7 @@ def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, co
         visible_previous = parsed_previous.url if parsed_previous and parsed_previous.name else None
         if visible_previous != expected_url:
             raise ProfileLinkError("The approved profile changed. Open Manage OP.GG again before replacing it.")
-        if approved_elsewhere(conn, player_id, name, tag) or conn.execute("""SELECT 1 FROM riot_accounts
-                WHERE discord_id <> %s AND lower(game_name) = %s AND lower(tag_line) = %s LIMIT 1""",
-                (player_id, name, tag)).fetchone():
+        if public_profile_owner_conflict(conn, player_id, profile):
             raise ProfileLinkError("This Riot ID is already linked to another player. Review the association before proceeding.")
         if row and row[1:] == (name, tag) and parsed_previous and parsed_previous.region == profile.region:
             return parsed_previous.url
@@ -101,10 +114,30 @@ def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, co
         conn.execute("""INSERT INTO approved_opgg_profile_audit (discord_id, approved_by, previous_url, profile_url)
             VALUES (%s, %s, %s, %s)""", (player_id, staff_id, previous, profile.url))
         if guild_id is not None:
-            from ticket_activity import record_event
-            from uuid import uuid4
-
-            record_event(conn, f"public-opgg:{uuid4().hex}", guild_id, "Public OP.GG profile approved",
-                         {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>", "Profile": profile.url})
+            record_event(conn, f"public-opgg:{uuid4().hex}", guild_id,
+                         "Public OP.GG profile replaced" if row else "Public OP.GG profile approved",
+                         {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
+                          "Previous": visible_previous or "None available", "Profile": profile.url})
     logging.info("Staff %s approved public OP.GG profile for player %s", staff_id, player_id)
     return profile.url
+
+
+def change_public_profile(player_id, staff_id, expected, url, guild_id):
+    """Apply an explicitly reviewed change against the exact saved association."""
+    if player_id == staff_id:
+        raise ProfileLinkError("Another staff member must manage your own public profile.")
+    with connect() as conn:
+        lock_account_links(conn)
+        if stored_public_profile(conn, player_id) != expected:
+            raise ProfileLinkError("The public profile changed. Open a new review before saving.")
+        previous = _validated_public_profile_url(expected)
+        if url is not None:
+            return approve_profile(player_id, staff_id, url, previous, guild_id=guild_id, conn=conn)
+        conn.execute("DELETE FROM approved_opgg_profiles WHERE discord_id = %s", (player_id,))
+        # An empty destination records a removal using the existing non-null audit column.
+        conn.execute("""INSERT INTO approved_opgg_profile_audit
+            (discord_id, approved_by, previous_url, profile_url) VALUES (%s, %s, %s, '')""",
+                     (player_id, staff_id, expected))
+        record_event(conn, f"public-opgg:{uuid4().hex}", guild_id, "Public OP.GG profile removed",
+                     {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
+                      "Previous": previous or "Invalid saved link"})
