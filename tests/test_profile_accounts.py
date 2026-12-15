@@ -117,7 +117,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.target = SimpleNamespace(id=2, display_name='Target', guild=self.guild)
         roles = ('Top', 'Jungle', 'Mid', 'ADC', 'Support')
         self.namespace = {'discord': discord, 'psycopg': psycopg, 'ProfileLinkError': profile_accounts.ProfileLinkError,
-                          'get_player': Mock(return_value={'name': 'Player', 'role_ratings': dict.fromkeys(roles, 800),
+                          'get_player': Mock(return_value={'name': 'Player','rating':800, 'role_ratings': dict.fromkeys(roles, 800),
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),
                           'league_of_graphs_url': league_of_graphs_url,
@@ -137,27 +137,30 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.namespace['profile'](ctx)
         self.namespace['approved_profile_url'].assert_called_once_with(1)
         legacy = ctx.send.call_args.kwargs
-        self.assertEqual([child.label for child in legacy['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals', 'Seasonal Titles'])
-        self.assertEqual(legacy['embed'].fields[-1].value, 'Not linked')
+        self.assertNotIn("embed", legacy)
+        self.assertIsInstance(legacy["view"], discord.ui.LayoutView)
+        menu = next(c for c in legacy["view"].walk_children() if isinstance(c,discord.ui.Select))
+        self.assertEqual([o.label for o in menu.options], ["Overview","Role Statistics","Match History","Synergy & Rivals","Seasonal Titles"])
+        self.assertNotIn("OP.GG", str(legacy["view"].to_components()))
         url = 'https://op.gg/lol/summoners/euw/Target-EUW'
         self.namespace['approved_profile_url'].return_value = url
         await self.namespace['profile'](ctx, self.target)
         self.namespace['approved_profile_url'].assert_called_with(2)
         linked = ctx.send.call_args.kwargs
-        self.assertEqual(linked['embed'].to_dict()['fields'], legacy['embed'].to_dict()['fields'][:-1])
-        self.assertEqual(linked['embed'].description,
-                         f'[OP.GG]({url}) • [League of Graphs](https://www.leagueofgraphs.com/summoner/euw/Target-EUW)')
-        self.assertEqual([child.label for child in linked['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals', 'Seasonal Titles'])
-        self.assertTrue(all(child.url is None for child in linked['view'].children))
+        wire = str(linked["view"].to_components())
+        self.assertIn("Target",wire)
+        self.assertIn(f"[OP.GG]({url})",wire)
+        self.assertIn("[League of Graphs](https://www.leagueofgraphs.com/summoner/euw/Target-EUW)",wire)
+        self.assertFalse(any(isinstance(c,discord.ui.Button) for c in linked["view"].walk_children()))
 
     async def test_only_opgg_when_graphs_cannot_represent_the_approved_name(self):
         url = 'https://op.gg/lol/summoners/na/Example%2BName-NA1'
         self.namespace['approved_profile_url'].return_value = url
         ctx = SimpleNamespace(author=self.author, send=AsyncMock())
         await self.namespace['profile'](ctx, self.target)
-        self.assertEqual(ctx.send.call_args.kwargs['embed'].description, f'[OP.GG]({url})')
+        wire=str(ctx.send.call_args.kwargs["view"].to_components())
+        self.assertIn(f"[OP.GG]({url})",wire)
+        self.assertNotIn("League of Graphs",wire)
 
     async def test_unapproved_account_data_never_appears_on_profile(self):
         private = 'https://op.gg/lol/summoners/na/Private-NA1'
@@ -166,10 +169,9 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         ctx = SimpleNamespace(author=self.author, send=AsyncMock())
         await self.namespace['profile'](ctx, self.target)
         self.namespace['approved_profile_url'].assert_called_once_with(self.target.id)
-        embed = ctx.send.call_args.kwargs['embed']
-        self.assertIsNone(embed.description)
-        self.assertNotIn(private, str(embed.to_dict()))
-        self.assertEqual((embed.fields[-1].name, embed.fields[-1].value), ('OP.GG', 'Not linked'))
+        wire=str(ctx.send.call_args.kwargs["view"].to_components())
+        self.assertNotIn(private,wire)
+        self.assertNotIn("OP.GG",wire)
 
     async def test_private_peak_without_profile_or_ticket(self):
         view = self.namespace["EditRatingsView"](self.target)
