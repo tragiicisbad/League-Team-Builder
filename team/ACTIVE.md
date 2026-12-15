@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-seasonal-stat-fix-01 — Official seasonal statistics
+- Owner and branch — @70xrightt • 70xrightt-seasonal-stat-fix-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Shared standings and title counters, prospective maximum streaks with rollback and rollover, private player audit, bot.py, database.py, seasonal modules, dashboard standings integration, tests and guides.
+- Handoff — Keep relationship recovery and permanent awards intact. No production data changes, historical reconstruction or deployment.
