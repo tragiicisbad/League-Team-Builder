@@ -38,8 +38,8 @@ from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
 import seasonal_title_discord
 from history_recovery_discord import register_history
-from relationship_discord import PlayerView, register_relationships
-from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
+from relationship_discord import register_relationships
+from player_analytics import AnalyticsView, load_player_matches
 
 from database import (
     connect,
@@ -4243,65 +4243,51 @@ async def profile(ctx, member: discord.Member = None):
 
 
 async def send_analytics(ctx, view):
-    view.message = await ctx.send(embed=view.render(), view=view, allowed_mentions=discord.AllowedMentions.none())
-
-
-async def build_player_analytics(member, player, actor_id):
-    records = await asyncio.to_thread(load_player_matches, member.id, member.display_name, player.get("name"))
-    role_lines = []
-    for role in ROLES:
-        role_lines.append(f"{role_emoji(role)} **{role}:** {player['role_ratings'][role]}")
-
-    embed = discord.Embed(title=f"{display(member.display_name)}'s Profile", color=COLOR_PROFILE)
-    avatar = getattr(member, "display_avatar", None)
-    if avatar is not None:
-        embed.set_thumbnail(url=avatar.url)
-
-    calculated_overall = player["rating"] if "rating" in player else calculate_overall_from_selected_roles(player)
-    current_rank = rank_for_rating(calculated_overall)
-
-    embed.add_field(name="Rank", value=f"{rank_emoji(current_rank)} {current_rank}", inline=True)
-    embed.add_field(name="Overall Rating", value=str(calculated_overall), inline=True)
-    wins, losses = player["wins"], player["losses"]
-    games = wins + losses
-    embed.add_field(name="Current Season", value=f"{games} games · {wins}W / {losses}L · {win_rate(wins, games)} WR",
-                    inline=False)
-    embed.add_field(name="Season Rating Change", value=f"{player.get('season_rating_change', 0) or 0:+}", inline=True)
-    embed.add_field(name="Current Streak", value=streak_display(player.get("streak", 0)), inline=True)
-    embed.add_field(
-        name="Preferred Roles",
-        value=(
-            f"{role_emoji(player['primary_role'])} {role_display_name(player['primary_role'])}\n"
-            f"{role_emoji(player['secondary_role'])} {role_display_name(player['secondary_role'])}"
-        ),
-        inline=False
-    )
-    embed.add_field(name="Avoided Role", value=avoid_role_display(player.get("avoided_role", "None")), inline=False)
-    embed.add_field(name="Role Ratings", value="\n".join(role_lines), inline=False)
-
-    try:
-        mayram = await asyncio.to_thread(mayram_ratings.get_rating, member.id)
-    except Exception:
-        logging.exception("Mayrams profile lookup failed for %s",member.id)
-        embed.add_field(name="🔥 Mayrams",value="Mayrams ratings are temporarily unavailable.",inline=False)
+    if isinstance(view, discord.ui.LayoutView):
+        view.render()
+        view.message = await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
     else:
-        embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
+        view.message = await ctx.send(embed=view.render(), view=view, allowed_mentions=discord.AllowedMentions.none())
 
-    embed.add_field(name="Recent Form · Last 10", value=recent_form(records), inline=False)
+
+async def build_player_analytics(member, player, actor_id, *, initial="Overview"):
+    from profile_card import ProfileCard
     from seasonal_title_discord import profile_text
-    collection = await profile_text(member.id, getattr(member, "guild", None))
-    if collection:
-        embed.insert_field_at(0, name="Seasonal Titles", value=collection, inline=False)
-    url = await asyncio.to_thread(approved_profile_url, member.id)
-    if url:
-        embed.description = f"[OP.GG]({url})"
-        graphs = league_of_graphs_url(url)
-        if graphs:
-            embed.description += f" • [League of Graphs]({graphs})"
+    lazy = initial in ("Synergy & Rivals", "Seasonal Titles")
+    records = [] if lazy else await asyncio.to_thread(load_player_matches, member.id, member.display_name, player.get("name"))
+    mayram = None
+    if not lazy:
+        try:
+            mayram = await asyncio.to_thread(mayram_ratings.get_rating, member.id)
+        except Exception:
+            logging.warning("Mayrams profile lookup unavailable")
+    try:
+        url = await asyncio.to_thread(approved_profile_url, member.id)
+    except (psycopg.Error, RuntimeError):
+        url = None
+    honours = None if initial == "Seasonal Titles" else await profile_text(member.id, getattr(member, "guild", None))
+    return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
+                       rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
+                       url=url, honours=honours, lookup=approved_profile_url,
+                       load_records=load_player_matches if lazy else None,
+                       load_mayram=mayram_ratings.get_rating if lazy else None)
+
+
+async def open_player_card(ctx, member, tab, board="Overview"):
+    """Single-player shortcut commands keep the selected page and the full profile menu."""
+    player = await asyncio.to_thread(get_player, member.id)
+    if not player:
+        return False
+    view = await build_player_analytics(member, player, ctx.author.id, initial=tab)
+    view.switch(tab)
+    view.state.board = board
+    if tab == "Synergy & Rivals":
+        await view.relationships()
     else:
-        embed.add_field(name="OP.GG", value="Not linked", inline=True)
-    return PlayerView(actor_id, member, overview=embed, member_name=display(member.display_name),
-                      player=player, records=records)
+        view.report(view.header(), await seasonal_title_discord.collection(view.state))
+    view.message = await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
+    return True
+
 
 
 @profile.error
@@ -6751,9 +6737,11 @@ async def send_player_match_history(ctx, member, page=1):
         view = await build_player_analytics(member, player, ctx.author.id)
         view.switch("Match History")
     else:
-        view = AnalyticsView(ctx.author.id, member_name=display(member.display_name),
-                             records=load_player_matches(member.id, member.display_name))
-    view.page = max(0, page - 1)
+        from profile_card import ProfileCard
+        records = await asyncio.to_thread(load_player_matches, member.id, member.display_name)
+        view = ProfileCard(ctx.author.id, member, records=records, role_icon=role_emoji, role_label=role_display_name)
+        view.switch("Match History")
+    view.state.page = max(0, page - 1)
     await send_analytics(ctx, view)
 
 
@@ -7258,10 +7246,10 @@ async def testsignup(ctx, *arguments):
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
-register_relationships(bot)
+register_relationships(bot, open_player_card)
 register_history(bot)
 bot.seasonal_standings_service = lambda: season_standings_board
-seasonal_title_discord.register(bot)
+seasonal_title_discord.register(bot, open_player_card)
 staff_dashboard.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)

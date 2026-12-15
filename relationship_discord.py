@@ -32,6 +32,8 @@ COVERAGE = "Completed PCL 5v5 · Only verified or staff-confirmed history."
 def safe(text):
     text = " ".join(str(text).split()).replace("<", "‹").replace(">", "›")
     text = re.sub(r"(?i)(https?://|www[.]|discord[.]gg/)", lambda m: m[0].replace(":", "∶").replace(".", "․"), text)
+    # A bracketed span can swallow later emphasis in discord.py's Markdown matcher.
+    text = text.replace("[", "［").replace("]", "］")
     return discord.utils.escape_markdown(discord.utils.escape_mentions(text), ignore_links=False)[:64]
 
 
@@ -338,7 +340,7 @@ async def resolve_member(ctx, value):
     return member
 
 
-def register_relationships(bot):
+def register_relationships(bot, open_card=None):
     async def open_view(ctx, action, targets):
         pair = action in ("duo", "versus")
         if len(targets) not in ((1, 2) if pair else (0, 1)):
@@ -358,10 +360,14 @@ def register_relationships(bot):
         if pair and members[0].id == members[1].id:
             await ctx.send("Choose two different players.", allowed_mentions=NO_MENTIONS)
             return
-        view = PlayerView(ctx.author.id, members[0], other=members[1] if pair else None,
-                          together=action == "duo", board="Best Teammates" if action == "synergy" else "Rivals")
-        embed = await view.relationships()
-        view.message = await ctx.send(embed=embed, view=view if view.children else None, allowed_mentions=NO_MENTIONS)
+        from profile_card import ProfileCard
+        board = "Best Teammates" if action == "synergy" else "Rivals"
+        if not pair and open_card and await open_card(ctx, members[0], TAB, board):
+            return
+        view = ProfileCard(ctx.author.id, members[0], other=members[1] if pair else None,
+                           together=action == "duo", board=board)
+        await view.relationships()
+        view.message = await ctx.send(view=view, allowed_mentions=NO_MENTIONS)
 
     @bot.command()
     @commands.guild_only()

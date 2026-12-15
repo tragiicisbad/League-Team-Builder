@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-profile-v2-01 — Integrated player profile
-- Owner and branch — @70xrightt • 70xrightt-profile-v2-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Profile-only Components V2 layout, bot.py profile wiring, analytics and relationship presentation, tests, preview and documentation.
-- Handoff — Follow docs/discord-ui.md. Keep staff dashboard files, storage and statistics unchanged.
-
 ## 70xrightt-discord-ui-01 — Bot-wide Components V2
 - Owner and branch — @70xrightt • 70xrightt-discord-ui-01
 - Status and last update — In progress • 2026-12-15

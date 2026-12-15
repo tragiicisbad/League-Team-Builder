@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-profile-v2-01 — Integrated player profiles
+- By — @70xrightt • Claim #78
+- Changed — One Components V2 card carries five profile destinations, approved inline links, seasonal records, recent form, filters and pagination. Player shortcuts open in place. See the [offline preview](../docs/profile-preview.html).
+- Verified — 376 Python tests, frontend regression, compilation, diff checks, five preview routes and disposable PostgreSQL checks for titles, dashboard, relationships and recovery passed. No live Discord or deployment verification.
+- Follow-up — 70xrightt-stats-relationships-acceptance-01 covers desktop and mobile.
+
 ## 2026-12-15 — 70xrightt-staff-dashboard-v2-01 — Integrated staff dashboard
 - By — @70xrightt
 - Changed — Upgrade the managed message in place to Components V2. Group controls inside the panel, add private attention review and preserve existing dispatch, permissions and administrative routes. Added the [PCL UI standard](../docs/discord-ui.md).
