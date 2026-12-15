@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-opgg-management-01 — Manage approved OP.GG accounts and link draft ranks
+- Owner and branch — @70xrightt • 70xrightt-opgg-management-01
+- Status and last update — In review • 2026-12-14
+- Scope — Public account commands, guarded bulk import, missing-account tracker, and Captains Draft rank hyperlinks.
+- Handoff — 169 Python tests, isolated PostgreSQL concurrency and bulk checks, frontend regression, compilation and diff validation passed. Live Discord acceptance is pending.
