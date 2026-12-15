@@ -18,12 +18,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Scope — team/devhub, root agent and team instructions, report validation, GitHub reconciliation and tests. Separate private Site integration if source access is available. No bot changes.
 - Handoff — Verify attribution, pre-merge reporting, rate limits, duplicate handling and owner integration.
 
-## cxal-dev-hour-01 — Automated patch notes and winning polls (PCL-5249b52a)
-- Owner and branch — @cxal-dev • cxal-dev/cxal-dev-hour-01
-- Status and last update — In progress • 2026-12-15
-- Scope — dev_hour modules, bot startup, staff dashboard, suggestion results, tests and docs. Private weekly approvals and separate winning poll updates.
-- Handoff — Implementation PR to follow. Live acceptance pending.
-
 ## 70xrightt-suggestion-alerts-01 — Initial suggestion review notifications
 - Owner and branch — @70xrightt • 70xrightt-suggestion-alerts-01
 - Status and last update — In progress • 2026-12-15
