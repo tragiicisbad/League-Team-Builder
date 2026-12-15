@@ -272,6 +272,8 @@ def setup_database():
     setup_approved_profiles(cursor)
     from seasonal_title_storage import setup as setup_titles
     setup_titles(cursor)
+    import wrapped_store
+    wrapped_store.setup(cursor)
     conn.commit()
     conn.close()
 
@@ -558,7 +560,11 @@ def full_season_rollover(season_name, *, gid, members, token, actor):
     with connect() as conn:
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         finalize(conn, season_name, stamp, gid, members, token, actor)
-        return _archive_season(conn, season_name, stamp)
+        import wrapped_store
+        wrapped_store.places(conn, season_name, stamp, gid, members)
+        result = _archive_season(conn, season_name, stamp)
+        wrapped_store.begin(conn)
+        return result
 
 
 def _archive_season(conn, season_name, archived_at):
