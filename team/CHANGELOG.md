@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-profile-embed-links-01 — Embed approved player profile links
+- By — @70xrightt • 70xrightt-profile-embed-links-01
+- Changed — Show approved OP.GG and League of Graphs links beneath the Overview title. Keep the three navigation buttons and the existing unlinked fallback.
+- Verified — 224 Python tests, frontend regression, compilation and diff checks passed. Coverage includes single-link and unapproved cases, navigation and timeout.
+- Follow-up — Check link rendering and destinations in an isolated Discord guild. Live Discord remains unverified.
+
 ## 2026-12-14 — 70xrightt-tickets-reminders-01 — Player inactivity reminders
 - By — @70xrightt • 70xrightt-tickets-reminders-01
 - Changed — Claimants can request a player response, pause for staff or hold a ticket. Durable 24-hour and 48-hour reminders check for replies and review blockers. The optional 72-hour closure remains disabled by default.

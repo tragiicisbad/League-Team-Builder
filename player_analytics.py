@@ -181,14 +181,12 @@ def role_counts(records):
 
 
 class AnalyticsView(discord.ui.View):
-    def __init__(self, actor_id, *, overview=None, member_name=None, player=None, records=None, page=0,
-                 profile_links=()):
+    def __init__(self, actor_id, *, overview=None, member_name=None, player=None, records=None, page=0):
         super().__init__(timeout=300)
         self.actor_id = actor_id
         self.overview = overview
         self.member_name = member_name
         self.player = player or {}
-        self.profile_links = profile_links
         self.message = None
         self.records = records
         self.archives = (list(dict.fromkeys(row.match.season for row in records if row.match.season != CURRENT))
@@ -238,8 +236,7 @@ class AnalyticsView(discord.ui.View):
     async def on_timeout(self):
         async with self.lock:
             for item in self.children:
-                if getattr(item, "url", None) is None:
-                    item.disabled = True
+                item.disabled = True
             if self.message is not None:
                 try:
                     await self.message.edit(view=self)
@@ -316,8 +313,6 @@ class AnalyticsView(discord.ui.View):
         if self.overview is not None:
             for tab in ("Overview", "Role Statistics", "Match History"):
                 self.button(tab, lambda tab=tab: self.switch(tab), disabled=self.tab == tab)
-            for label, url in self.profile_links:
-                self.add_item(discord.ui.Button(label=label, url=url))
         if self.tab == "Overview":
             return self.overview
         if self.tab == "Role Statistics":
