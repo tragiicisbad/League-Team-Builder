@@ -51,3 +51,7 @@ After deployment approval, use fictional data and an existing private legacy pan
 ## Voice management
 
 Exercise the [isolated voice checklist](voice-lobbies.md#isolated-discord-acceptance). Verify an idle panel shows no voice counts. Confirm that active timers appear in Queue & Matches and unresolved failures open the private Voice Management route through Attention. Revoke a staff role before confirming and verify access is denied.
+
+## Audit Center
+
+Use the [isolated audit acceptance checklist](staff-audit.md#isolated-discord-acceptance). Run the Python suite including test_staff_audit and run tests/postgres_staff_audit.py with the repository on PYTHONPATH against a disposable localhost PostgreSQL cluster on port 55471 as fixture. It creates and drops a unique schema. Never point the script at shared data.
