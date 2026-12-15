@@ -301,7 +301,7 @@
       const response = await fetch('/api/queue/me', {cache:'no-store', signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw Error();
       const next = await response.json();
-      if (queueState && !queueState.ready_check && next.ready_check) notify('Your lobby is ready. Confirm your ready check.');
+      if (queueState && queueState.check_id !== next.check_id && next.ready_check) notify('Your lobby is ready. Confirm your ready check.');
       if (queueState?.waitlist_position && next.queued) notify('You have been promoted from the waitlist.');
       queueState = next;
     } catch {queueState = null;}
@@ -310,7 +310,7 @@
   readyButton.addEventListener('click', async () => {
     actionBusy = true; paintStatus();
     try {
-      const response = await fetch('/api/queue/ready', {method:'POST', signal:AbortSignal.timeout(10000)});
+      const response = await fetch('/api/queue/ready', {method:'POST', headers:{'X-Ready-Check':queueState?.check_id || ''}, signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw Error(await response.text());
       await refreshStatus();
     } catch(error) {statusLine.textContent = error.message || 'Could not confirm. Please retry.';}

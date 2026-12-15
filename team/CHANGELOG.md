@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-recovery-01 — Priority requeue
+- By — @70xrightt
+- Changed — Preserve signup and waitlist order on ready timeout, bind web and Discord confirmations to one generation and restore interrupted checks without carrying readiness forward.
+- Verified — 279 Python tests, disposable PostgreSQL queue smoke, website checks, frontend build, compilation and diff checks passed. Discord simulated.
+- Follow-up — Stack disabled-by-default enforcement and private commands separately. Preserve historical recovery work.
+
 ## 2026-12-15 — 70xrightt-stats-relationships-01 — Player synergy and rivalries
 - By — @70xrightt • 70xrightt-stats-relationships-01
 - Changed — Added the Synergy & Rivals profile tab and `!synergy`, `!rivals`, `!duo` and `!versus`. Regular results now keep IDs, roles and mode beside the original display strings. Older history requires verifiable IDs. No name-based backfill.

@@ -1,4 +1,7 @@
 import os
+import time
+from uuid import uuid4
+import queue_recovery as recovery
 import itertools
 import json
 import copy
@@ -1072,6 +1075,7 @@ player_queue = {}
 waitlist_queue = {}
 queue_locked = False
 ready_check = None
+ready_retry = 0
 READY_CHECK_SECONDS = 300
 last_blue_team = []
 last_red_team = []
@@ -1546,6 +1550,8 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
         waitlist_queue[user_id] = player
         return "waitlist_locked"
 
+    if waitlist_queue and len(player_queue) < MAX_QUEUE_SIZE:
+        refill_active_queue_from_waitlist()
     if len(player_queue) < MAX_QUEUE_SIZE:
         player_queue[user_id] = player
         return "active"
@@ -1554,21 +1560,16 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     return "waitlist"
 
 
+def promotion_eligible(uid, player):
+    if queue_test_mode and player.get("test_player"):
+        return True
+    current = get_player(uid)
+    return bool(current and not queued_return(uid) and not queue_eligibility(current))
+
+
 def promote_next_waitlisted_player():
-    """
-    If someone leaves the active queue, move the first waitlisted player into active queue.
-    """
-    if len(player_queue) >= MAX_QUEUE_SIZE:
-        return None
-
-    if not waitlist_queue:
-        return None
-
-    next_user_id = next(iter(waitlist_queue))
-    promoted_player = waitlist_queue.pop(next_user_id)
-    player_queue[next_user_id] = promoted_player
-
-    return promoted_player
+    promoted = refill_active_queue_from_waitlist()
+    return promoted[0] if promoted else None
 
 
 async def send_embed(ctx, title, description, color):
@@ -1732,6 +1733,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     global queue_started_at, queue_last_activity_at, queue_expire_at
 
     cancel_ready_check()
+    queue_locked = True
     if active_queue_type != "mayram" and riot.enabled():
         game = riot.pending_game()
         if game:
@@ -1752,6 +1754,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     queue_started_at = None
     queue_last_activity_at = None
     queue_expire_at = None
+    save_queue_snapshot()
 
     return refunded_bets
 
@@ -2602,21 +2605,9 @@ async def update_queue_message():
             except discord.HTTPException:
                 pass
         restart_queue_expire_task()
-    save_queue_snapshot()
-    if ready_check is not None and set(player_queue) != ready_check["players"]:
-        old_check = ready_check
+    if ready_check and not ready_check.get("passed") and not check_current(ready_check):
         cancel_ready_check()
-        if old_check["message"]:
-            try:
-                await old_check["message"].edit(
-                    embed=discord.Embed(
-                        title="Ready Check Cancelled",
-                        description="The active queue changed. A new check will start when 10 players are queued.",
-                        color=COLOR_WARNING
-                    )
-                )
-            except discord.HTTPException:
-                pass
+    save_queue_snapshot()
     if queue_message_id is None or queue_channel_id is None:
         return
 
@@ -2634,91 +2625,186 @@ async def update_queue_message():
         await start_ready_check(channel)
 
 
+def check_current(check):
+    expiry = queue_expiration_timestamp()
+    return (ready_check is check and check["panel"] == queue_message_id
+            and tuple(player_queue) == check["roster"] and check["mode"] == active_queue_type
+            and not queue_locked and not queue_test_mode and captain_draft is None
+            and (expiry is None or datetime.now() < expiry))
+
+
+async def close_check_post(check, embed):
+    async with check["edit"]:
+        if check["message"]:
+            try:
+                await check["message"].edit(embed=embed)
+            except discord.HTTPException:
+                logging.warning("Ready post unavailable for final edit")
+
+
 def cancel_ready_check():
     global ready_check
-    if ready_check is not None:
-        check = ready_check
-        ready_check = None
-        if check.get("task") and check["task"] is not asyncio.current_task():
-            check["task"].cancel()
+    check, ready_check = ready_check, None
+    if not check:
+        return
+    if check.get("task") and check["task"] is not asyncio.current_task():
+        check["task"].cancel()
+    if not check.get("passed"):
+        asyncio.create_task(close_check_post(check, discord.Embed(
+            title="Ready Check Cancelled", description="This check is no longer active.", color=COLOR_WARNING)))
 
 
 def ready_check_embed(check, title="Ready Check"):
-    return discord.Embed(
-        title=f"{queue_heading()} | {title}",
-        description=(
-            "React with " + JOIN_EMOJI + " when you are ready to play.\n"
-            "All 10 players must confirm within 5 minutes or the queue is canceled.\n"
-            f"Deadline: <t:{check['deadline']}:R>\n\n" +
-            "\n".join(
-                f"{'Ready' if uid in check['confirmed'] else 'Waiting'}: <@{uid}>"
-                for uid in check["players"]
-            )
-        ),
-        color=queue_color()
-    )
+    clock = f"Deadline: <t:{int(check['deadline'])}:R>" if check["deadline"] else "Preparing reactions…"
+    return discord.Embed(title=f"{queue_heading()} | {title}", color=queue_color(),
+        description=f"React with {JOIN_EMOJI} when ready. Everyone must confirm within 5 minutes.\n"
+                    f"{clock}\n\n" + "\n".join(
+                        f"{'Ready' if uid in check['confirmed'] else 'Waiting'}: <@{uid}>"
+                        for uid in check["roster"]))
+
+
+async def confirm_ready(check, uid, value=True):
+    if (not check_current(check) or not check["deadline"] or time.time() >= check["deadline"]
+            or uid not in check["players"] or check.get("passed")):
+        return False
+    if value == (uid in check["confirmed"]):
+        return True
+    if value:
+        check["confirmed"].add(uid)
+    else:
+        check["confirmed"].discard(uid)
+    if check["confirmed"] == check["players"]:
+        check["event"].set()
+    else:
+        check["event"].clear()
+    try:
+        save_queue_snapshot()
+        async with check["edit"]:
+            if check_current(check) and not check.get("passed"):
+                await check["message"].edit(embed=ready_check_embed(check))
+    except (discord.HTTPException, psycopg.Error, OSError):
+        check["uncertain"] = True
+    return True
 
 
 async def start_ready_check(channel):
-    global ready_check
-    if ready_check is not None or queue_locked or len(player_queue) != MAX_QUEUE_SIZE:
+    global ready_check, ready_retry
+    if (ready_check or queue_locked or queue_test_mode or captain_draft or not queue_message_id
+            or len(player_queue) != MAX_QUEUE_SIZE or time.time() < ready_retry):
         return
-    check = {
-        "players": set(player_queue), "confirmed": set(),
-        "deadline": int(datetime.now().timestamp()) + READY_CHECK_SECONDS,
-        "event": asyncio.Event(), "message": None
-    }
+    channel = bot.get_channel(queue_channel_id)
+    if not channel or not bot.is_ready() or (riot.enabled() and riot.pending_game()):
+        return
+    check = dict(id=uuid4().hex, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
+                 roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
+                 event=asyncio.Event(), message=None, edit=asyncio.Lock(), uncertain=False)
     ready_check = check
+    if not check_current(check):
+        ready_check = None
+        return
     try:
         check["message"] = await channel.send(
-            content=" ".join(f"<@{uid}>" for uid in check["players"]),
+            content=" ".join(f"<@{uid}>" for uid in check["roster"]),
             embed=ready_check_embed(check),
-            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False)
-        )
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
         await check["message"].add_reaction(JOIN_EMOJI)
-    except Exception:
-        ready_check = None
-        raise
-    check["task"] = asyncio.create_task(finish_ready_check(check, channel))
+        if not check_current(check):
+            return
+        check["deadline"] = time.time() + READY_CHECK_SECONDS
+        save_queue_snapshot()
+        async with check["edit"]:
+            await check["message"].edit(embed=ready_check_embed(check))
+        if check_current(check):
+            check["task"] = asyncio.create_task(finish_ready_check(check, channel))
+    except (discord.HTTPException, psycopg.Error, OSError) as exc:
+        logging.warning("Check publication deferred (%s)", type(exc).__name__)
+        ready_retry = time.time() + 30
+    finally:
+        if "task" not in check:
+            if ready_check is check:
+                ready_check = None
+            await close_check_post(check, discord.Embed(title="Ready Check Cancelled", color=COLOR_WARNING))
 
 
 async def finish_ready_check(check, channel):
-    global ready_check
+    global ready_check, last_queue_snapshot, ready_retry
     try:
-        try:
-            await asyncio.wait_for(check["event"].wait(), READY_CHECK_SECONDS)
-        except asyncio.TimeoutError:
-            pass
-        if ready_check is not check:
+        while check_current(check) and check["confirmed"] != check["players"]:
+            remaining = check["deadline"] - time.time()
+            if remaining <= 0:
+                break
+            try:
+                await asyncio.wait_for(check["event"].wait(), remaining)
+            except asyncio.TimeoutError:
+                break
+        if not check_current(check):
+            if ready_check is check:
+                cancel_ready_check()
             return
-        missing = check["players"] - check["confirmed"]
-        if not missing and set(player_queue) == check["players"]:
+        if check["confirmed"] == check["players"]:
+            async with check["edit"]:
+                await check["message"].edit(embed=ready_check_embed(check, "Everyone Is Ready"))
+            if not check_current(check):
+                return
+            if check["confirmed"] != check["players"]:
+                check["task"] = asyncio.create_task(finish_ready_check(check, channel))
+                return
             check["passed"] = True
-            await check["message"].edit(embed=ready_check_embed(check, "Everyone Is Ready"))
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
             if active_queue_type == "captains":
                 await start_captain_draft(channel, confirmed_ids=check["players"])
             else:
                 await teams.callback(ctx)
-            ready_check = None
+            if ready_check is check:
+                ready_check = None
             return
+
+        # Reconcile a lost gateway delivery conservatively. Never count a late
+        # reaction as a confirmation or penalize an uncertain opportunity.
+        post = await channel.fetch_message(check["message"].id)
+        reaction = discord.utils.find(lambda r: str(r.emoji) == JOIN_EMOJI and r.me, post.reactions)
+        if not reaction or not bot.is_ready() or check["uncertain"]:
+            raise ValueError("Interrupted ready check")
+        reacted = {user.id async for user in reaction.users(limit=None)}
+        if (reacted & check["players"]) - check["confirmed"]:
+            raise ValueError("Reaction delivery uncertain")
+        if not check_current(check):
+            return
+        # No yields from validation through durable commit and in-memory swap.
+        result = recovery.recover(player_queue, waitlist_queue, check["confirmed"], promotion_eligible)
+        snapshot = dict(queue_snapshot(), players=result.players, waitlist=result.waiting, ready=None)
+        with connect() as db:
+            payload = recovery.commit(db, check, snapshot, result)
+        last_queue_snapshot = payload
         ready_check = None
-        await check["message"].edit(embed=ready_check_embed(check, "Ready Check Failed - Queue Canceled"))
-        await clear_5v5_queue_state("Ready check failed.")
-        await delete_queue_message()
-        await channel.send(
-            embed=discord.Embed(title="Queue Canceled",
-                description="Not all 10 players confirmed within 5 minutes. The queue and waitlist have been cleared. Anyone can start a new queue.",
-                color=COLOR_WARNING),
-            view=QueueRestartView()
-        )
+        player_queue.clear()
+        player_queue.update(result.players)
+        waitlist_queue.clear()
+        waitlist_queue.update(result.waiting)
+        await close_check_post(check, recovery.expired_embed(result, COLOR_WARNING))
         await update_queue_message()
     except asyncio.CancelledError:
-        return
+        raise
     except Exception as exc:
+        logging.warning("Check interrupted (%s)", type(exc).__name__)
         if ready_check is check:
-            ready_check = None
-        print(f"Ready check failed: {exc}")
+            ready_retry = time.time() + 15
+            cancel_ready_check()
+            try:
+                with connect() as db:
+                    recovery.event(db, check, "Interrupted check exempted", Reason=type(exc).__name__)
+            except psycopg.Error:
+                logging.warning("Database unavailable for interruption log")
+
+
+@bot.listen("on_disconnect")
+async def interrupt_ready_check():
+    if ready_check and not ready_check.get("passed"):
+        check = ready_check
+        check["uncertain"] = True
+        cancel_ready_check()
+        with connect() as db:
+            recovery.event(db, check, "Interrupted check exempted", Reason="Discord disconnect")
 
 
 async def delete_queue_message():
@@ -2729,15 +2815,19 @@ async def delete_queue_message():
     if queue_message_id is None or queue_channel_id is None:
         return None
 
+    cancel_ready_check()
+    original = queue_message_id
     channel = bot.get_channel(queue_channel_id)
 
+    queue_message_id = None
+    queue_channel_id = None
+    stop_queue_expire_task()
+    save_queue_snapshot()
     if channel is None:
-        queue_message_id = None
-        queue_channel_id = None
         return None
 
     try:
-        msg = await channel.fetch_message(queue_message_id)
+        msg = await channel.fetch_message(original)
         await msg.delete()
     except discord.NotFound:
         # Queue post was already deleted. Clear the stale saved IDs.
@@ -2746,16 +2836,6 @@ async def delete_queue_message():
         print("Could not delete queue message: missing permissions.")
     except Exception as e:
         print(f"Could not delete queue message: {e}")
-
-    queue_message_id = None
-    queue_channel_id = None
-    queue_started_at = None
-    queue_last_activity_at = None
-    queue_expire_at = None
-
-    if queue_expire_task and not queue_expire_task.done() and queue_expire_task is not asyncio.current_task():
-        queue_expire_task.cancel()
-    queue_expire_task = None
 
     return channel
 
@@ -3519,6 +3599,7 @@ last_queue_snapshot = None
 def queue_snapshot():
     return {
         "players": player_queue, "waitlist": waitlist_queue,
+        "ready": recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
         "queue_type": active_queue_type,
         "message_id": queue_message_id, "channel_id": queue_channel_id,
         "locked": queue_locked,
@@ -3534,7 +3615,7 @@ def save_queue_snapshot():
     global last_queue_snapshot
     if not queue_snapshot_restored:
         return
-    payload = json.dumps(queue_snapshot(), sort_keys=True)
+    payload = json.dumps(queue_snapshot())
     if payload == last_queue_snapshot:
         return
     with connect() as conn:
@@ -3547,13 +3628,32 @@ async def persist_queue_loop():
     while True:
         try:
             save_queue_snapshot()
+            if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
+                    and not captain_draft and len(player_queue) == MAX_QUEUE_SIZE and time.time() >= ready_retry):
+                await update_queue_message()
         except Exception as exc:
+            if ready_check:
+                ready_check["uncertain"] = True
             print(f"Queue persistence failed: {exc}")
         await asyncio.sleep(2)
 
 
+async def retire_interrupted(check):
+    with connect() as db:
+        recovery.event(db, check, "Queue recovered after restart")
+        recovery.event(db, check, "Interrupted check exempted", Reason="Worker restart")
+    channel = bot.get_channel(queue_channel_id)
+    if channel:
+        try:
+            message = await channel.fetch_message(check["message"])
+            await message.edit(embed=discord.Embed(title="Ready Check Expired",
+                description="Queue restored after restart. Everyone must confirm again.", color=COLOR_WARNING))
+        except discord.HTTPException:
+            logging.warning("Interrupted check post unavailable")
+
+
 async def restore_queue_snapshot():
-    global active_queue_type
+    global active_queue_type, queue_test_mode
     global queue_snapshot_restored, queue_snapshot_task
     global player_queue, waitlist_queue, queue_message_id, queue_channel_id
     global queue_locked, queue_started_at, queue_last_activity_at, queue_expire_at
@@ -3563,10 +3663,12 @@ async def restore_queue_snapshot():
     with connect() as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS bot_queue_state "
                      "(id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+        recovery.setup_activity(conn)
         row = conn.execute("SELECT payload FROM bot_queue_state WHERE id = 1").fetchone()
     if row:
         state = json.loads(row[0])
         active_queue_type = state.get("queue_type", "open")
+        queue_test_mode = state.get("test_mode", False)
         player_queue = {int(uid): player for uid, player in state["players"].items()}
         waitlist_queue = {int(uid): player for uid, player in state["waitlist"].items()}
         queue_message_id = state["message_id"]
@@ -3596,8 +3698,16 @@ async def restore_queue_snapshot():
                 await delete_queue_message()
     queue_snapshot_restored = True
     if queue_message_id:
-        restart_queue_expire_task()
-        await update_queue_message()
+        if state.get("ready"):
+            await retire_interrupted(state["ready"])
+        expiry = queue_expiration_timestamp()
+        if expiry and datetime.now() >= expiry:
+            await expire_queue_if_needed()
+        else:
+            if not queue_locked and not queue_test_mode:
+                refill_active_queue_from_waitlist()
+            restart_queue_expire_task()
+            await update_queue_message()
     queue_snapshot_task = asyncio.create_task(persist_queue_loop())
 
 
@@ -3730,23 +3840,19 @@ def website_queue_status(discord_id):
             "waitlist_position": waiting.index(discord_id) + 1 if discord_id in waiting else None,
             "player_index": list(player_queue).index(discord_id) if discord_id in player_queue else None,
             "expires": expiry.timestamp() if expiry and not queue_locked else None,
-            "ready_check": bool(ready_check and discord_id in ready_check["players"]),
+            "ready_check": bool(ready_check and ready_check["deadline"] and discord_id in ready_check["players"]),
+            "check_id": ready_check["id"] if ready_check and ready_check["deadline"] else None,
             "confirmed": bool(ready_check and discord_id in ready_check["confirmed"]),
             "deadline": ready_check["deadline"] if ready_check else None}
 
 
-async def website_queue_ready(discord_id):
+async def website_queue_ready(discord_id, check_id):
     from aiohttp import web
     check = ready_check
     if not bot.is_ready():
         raise web.HTTPServiceUnavailable()
-    if not check or discord_id not in check["players"] or datetime.now().timestamp() >= check["deadline"]:
-        raise web.HTTPConflict(text="There is no active ready check for you.")
-    check["confirmed"].add(discord_id)
-    if check["message"]:
-        await check["message"].edit(embed=ready_check_embed(check))
-    if check["confirmed"] == check["players"]:
-        check["event"].set()
+    if not check or check_id != check["id"] or not await confirm_ready(check, discord_id):
+        raise web.HTTPConflict(text="This ready check expired. Refresh to see the latest check.")
 
 
 async def website_leave_queue(discord_id):
@@ -4196,6 +4302,7 @@ async def setqueuetime(ctx, duration: str):
         )
         return
 
+    cancel_ready_check()
     queue_expire_at = datetime.now() + timedelta(seconds=duration_seconds)
     restart_queue_expire_task()
     await update_queue_message()
@@ -4212,11 +4319,8 @@ async def setqueuetime(ctx, duration: str):
 async def on_raw_reaction_add(payload):
     check = ready_check
     if check and check["message"] and payload.message_id == check["message"].id:
-        if str(payload.emoji) == JOIN_EMOJI and payload.user_id in check["players"]:
-            check["confirmed"].add(payload.user_id)
-            await check["message"].edit(embed=ready_check_embed(check))
-            if check["confirmed"] == check["players"]:
-                check["event"].set()
+        if str(payload.emoji) == JOIN_EMOJI:
+            await confirm_ready(check, payload.user_id)
         return
     if payload.user_id == bot.user.id:
         return
@@ -4287,9 +4391,7 @@ async def on_raw_reaction_remove(payload):
     check = ready_check
     if check and check["message"] and payload.message_id == check["message"].id:
         if str(payload.emoji) == JOIN_EMOJI:
-            check["confirmed"].discard(payload.user_id)
-            check["event"].clear()
-            await check["message"].edit(embed=ready_check_embed(check))
+            await confirm_ready(check, payload.user_id, False)
         return
     if payload.user_id == bot.user.id:
         return
@@ -4397,15 +4499,11 @@ def refill_active_queue_from_waitlist():
     """
     Promotes waitlisted players until the active queue is full again.
     """
-    promoted = []
-
-    while len(player_queue) < MAX_QUEUE_SIZE and waitlist_queue:
-        next_user_id = next(iter(waitlist_queue))
-        promoted_player = waitlist_queue.pop(next_user_id)
-        player_queue[next_user_id] = promoted_player
-        promoted.append(promoted_player)
-
-    return promoted
+    result = recovery.recover(player_queue, waitlist_queue, player_queue, promotion_eligible)
+    player_queue.update(result.players)
+    waitlist_queue.clear()
+    waitlist_queue.update(result.waiting)
+    return [player_queue[uid] for uid in result.promoted]
 
 
 def clear_completed_game_players():
@@ -5031,6 +5129,10 @@ async def convertratingscale(ctx, confirmation: str = None):
         return
 
     updated_count = convert_all_players_to_new_rating_scale()
+    cancel_ready_check()
+    player_queue.clear()
+    waitlist_queue.clear()
+    save_queue_snapshot()
 
     synced_count = 0
     conn = connect()
@@ -5047,8 +5149,6 @@ async def convertratingscale(ctx, confirmation: str = None):
             await sync_member_rank_role(member, player["rating"])
             synced_count += 1
 
-    player_queue.clear()
-    waitlist_queue.clear()
     await update_queue_message()
     await update_winrate_channel(ctx.guild)
 
@@ -5070,6 +5170,10 @@ async def season2ratings(ctx):
         return
 
     updated_count = drop_all_role_ratings_to_nearest_hundred()
+    cancel_ready_check()
+    player_queue.clear()
+    waitlist_queue.clear()
+    save_queue_snapshot()
 
     synced_count = 0
 
@@ -5087,8 +5191,6 @@ async def season2ratings(ctx):
             await sync_member_rank_role(member, player["rating"])
             synced_count += 1
 
-    player_queue.clear()
-    waitlist_queue.clear()
     await update_queue_message()
     await update_winrate_channel(ctx.guild)
 
@@ -5118,6 +5220,10 @@ async def seasonrollover(ctx, *, season_name: str = "Season 1"):
         return
 
     result = full_season_rollover(season_name)
+    cancel_ready_check()
+    player_queue.clear()
+    waitlist_queue.clear()
+    save_queue_snapshot()
 
     synced_count = 0
 
@@ -5135,8 +5241,6 @@ async def seasonrollover(ctx, *, season_name: str = "Season 1"):
             await sync_member_rank_role(member, player["rating"])
             synced_count += 1
 
-    player_queue.clear()
-    waitlist_queue.clear()
     queue_locked = False
     last_blue_team = []
     last_red_team = []
@@ -5415,6 +5519,8 @@ async def removeplayer(ctx, *, target: str):
 
     player_queue.pop(discord_id, None)
     waitlist_queue.pop(discord_id, None)
+    if not queue_locked:
+        refill_active_queue_from_waitlist()
     await update_queue_message()
     await update_winrate_channel(ctx.guild)
 
@@ -5458,6 +5564,8 @@ async def removeplayerid(ctx, discord_id: int):
 
     player_queue.pop(discord_id, None)
     waitlist_queue.pop(discord_id, None)
+    if not queue_locked:
+        refill_active_queue_from_waitlist()
     await update_queue_message()
     await update_winrate_channel(ctx.guild)
 
@@ -5848,7 +5956,7 @@ async def generate_teams(ctx, drafted=None):
         await ctx.send("Captains are drafting. Finish the draft and assign roles first.")
         return
     if not queue_test_mode and len(player_queue) == MAX_QUEUE_SIZE and drafted is None:
-        if ready_check is None or not ready_check.get("passed"):
+        if ready_check is None or not ready_check.get("passed") or not check_current(ready_check):
             await start_ready_check(ctx.channel)
             return
 
