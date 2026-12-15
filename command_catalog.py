@@ -66,7 +66,7 @@ waitlist|View waiting players.
 """)
     group("queue_commands", "Queue & Games", PLAYER, "cooldown|Check eligibility and strikes privately.")
     group("bot", "Rankings & Standings", PLAYER, """
-leaderboard|View player rankings.|2
+leaderboard|Filter overall or role ratings and find your rank.|2
 winrate|View win-rate standings.|2
 """)
     group("seasonal_title_discord", "Seasonal Titles", PLAYER, """
@@ -76,7 +76,7 @@ halloffame|Past title winners.
     group("bot", "Account Management", PLAYER, """
 changeroles|Change preferred roles.
 /linkriot|Link your NA account outside tournament games.|Example#NA1 [share history]
-/sharehistory|Set public match visibility to true or false.|false
+/sharehistory|Share or hide your PCL profile and history.|false
 """)
     group("opgg_management", "Account Management", PLAYER,
           "opgg|View approved profile links.||@player")
