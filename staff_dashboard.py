@@ -90,6 +90,11 @@ async def overview(service, guild, prefs):
             data["Suggestions"] = await service.bot.suggestions.summary(guild.id)
         except Exception:
             data["Suggestions"] = None
+    if getattr(service.bot, "community_stats", None):
+        try:
+            data["Community"] = dict(failures=await service.bot.community_stats.attention(guild.id))
+        except Exception:
+            data["Community"] = None
     from staff_dashboard_diagnostics import workers
     return ui.snapshot(data, queue, progress, service.bot.is_ready(), list(workers(service).values()), prefs)
 
@@ -478,3 +483,5 @@ def register(bot, app):
 
     import suggestions
     suggestions.install(service)
+    import community_discord
+    community_discord.install(service)

@@ -16,6 +16,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 555 Python tests, frontend checks, compilation and diff validation passed. Verified signed pre-merge reports with one developer and exercised all three identities in fixtures.
 - Follow-up — Confirm the live board imports milestones from each account. Check closed-tab catch-up and API capacity.
 
+## 2026-12-15 — 70xrightt-community-stats-01 — Community Statistics
+- By — @70xrightt • Codex • [Claim #128](https://github.com/tragiicisbad/League-Team-Builder/pull/128)
+- Changed — Added a managed Verified overview, ten private reports, local charts, staff settings and recoverable community milestones. Tracking starts at the next authorized rollover after setup. No legacy import.
+- Verified — 563 Python tests, 25 directory checks, Node frontend, compile, feature lint and diff checks. Disposable PostgreSQL passed community, match lifecycle, staff dashboard, directory, season center, titles and Wrapped simulations. No live Discord or Railway verification.
+- Follow-up — 70xrightt-community-stats-acceptance-01.
+
 ## 2026-12-15 — cxal-lane-rivals-01 — Profile lane rivals
 - By — @cxal-dev
 - Changed — Selecting a role in Synergy & Rivals limits opponent lists and highlights to unique matching assignments on opposite teams. Lane Rival follows the Rivals list with provisional progress below ten meetings. All Roles, teammates and separate pair commands retain their filters.

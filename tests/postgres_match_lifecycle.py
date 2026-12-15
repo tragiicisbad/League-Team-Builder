@@ -287,6 +287,19 @@ if __name__ == "__main__":
                 db.save_player(
                     p["discord_id"], p["name"], "Silver IV", 800, "Mid", "ADC", "Jungle"
                 )
+            # Start at a genuine synthetic rollover and check the same result
+            # paths used by manual, draft, automated, cancelled and test games.
+            import community_store as community
+            from season_fixture import prepare
+            ids = [p["discord_id"] for p in TEAM]
+            with db.connect() as conn:
+                conn.execute("UPDATE players SET wins=1")
+            community.save(42,0,dict(enabled=True,announce=False,verified=20,minimum=5,limits={}))
+            db.full_season_rollover(gid=42,members=ids,token=prepare(42,ids,"Fixture"),actor=ids[0])
             asyncio.run(simulate())
+            events=community.load(42,ids)["events"]
+            assert sorted(e["mode"] for e in events)==["captains","mayram","open","open","open"]
+            assert all(len(set(e["ids"]))==10 for e in events)
+            assert all(len(e["lanes"])==10 for e in events if e["kind"]=="game")
         finally:
             control.execute(f"DROP SCHEMA {schema} CASCADE")

@@ -115,3 +115,7 @@ Use an isolated server, fictional accounts and a disposable database. No destruc
 5. Change a fictional registration, alias and access tier. Check the old reference leaves before the replacement appears. Try an unclassified command and inspect diagnostics.
 6. In the isolated guild, introduce an unsafe override. Check withdrawal, private alerts and recovery after access is corrected. Delete a test destination and verify recreation requires explicit setup.
 7. Open Settings, verify, pause and resume. Simulate a publication interruption and check recovery without duplicate posts. Record client rendering, delivery and permission results before enabling production.
+
+## Community Statistics
+
+Staff can run `!communitystatus`. Admins can use `!communitysetup`, `!communitypanel` and `!communityrefresh`. Players use Explore Statistics. See [configuration and recovery](community-statistics.md).

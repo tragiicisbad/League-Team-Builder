@@ -58,3 +58,7 @@ After commit, the delivery worker verifies archives, refreshes standings, winrat
 ## Isolated acceptance
 
 Use a test guild and disposable database. Verify the shared select on an existing dashboard after restart, member lookup on desktop and mobile, moderator denial, role removal during confirmation and a stale summary after a result. Check an overdue season still accepts games. Run a test rollover with repeated names, change resets, and verify earlier results and placements. Deny a delivery permission only on the test server, restore it and retry one step. Check one start and one end per transition, ceremony policy, no mass mentions and no Wrapped release. Verify a Mayrams session and its leaderboard stay unchanged.
+
+## Community Statistics activation
+
+After setup, the next committed rollover receipt starts prospective community tracking in the same transaction. The Verified count becomes the launch baseline. No activation on preview or failure. Check `!communitystatus` after rollover. See [configuration and recovery](community-statistics.md).
