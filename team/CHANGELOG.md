@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-history-bulk-recovery-01 — Quick Review and solo historical recovery
+- By — @70xrightt • 70xrightt-history-bulk-recovery-01
+- Changed — Added grouped recommendations, page approval, durable holds, private player search and audited self-confirmation for the server owner, Administrators and Customs Admin. Final recovery remains separate. Existing recovery tables are reused.
+- Verified — 304 Python tests, frontend, compilation and diff checks. Simulated Discord and disposable PostgreSQL covered seven pages, 67 fictional aliases across 72 games, permission removal, restart, concurrent review, undo and relationship regression. No live recovery.
+- Follow-up — 70xrightt-stats-history-acceptance-01. See the [private review guide](../docs/historical-identity-recovery.md).
+
 ## 2026-12-15 — 70xrightt-queue-recovery-01 — Staff decisions and private queue status
 - By — @70xrightt
 - Changed — Add private player status, reasoned strike forgiveness, timer removal, dedicated review resolution, a staff dashboard and fresh authorization at confirmation.

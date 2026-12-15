@@ -18,6 +18,10 @@ import riot_integration
 ACTOR = UID + 99
 
 
+def commit(plan, actor, challenge=""):
+    h.commit(plan, actor, challenge, authorize=lambda uid: uid == ACTOR)
+
+
 def legacy():
     return db.save_match("blue", NAMES[:5], NAMES[5:], 800, 800, 25)
 
@@ -30,7 +34,7 @@ def preserved():
 
 def attempt(plan):
     try:
-        h.commit(plan, ACTOR)
+        commit(plan, ACTOR)
         return True
     except h.ReviewError:
         return False
@@ -51,7 +55,7 @@ def verify():
     plan = h.preview(a, ACTOR, "reject", slots=[(one, 0)])
     assert not h.audit_history().history and original == preserved()
     assert not attempt(replace(plan, expires=0))
-    h.commit(plan, ACTOR)
+    commit(plan, ACTOR)
     assert h.audit_history().kinds["unresolved"] == 1
     try:
         with db.connect() as conn:
@@ -64,7 +68,7 @@ def verify():
         assert not a.ready
         scopes = [[(one, i)], [(two, i)]] if i == 0 else [[(one, i), (two, i)]]
         for slots in scopes:
-            h.commit(h.preview(h.audit_history(), ACTOR, "confirm", slots=slots,
+            commit(h.preview(h.audit_history(), ACTOR, "confirm", slots=slots,
                                uid=UID+i, note="Fictional evidence"), ACTOR)
         assert report().summary.games == 0
     a = h.audit_history()
@@ -91,15 +95,15 @@ def verify():
     a = h.audit_history()
     assert a.counts["eligible"] == 2 and not a.ready
     assert h.event_detail(a.history[0][0], 0)[2]["links"][0][3] == ACTOR
-    h.commit(h.preview(a, ACTOR, "revoke", slots=[(one, 0)]), ACTOR)
+    commit(h.preview(a, ACTOR, "revoke", slots=[(one, 0)]), ACTOR)
     assert report().summary.games == 1
-    h.commit(h.preview(h.audit_history(), ACTOR, "confirm", slots=[(one, 0)], uid=UID), ACTOR)
+    commit(h.preview(h.audit_history(), ACTOR, "confirm", slots=[(one, 0)], uid=UID), ACTOR)
     newer = h.preview(h.audit_history(), ACTOR, "apply")
-    h.commit(newer, ACTOR)
+    commit(newer, ACTOR)
     assert report().summary.games == 2
     undo = h.preview(h.audit_history(), ACTOR, "undo", batch=plan.batch)
     assert undo.slots == ((two, None),)
-    h.commit(undo, ACTOR)
+    commit(undo, ACTOR)
     assert report().summary.games == 1 and original == preserved()
     db.full_season_rollover("Archive")
     assert legacy() == one and report().summary.games == 1
@@ -115,9 +119,9 @@ def verify():
             assert h.scan(conn).token == before.token
     assert not attempt(stale)
     old = h.preview(h.audit_history(), ACTOR, "apply")
-    h.commit(old, ACTOR)
+    commit(old, ACTOR)
     assert report().summary.games == 3
-    h.commit(h.preview(h.audit_history(), ACTOR, "undo", batch=newer.batch), ACTOR)
+    commit(h.preview(h.audit_history(), ACTOR, "undo", batch=newer.batch), ACTOR)
     assert report().summary.games == 2
     with db.connect() as conn:
         conn.execute("DELETE FROM season_match_history")
@@ -135,14 +139,14 @@ def verify():
     a = h.audit_history()
     assert len(a.ready) == 1 and a.kinds["verified"] == 9 and not report().summary.games
     verified = h.preview(a, ACTOR, "apply")
-    h.commit(verified, ACTOR)
+    commit(verified, ACTOR)
     assert report().summary.games == 1
     with db.connect() as conn:
         conn.execute("UPDATE matches SET winner='red'")
     assert not report().summary.games
     a = h.audit_history()
     assert a.matches[number].dormant
-    h.commit(h.preview(a, ACTOR, "undo", batch=verified.batch), ACTOR)
+    commit(h.preview(a, ACTOR, "undo", batch=verified.batch), ACTOR)
     with db.connect() as conn:
         conn.execute("UPDATE matches SET winner='blue'")
     assert not report().summary.games
@@ -166,7 +170,7 @@ def benchmark(size):
     if size == 1000:
         plan = h.preview(a, ACTOR, "confirm", slots=[(key, 0) for key in a.matches], uid=UID)
         assert not attempt(plan)
-        h.commit(plan, ACTOR, "CONFIRM 1000")
+        commit(plan, ACTOR, "CONFIRM 1000")
         assert h.audit_history().kinds["confirmed"] == 1000
 
 
