@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-onboarding-close-01 — Complete verified signup tickets
+- By — @70xrightt • 70xrightt-onboarding-close-01
+- Changed — Confirm reviewed ratings privately, schedule closure five minutes after verification and let staff cancel, resume or confirm immediate closure. Revalidate before using the guarded transcript and deletion workflow. No backfill or sandbox changes.
+- Verified — 194 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL covered ratings, override, countdown, lost confirmation acknowledgement, contention, restart, review blocking, archive failure and deletion retry with simulated Discord.
+- Follow-up — Run [isolated Discord acceptance](../docs/native-tickets.md#isolated-discord-acceptance) before rollout. Live Discord and Railway remain unverified.
+
 ## 2026-12-15 — cxal-draft-ranks-01 — Captains Draft player rows
 - By — @cxal-dev
 - Changed — Bold captain names, plain PCL ranks and linked Solo/Duo labels from approved OP.GG profiles. Draft-only snapshot with a three-second network budget and N/A fallback. No changes to stored ratings, approvals or team selection.

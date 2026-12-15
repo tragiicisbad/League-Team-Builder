@@ -116,7 +116,10 @@ def save_submission(ticket, message, *, edited=False, existing_verified=False):
         if conn.execute("SELECT count(*) FROM ticket_profiles WHERE ticket_id = %s AND game_name IS NOT NULL",
                         (ticket.id,)).fetchone()[0] > 1:
             changed |= add_review(conn, ticket, "Multiple distinct accounts")
-        if existing_verified:
+        # A history scan sees today's roles, even on pre-verification messages.
+        # Replaying already reviewed evidence must not create a new exception.
+        if existing_verified and (changed or not conn.execute(
+                "SELECT verified_by FROM ticket_intake WHERE ticket_id=%s", (ticket.id,)).fetchone()[0]):
             changed |= add_review(conn, ticket, "Player already has the Verified role")
         if changed:
             conn.execute("UPDATE ticket_intake SET revision = revision + 1 WHERE ticket_id = %s", (ticket.id,))

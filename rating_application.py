@@ -9,6 +9,7 @@ import discord
 import psycopg
 
 from database import connect
+from ticket_completion import schedule
 from pcl_ratings import ROLES
 from opgg_profiles import parse_profile
 from profile_accounts import ProfileLinkError, approve_profile, approved_elsewhere, lock_account_links
@@ -84,6 +85,23 @@ def snapshot(conn, target, ticket, *, editor):
             (approved.name.lower(), approved.tag.lower(), approved.region) for _, region, name, tag in profiles):
         reasons += ("Approved OP.GG and submitted evidence show different accounts.",)
     return player, profiles, reasons, (ticket.id if ticket else None, revision)
+
+
+def complete_verified(conn, ticket, actor):
+    # Reconcile role-only actions as before, but only a new verification
+    # with a matching staff-reviewed save may enter automatic cleanup.
+    before = snapshot(conn, ticket.owner_id, ticket, editor=True)
+    mark_verified(conn, ticket, actor)
+    if before[0]["verified_by"]:
+        return
+    row = conn.execute("""SELECT review_key FROM ticket_ratings WHERE ticket_id=%s
+        AND revision=%s""", (ticket.id, before[3][1])).fetchone()
+    if row != (fingerprint(before),) or before[0]["conflicts"]:
+        ticket_event(conn, ticket, "auto-unconfirmed", "Automatic closure blocked",
+                     {"Check": "Confirm the current ratings and account review."}, notify=True)
+        return
+    after = snapshot(conn, ticket.owner_id, ticket, editor=True)
+    schedule(conn, ticket, actor, after[0], fingerprint(after))
 
 
 def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings, review, verify, *, override=False):
@@ -272,7 +290,7 @@ class RatingApplication:
                 if self.read(conn, ticket) != context:
                     raise TicketError("Role assigned but data changed. Recheck the ticket before confirming.")
                 if ticket:
-                    mark_verified(conn, ticket, actor)
+                    complete_verified(conn, ticket, actor)
                 key = f"ticket:{ticket.id}:verified" if ticket else uuid4().hex
                 record_event(conn, key, self.guild_id, "Verification completed",
                              {"Player": f"<@{self.target}> ({self.target})", "Staff": f"<@{actor}>",
@@ -351,7 +369,7 @@ class RatingApplication:
                 manual_override=ticket_ratings.manual_override OR excluded.manual_override""",
                 (payload["peak"], json.dumps(payload["ratings"]), payload["expected"], payload.get("override", False), ticket.id))
             if payload["verify"]:
-                mark_verified(conn, ticket, actor)
+                complete_verified(conn, ticket, actor)
         details = payload["details"]
         details["Completed by"] = f"<@{actor}>"
         if payload["verify"]:
