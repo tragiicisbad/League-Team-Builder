@@ -49,16 +49,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
 - Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
 
-#### 70xrightt-community-stats-01 — Server-Wide Community Statistics Dashboard
-- Status — Planned
-- Priority — Medium
-- Goal — Give verified PCL members a permanent **PCL | Community Statistics** panel with integrated Components V2 filters and an administrator-selected destination supporting existing channels.
-- Community and activity — Show verified players, active players, new registrations, completed games, total player appearances and games today, this week and this season.
-- Trends and season — Include the most active day and time period, most played roles, average games per participant, average server rating and participation trends. Show the current season, unique participants, completed matches and season-over-season growth where records support it.
-- Done when — Background updates edit the managed message in place and recover after restart without duplicate posts or channel spam. Use authoritative aggregates, exclude test matches, separate Mayrams from standard PCL and omit or label gaps. Protect individual privacy and preserve standings and rating calculations.
-- Dependencies — Membership, eligible match records, season archives and existing persistent panel recovery.
-- Open decisions — Define active-player windows, reporting timezone, refresh interval and minimum reporting groups for privacy.
-
 ### Low priority — future consideration
 
 #### 70xrightt-match-explorer-01 — Match History Explorer
