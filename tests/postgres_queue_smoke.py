@@ -1,5 +1,7 @@
 """Queue recovery with a disposable localhost PostgreSQL schema and fictional IDs."""
 import json
+from datetime import datetime, timezone, timedelta
+import queue_enforcement as penalties
 from uuid import uuid4
 
 import psycopg
@@ -32,6 +34,27 @@ def exercise(db):
     assert list(map(int, stored["players"])) == list(players)[:-1] + [22]
     assert list(map(int, stored["waitlist"])) == [15, 19]
     assert db.execute("SELECT count(*) FROM ticket_activity").fetchone() == (3,)
+    penalties.setup(db)
+    penalties.setup(db)
+    now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    config = penalties.Policy(True)
+    with db.transaction():
+        penalties.record(db, 10, 30, "disabled", "open", penalties.Policy(), now)
+        assert not penalties.status(db, 10, 30, now).misses
+        for count in range(1, 6):
+            when = now + timedelta(hours=count * 2)
+            for _ in range(2):
+                penalties.record(db, 10, 30, str(count), "open", config, when)
+            current = penalties.status(db, 10, 30, when)
+            assert len(current.misses) == count and current.review == (count == 5)
+            assert current.until == penalties.escalate(count, config, when)[2]
+            if current.until:
+                assert penalties.status(db, 10, 30, current.until).restriction is None
+        later = penalties.status(db, 10, 30, now + timedelta(hours=26))
+        assert len(later.misses) == 4 and later.review
+        expired = penalties.status(db, 10, 30, now + timedelta(hours=36))
+        assert not expired.misses and expired.review
+    print("Rolling penalties, expiry, deduplication and mandatory review passed")
     print("Queue generation, FIFO recovery, activity and rollback passed")
 
 

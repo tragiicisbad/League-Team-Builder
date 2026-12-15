@@ -288,6 +288,7 @@
       playReadySound();
     }
     statusLine.textContent = !account?.authenticated ? 'Sign in to join the queue.' : !s ? 'Queue connection unavailable. Retrying...' : !s.signed_up ? 'Complete /signup in Discord to join.' : s.ready_check ? (s.confirmed ? 'You are ready.' : 'Your lobby is ready. Confirm below.') + timer : s.queued ? (s.locked ? 'You are in the game.' : "You're queued.") + timer : s.waitlist_position ? 'Waitlist position: ' + s.waitlist_position + timer : !s.active ? 'No active queue. Start one in Discord.' : 'You can join the queue.' + timer;
+    if (account?.authenticated && s?.queue_notice) statusLine.textContent += " " + s.queue_notice;
     document.querySelectorAll('.queue-user').forEach(row => row.classList.remove('is-current-player'));
     const lists = document.querySelectorAll('#queue-display .queue-list');
     const row = s?.queued ? lists[0]?.children[s.player_index] : s?.waitlist_position ? lists[1]?.children[s.waitlist_position-1] : null;

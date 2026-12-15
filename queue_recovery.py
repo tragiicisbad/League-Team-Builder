@@ -28,7 +28,7 @@ def recover(players, waiting, confirmed, eligible, limit=10):
 def checkpoint(check):
     if not check or not check.get("deadline"):
         return None
-    return dict(id=check["id"], panel=check["panel"], guild=check["guild"], mode=check["mode"],
+    return dict(policy=check["policy"].serialize() if check.get("policy") else None, id=check["id"], panel=check["panel"], guild=check["guild"], mode=check["mode"],
                 roster=check["roster"], message=check["message"].id, deadline=check["deadline"],
                 confirmed=[uid for uid in check["roster"] if uid in check["confirmed"]])
 

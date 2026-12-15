@@ -78,7 +78,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.message.reactions = [NS(emoji="+", me=True, users=users)]
         self.channel = NS(id=8, guild=NS(id=1), send=AsyncMock(return_value=self.message),
                           fetch_message=AsyncMock(return_value=self.message))
-        self.ns = dict(globals(), player_queue=roster(ORDER), waitlist_queue=roster(WAIT),
+        self.ns = dict(globals(), penalties=Mock(), player_queue=roster(ORDER), waitlist_queue=roster(WAIT),
                        ready_check=None, queue_locked=False, queue_test_mode=False,
                        active_queue_type="open", ready_retry=0, queue_message_id=44, queue_channel_id=8,
                        queue_expiration_timestamp=lambda: None, captain_draft=None, time=NS(time=self.clock),
