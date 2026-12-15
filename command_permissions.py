@@ -46,7 +46,11 @@ def inspect(channel, guild, ids, audience):
     before = snapshot(channel)
     after = dict(before)
     readers = set(ids[1:] if audience == "staff" else ids)
-    ordinary = {r.id: r.permissions.value for r in guild.roles if not r.permissions.administrator}
+    if guild.default_role.permissions.administrator:
+        raise Unsafe("@everyone grants Administrator. Restrict that role before setup.")
+    # Integration roles tied exclusively to this bot cannot be assigned to readers.
+    ordinary = {r.id: r.permissions.value for r in guild.roles
+                if not r.permissions.administrator and getattr(r.tags, "bot_id", None) != guild.me.id}
     if any(not guild.get_role(uid) for uid in ids):
         raise Unsafe("Directory role removed. Reopen setup to review roles.")
 
@@ -61,15 +65,22 @@ def inspect(channel, guild, ids, audience):
     # A role allow wins over *all* role denies. A member override wins last.
     # Remove only exceptions that would defeat the policy, even for uncached users.
     view, history = (BITS[k] for k in READ)
-    blocked = sum(BITS[k] for k in DENY)
+    # Discord suppresses Attach Files when sending is denied. Thread sending
+    # is also disabled, so an inherited attachment bit needs no separate edit.
+    blocked = sum(BITS[k] for k in DENY if k != "attach_files")
     for key, (allow, deny) in before.items():
         if key in (bot, everyone):
             continue
         kind, uid = map(int, key.split(":"))
         if not kind and uid not in ordinary and guild.get_role(uid):
-            continue  # Administrator bypass
+            continue  # Administrator bypass or our bot integration
         strip = blocked | (0 if not kind and uid in readers else view)
-        after[key] = [allow & ~strip, deny & ~(view | history) if kind else deny]
+        # Preserve individual restrictions for current non-readers. A reader
+        # who later gains a role will be checked again by the monitor.
+        member = guild.get_member(uid) if kind else None
+        if member and not member.guild_permissions.administrator and any(r.id in readers for r in member.roles):
+            deny &= ~(view | history)
+        after[key] = [allow & ~strip, deny]
 
     base = guild.default_role.permissions.value
     # A neutral base is safe if no untrusted role can inherit visibility.
@@ -79,6 +90,8 @@ def inspect(channel, guild, ids, audience):
         set_bit(everyone, view, False)
 
     for name in DENY:
+        if name == "attach_files":
+            continue
         bit = BITS[name]
         # An unrelated role can contribute a guild grant to any reader.
         grant = any(mask & bit and not pair(f"0:{uid}")[1] & bit for uid, mask in ordinary.items())
@@ -128,10 +141,11 @@ def inspect(channel, guild, ids, audience):
 
 
 def differences(item, guild):
+    def label(pair, bit):
+        return "Allow" if pair[0] & bit else "Deny" if pair[1] & bit else "Neutral"
+
     for key, proposed in item["changes"].items():
         old = item["before"].get(key, [0, 0])
-        def label(pair, bit):
-            return "Allow" if pair[0] & bit else "Deny" if pair[1] & bit else "Neutral"
         for name in sorted(BITS):
             bit = BITS[name]
             was, now = label(old, bit), label(proposed, bit)

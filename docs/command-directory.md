@@ -4,12 +4,22 @@ Two read-only channels provide scrollable native Components V2 references. Each 
 
 ## First setup
 
-1. Deploy the reviewed bot with the existing PCL membership guild, member and message content intents, PostgreSQL and discord.py configuration. No new environment variables or packages are needed. Use an existing category. Verify that the server has one Verified role, one Admin role and one Moderator role. Duplicate or missing roles block setup.
-2. Give the bot View Channel, Read Message History, Send Messages, Embed Links, Manage Channels and Manage Roles. It needs the permissions it sets in overrides, including those it denies. Check bot role hierarchy and category permissions if Discord refuses channel creation. Do not grant Administrator.
-3. As a Discord Administrator, run **!commandsetup** in a writable server channel. Click **Open privately** within two minutes. The transient launcher contains no directory details. Discord prefix commands need a component interaction before they can open an ephemeral wizard.
-4. Select the category. Leave both optional destinations blank to create **📘・player-commands** and **🔒・staff-commands**. To adopt channels, explicitly select two separate compatible text channels in the chosen category, or select one and create the other. A name match alone blocks creation. Setup never edits existing channel permissions. Use the existing selections on repeated setup. Changing the category clears destination picks.
-5. Review the detected role mentions, command counts, categories, destinations and permission summary. Use **Confirm roles & publish**. The wizard confirms the bot's existing role policy and cannot delegate staff privileges to another role. Private sessions expire after eight minutes.
-6. Run **!commandstatus** and check both channels as a Verified member, ordinary member, Moderator and Administrator. A second refresh should report zero updates.
+1. Deploy with the existing PCL guild, intents, PostgreSQL and discord.py settings. No new dependency, environment variable or role is required. Verify that **Verified**, **Admin** and **Moderator** belong to their intended audiences.
+2. In a writable channel, run **!commandsetup** as the server owner or a Discord Administrator. Click **Open privately** within two minutes. The setup session expires after eight minutes.
+3. Choose the two existing standard text channels, for example **#commands** and **#admin-commands**. They can be in different categories or uncategorized. Check existing messages before opening a channel to a wider audience. The bot preserves unrelated posts. A missing or invalid selection blocks adoption. It never triggers channel creation.
+4. Check the detected role mentions. For duplicate names, select the intended matching server role. This selection affects directory access only. Other named staff checks use role names, so audit all same-name roles before rollout.
+5. Check the counts and **Review Changes** for per-channel, per-target permission transitions and category sync warnings. **Fix Permissions & Publish** approves the displayed changes for both destinations. Already safe channels use **Publish Directory**. Cancel makes no changes.
+6. Run **!commandstatus** and test access with separate Verified, ordinary, Moderator, Admin and Discord Administrator accounts. **!commandrefresh** should report zero edits on an unchanged directory.
+
+**Optional creation** requires a separate **Create new channels** action, a category and **Create & Publish**. Only use it to create a new pair. Existing-channel setup never changes names, topics, placement or category permissions.
+
+### Bot access and migration
+
+Give the bot View Channel, Read Message History, Send Messages and Embed Links. Existing-channel changes require Manage Roles (Manage Permissions) in each affected destination. Discord limits which permissions bots can edit. If prompted, grant the bot an explicit Manage Roles overwrite there. Creating channels additionally needs Manage Channels and the applicable permissions at creation. The bot does not require Administrator. See [Discord channel permissions](https://docs.discord.com/developers/resources/channel#edit-channel-permissions).
+
+The **Admin** role replaces the former named admin role for staff operations, OP.GG management, voice staff, dashboard access, historical recovery and seasonal administration. Moderator keeps ordinary staff access. Owner and native Administrator checks stay in force for setup, restricted references and protected actions. Native ticket access still requires configured support IDs or native Administrator. The bot never creates, renames, deletes or assigns server roles during directory setup.
+
+Renaming a role while keeping its ID preserves directory identity. If the role ID changed, reopen setup and review the new staff role and old access grants before publishing. The journal retains channel and message IDs. Other systems retain their own ID-based settings. Review obsolete grants on unrelated private channels separately if a server changed IDs.
 
 ## Access and controls
 
@@ -20,7 +30,9 @@ Two read-only channels provide scrollable native Components V2 references. Each 
 | Moderator or Admin | Read | Read | No |
 | Discord Administrator or owner | Yes | Yes | Private |
 
-For adoption, deny View Channel, sending, sending in threads, creating public and private threads, adding reactions, polls, file attachments, application commands and management of channels, messages, roles, webhooks and threads on @everyone. Grant View Channel and Read Message History to both staff roles in both channels, and to Verified in the player channel only. Allow the bot separately. Use no extra role or member overwrites. The validator checks resolved channel overrides including category-synced permissions and rejects conflicting grants even on an overlapping role. Discord Administrators bypass channel denies. Discord can allow reuse of existing reactions despite Add Reactions denial, so the bot does not seed reactions.
+The planner evaluates guild grants, the channel's inherited or independent overwrites, overlapping roles, member exceptions and the bot's own access. Neutral settings can stay neutral. Conflicting visibility, posting, thread, reaction, poll, application command and management permissions are corrected only after confirmation. Denying channel and thread sending also prevents attachments. Discord can allow reuse of an existing reaction, so the directory never seeds reactions. Administrators bypass channel denies.
+
+Only the selected child channels receive writes. Editing a synced channel can disconnect its category synchronization. Bot access is protected first. The service rechecks the live plan and both destinations before publication. The worker detects unsafe changes and attempts to withdraw managed cards without rewriting permissions.
 
 | Discord Administrator command | Behavior |
 |---|---|
@@ -30,7 +42,7 @@ For adoption, deny View Channel, sending, sending in threads, creating public an
 | `!commandstatus` | Check permissions and open configuration, counts, exclusions requiring review, latest sync and failures |
 | `!commandrepair` | Reconcile owned cards, including missing cards, without creating deleted channels |
 
-**Staff Dashboard → Settings → Command Directory** provides the same private console, including **Verify permissions**, **Pause updates** and **Resume updates**. Pausing leaves cards in place. Safety checks and manual refresh still run. A directory failure contributes one category to Attention Required under dashboard notification preferences. The bot also attempts to notify the guild owner by DM. Moderators cannot access the settings or private viewer.
+**Staff Dashboard → Settings → Command Directory** provides the same private console, including **Review permissions**, **Fix permissions**, **Repair**, **Pause updates** and **Resume updates**. Pausing leaves cards in place. Safety checks and manual refresh still run. A directory failure contributes one category to Attention Required under dashboard notification preferences. The bot also attempts to notify the guild owner by DM. Moderators cannot access the settings or private viewer.
 
 ## Inventory and access decisions
 
@@ -70,9 +82,10 @@ The guild-scoped PostgreSQL table **pcl_command_directory** stores a JSONB journ
 
 Startup and reconnect trigger reconciliation. The worker evaluates local registration and feature changes about every 45 seconds, wakes for relevant Discord changes and performs a full integrity check every 15 minutes. It compares actual nested component content while ignoring Discord-assigned IDs. It retires obsolete managed references before publishing replacements. New categories append, continuations stay adjacent and a missing middle post can require shifting later cards to restore reading order. Mentions are suppressed.
 
+- **Interrupted permission changes** — The PostgreSQL journal stores the preview, original overwrite masks, proposed masks and attempted targets. An application error stops publication and triggers reverse-order rollback where the target still matches the proposal. Concurrent edits are left for review. Discord has no atomic cross-channel lock. Avoid simultaneous manual edits during setup. After a crash or partial rollback, check **!commandstatus**, reopen setup and confirm the fresh review. Background sync never replays permission writes.
 - **Missing cards** — Refresh or repair. A checkpointed token allows the bot to locate an acknowledged or interrupted send without matching unrelated posts by text.
 - **Missing channel or interrupted setup** — Run setup, review the saved choices and confirm. A temporary unique creation topic helps recover a lost response. The worker never recreates a deleted channel on its own.
-- **Unsafe access** — Secure channel visibility immediately. The bot suspends publication and attempts to redact its own affected posts. It cannot retract already viewed information or edit where Discord denies access. Fix the roles and overrides, verify permissions and repair. A replacement role requires renewed confirmation.
+- **Unsafe access** — Secure channel visibility immediately. The bot suspends publication and attempts to redact its own affected posts. It cannot retract already viewed information or edit where Discord denies access. Open **Fix permissions**, check the proposed corrections and confirm. A replacement role requires renewed confirmation.
 - **Ownership mismatch** — Check channel, bot author and managed card identity. The bot refuses to edit an unrecognized message. Choose a validated replacement destination if necessary. Never delete unrelated posts.
 - **API or database interruption** — Restore access and retry. Check the dashboard and owner DM. Avoid concurrent deployments with different command catalogs. If a busy operation holds the journal, wait for it to finish before retrying.
 - **Rollback** — Pause automatic updates. Secure both channels before rolling back to a build without the permission monitor. Keep the table and managed message IDs for a forward repair. Removing this code does not remove Discord posts or permissions.
@@ -99,7 +112,7 @@ Run `python -m unittest discover -s tests -p test_command_directory.py` for the 
 
 Use an isolated server, fictional accounts and a disposable database. No destructive command needs to be run.
 
-1. Preview from a writable channel. Confirm another member cannot open the session. Confirm setup twice and compare IDs and card counts.
+1. Use two existing test channels in different categories. Check a safe neutral permission, a conflicting member grant and a category-synced destination. Confirm the preview matches only the necessary child-channel edits. Repeat with a missing destination and confirm no creation. Test explicit creation separately. Preview from a writable channel. Confirm another member cannot open the session. Confirm setup twice and compare IDs and card counts.
 2. Inspect both channels on mobile and desktop. Verify scroll-only command visibility, labels, examples and no actual pings. Check the four permission cases above, overlapping roles, threads, reactions and uploads.
 3. Click the staff viewer as a Moderator and then as an Administrator. Verify ephemeral delivery, no execution controls and rejection after removing administrator access.
 4. Restart twice and reconnect. Verify the existing viewer still works. Refresh twice and confirm no extra edits. Remove a managed test card, then check recovery and unrelated message preservation.

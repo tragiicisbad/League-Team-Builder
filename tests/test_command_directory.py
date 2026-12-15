@@ -114,6 +114,8 @@ class Fixture(Server):
         self.state = {}
         self.save = AsyncMock()
         self.http.edit_channel = AsyncMock(side_effect=self.edit_channel)
+        self.http.get_member.side_effect = lambda gid, uid: (
+            self.member(9, [44], True) if uid == 9 else self.http.get_member.return_value)
         self.inv = catalog.Inventory({"staff": {"Administration": ["`!staffpanel`\nOpen."],
                                                "Games": ["`!teams`\nGenerate."]},
                                       "player": {"Games": ["`!queue`\nInspect."]},
@@ -566,3 +568,66 @@ class ExistingChannels(unittest.IsolatedAsyncioTestCase):
         f.guild.get_role(45).name = "Former Moderator"
         with self.assertRaisesRegex(pub.Unsafe, "Moderator role could not be found"):
             pub.roles(f.guild, f.app, {"Admin": 47})
+
+    async def test_inherited_read_only_access_requires_no_edits(self):
+        f = self.f
+        for role in f.roles:
+            if role["id"] == 42:
+                perms = discord.Permissions(read_message_history=True, attach_files=True)
+            elif role["id"] in (45, 46):
+                perms = discord.Permissions(view_channel=True)
+            else:
+                continue
+            role["permissions"] = str(perms.value)
+            f.guild.get_role(role["id"])._permissions = perms.value
+        f.change(70, 43, "1024", "0", 0)
+        f.change(71, 123, "0", "1024", 1)
+        await f.preview()
+        await f.setup()
+        await f.sync()
+        f.http.edit_channel_permissions.assert_not_awaited()
+        self.assertEqual(len(f.messages), 3)
+
+    async def test_directory_drift_redacts_without_automatic_repair(self):
+        f = self.f
+        await f.preview()
+        await f.setup()
+        await f.sync()
+        f.http.edit_channel_permissions.reset_mock()
+        f.change(71, 123, "1024", "0", 1)
+        with self.assertRaisesRegex(pub.Unsafe, "view channel"):
+            await f.sync()
+        f.http.edit_channel_permissions.assert_not_awaited()
+        self.assertTrue(all(pcl_ui.text(m) == "Directory paused." for m in f.messages if m.channel.id == 71))
+        await f.preview()
+        await f.setup()
+        await f.sync()
+        self.assertEqual(len(f.messages), 3)
+        self.assertFalse(any("paused" in pcl_ui.text(m) for m in f.messages))
+
+    async def test_insufficient_bot_permissions_no_writes(self):
+        f = self.f
+        f.guild.get_role(44)._permissions = 0
+        f.roles[2]["permissions"] = "0"
+        await f.preview()
+        with self.assertRaisesRegex(pub.Unsafe, "Manage Roles"):
+            await f.setup()
+        f.http.edit_channel_permissions.assert_not_awaited()
+
+    async def test_named_staff_dashboard_and_voice_access(self):
+        import staff_dashboard
+        import voice_access
+        import pcl_roles
+        f = self.f
+        f.app.STAFF_ROLE_NAMES = pcl_roles.STAFF_ROLE_NAMES
+        f.app.is_admin_member = lambda m: any(r.name in pcl_roles.STAFF_ROLE_NAMES for r in m.roles)
+        verified, staff = voice_access.roles(f.guild, {"verified": 43}, pcl_roles.STAFF_ROLE_NAMES)
+        self.assertEqual(verified.id, 43)
+        self.assertEqual({r.id for r in staff}, {45, 46})
+        self.assertEqual(staff_dashboard.roles(f.app, f.guild), staff)
+        service = staff_dashboard.Service(f.bot, f.app)
+        for role in (45, 46):
+            f.http.get_member.return_value = f.member(18, [role])
+            self.assertEqual((await service.authorize(f.guild, 18)).id, 18)
+            with self.assertRaises(staff_dashboard.Denied):
+                await service.authorize(f.guild, 18, admin=True)

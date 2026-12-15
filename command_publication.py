@@ -115,7 +115,8 @@ async def check_cache(guild):
     if signature(await guild.fetch_roles()) != signature(guild.roles):
         raise Unsafe("Server roles changed. Wait for Discord to update and reopen setup.")
     me = guild.me
-    if not me or (await guild.fetch_member(me.id)).roles != me.roles:
+    live = await guild.fetch_member(me.id) if me else None
+    if not live or live.id != me.id or live.roles != me.roles:
         raise Unsafe("Bot membership changed. Wait for Discord to update and retry.")
 
 
@@ -190,7 +191,8 @@ async def adopt(guild, app, state, plan, save):
             raise Unsafe(item["problem"])
     # A former staff destination must never become readable by players while
     # it still contains staff cards, even during a failed destination swap.
-    if state.get("staff") == plan["player"]:
+    if state.get("staff") == plan["player"] or (
+            state.get("staff") == plan["staff"] and items["staff"]["changes"]):
         await withdraw(await fetch(guild, state["staff"]), state["slots"]["staff"])
     attempt = dict(review=items, attempted=[], status="applying")
     state["permission_attempt"] = attempt
@@ -208,6 +210,7 @@ async def adopt(guild, app, state, plan, save):
                 await save()
                 await permissions.write(guild, channel.id, key, pair)
                 expected[key] = pair
+        await check_cache(guild)
         if roles(guild, app, plan.get("choices")) != plan["roles"]:
             raise Unsafe("Directory roles changed during setup.")
         for audience, item in items.items():
@@ -244,7 +247,9 @@ async def configure(guild, app, state, plan, save):
     for audience, name in NAMES.items():
         if plan.get(audience):
             if creating:
-                validate(await fetch(guild, plan[audience]), guild, plan["roles"], audience)
+                existing = validate(await fetch(guild, plan[audience]), guild, plan["roles"], audience)
+                if existing.category_id != category.id:
+                    raise Unsafe("Creation was interrupted. Select the original category or use existing channels.")
             continue
         token = f"PCL command reference • {plan['token']}-{audience}"
         try:
@@ -277,6 +282,8 @@ async def configure(guild, app, state, plan, save):
             channel = await fetch(guild, old)
             if channel:
                 await withdraw(channel, state["slots"][audience])
+    for audience in NAMES:
+        if state.get(audience) and state[audience] != plan[audience]:
             state["slots"][audience] = []
     state.update({k: plan.get(k) for k in ("category", "choices", "roles", *NAMES)},
                  enabled=True, revision=state.get("revision", 0)+1)

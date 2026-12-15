@@ -183,7 +183,8 @@ class PrivateReview(unittest.IsolatedAsyncioTestCase):
     async def test_owner_named_administrator_and_moderator(self):
         member = self.guild.fetch_member.return_value
         for owner, admin, role, expected in [(55, False, "", True), (1, True, "", True),
-                (1, False, "Admin", True), (1, False, "Moderator", False), (1, False, "", False)]:
+                (1, False, "Admin", True), (1, False, "Customs Admin", False),
+                (1, False, "Moderator", False), (1, False, "", False)]:
             self.guild.owner_id = owner
             member.guild_permissions.administrator = admin
             member.roles = [NS(name=role)]

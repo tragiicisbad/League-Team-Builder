@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-directory-setup-01 — Reviewed command channel permissions and Admin role
+- By — @70xrightt • Claim #89
+- Changed — Existing channels are the default, including across categories. Review effective permission changes, confirm once and reuse managed cards. Admin and Moderator are the named staff roles in pcl_roles.py. Native Administrator checks and ticket support IDs remain separate. See [setup and recovery](../docs/command-directory.md).
+- Verified — 444 Python tests including 25 directory checks, 14 isolated PostgreSQL suites, frontend regression, compileall and diff checks passed. Simulated Discord only.
+- Follow-up — 70xrightt-command-directory-acceptance-01
+
 ## 2026-12-15 — 70xrightt-stats-season-01 — PCL Wrapped
 - By — @70xrightt • Claim #87
 - Changed — Added private seven-page recaps and downloadable graphics, manual release management, frozen final placements and prospective tracking at the next rollover. See [setup, migration and samples](../docs/pcl-wrapped.md).

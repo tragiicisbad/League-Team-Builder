@@ -22,7 +22,7 @@ async def admin(guild, app, uid):
     if not guild or guild.id != app.membership_guild_id():
         raise Unsafe("Use the configured PCL server.")
     member = await guild.fetch_member(uid)
-    if member.bot or not member.guild_permissions.administrator:
+    if member.id != uid or member.bot or not member.guild_permissions.administrator:
         raise Unsafe("Discord Administrator permission required.")
     return member
 
@@ -87,10 +87,13 @@ class Console(ui.LayoutView):
             + ("on" if state.get("enabled") else "off")])))
         if state.get("roles"):
             mentions = " · ".join(f"<@&{rid}>" for rid in state["roles"])
-            box.add_item(ui.TextDisplay(f"**Readers**  {mentions}\n" +
+            box.add_item(ui.TextDisplay(f"**Player role · staff roles**  {mentions}\n" +
                 ("⚠️ Check permissions and synchronization" if state.get("error") else "✅ Effective permissions verified")))
         if state.get("plan"):
-            box.add_item(ui.TextDisplay("Setup interrupted. Reopen setup to review the destinations and resume."))
+            attempt = state.get("permission_attempt", {})
+            progress = attempt.get("status", "pending")
+            box.add_item(ui.TextDisplay(f"Setup interrupted · Permissions {progress}. "
+                                        "Reopen setup to review the current destinations and resume."))
         if inv.unknown:
             box.add_item(ui.TextDisplay("Unclassified  " + ", ".join(inv.unknown)[:1000]))
         box.add_item(ui.Separator())
@@ -241,6 +244,8 @@ class Directory:
     async def screen(self, i, action="status", *, plan=None, revision=None, new=False, dashboard=False):
         await admin(i.guild, self.app, i.user.id)
         note = ""
+        if action == "back":
+            action = "status"
         if action in ("publish", "toggle", "repair", "refresh", "verify", "status"):
             state = await self.sync(i.guild, action, plan, revision, i.user.id)
             if action in ("publish", "refresh", "repair"):
@@ -260,8 +265,6 @@ class Directory:
                         plan[name] = pending.get(name) or state.get(name)
                 elif pending.get("mode") == "create":
                     plan.update({k: pending.get(k) for k in ("category", "token", *publish.NAMES)})
-            elif action == "back":
-                plan = None
             if plan is not None:
                 plan.pop("review", None)
                 plan.pop("error", None)
@@ -297,9 +300,6 @@ class Directory:
                 inv = self.inventory(guild)
                 audit = action in ("status", "verify") or (action in ("auto", "toggle") and not state["enabled"])
                 await publish.reconcile(guild, self.app, state, inv, save, audit=audit)
-                if audit and state.get("error") and not state.get("plan"):
-                    state["error"] = ""
-                    await save()
                 self.managed = {slot["id"] for slots in state["slots"].values() for slot in slots if slot.get("id")}
                 self.failure = state.get("error") or ("Unclassified commands" if inv.unknown else "")
                 if not self.failure:
@@ -354,6 +354,10 @@ class Directory:
 
     async def deleted(self, event):
         if self.managed.intersection(getattr(event, "message_ids", (getattr(event, "message_id", None),))):
+            self.wake.set()
+
+    async def member_roles(self, before, after):
+        if before.roles != after.roles and after.guild.id == self.app.membership_guild_id():
             self.wake.set()
 
     async def changed(self, *args):
@@ -444,6 +448,7 @@ def register(bot, app):
         bot.add_listener(service.startup, event)
     for event in ("on_raw_message_delete", "on_raw_bulk_message_delete"):
         bot.add_listener(service.deleted, event)
+    bot.add_listener(service.member_roles, "on_member_update")
     for event in ("on_guild_channel_update", "on_guild_channel_delete", "on_guild_role_update",
                   "on_guild_role_delete", "on_guild_role_create"):
         bot.add_listener(service.changed, event)
