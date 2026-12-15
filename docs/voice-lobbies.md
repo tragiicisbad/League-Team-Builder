@@ -1,5 +1,7 @@
 # PCL game voice lobbies
 
+**Verified in Discord** by the project owner on 2026-12-15 after [PR #115](https://github.com/tragiicisbad/League-Team-Builder/pull/115).
+
 Voice starts disabled. Deploying this code only initializes storage and starts the worker. A Discord Administrator must confirm an enabled configuration. Only teams finalized after that confirmation can start new lobbies. Current games keep their saved destinations through cleanup. No team roles, audio capture, streaming capture or voice chat archiving are involved.
 
 ## Before enabling
