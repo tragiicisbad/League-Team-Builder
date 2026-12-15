@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-command-directory-01 — Self-maintaining command references
+- By — @70xrightt • Claim #84
+- Changed — Added administrator setup, two read-only Components V2 directories, private restricted references, permission monitoring, PostgreSQL recovery, dashboard settings and command metadata coverage. See [setup and contributor instructions](../docs/command-directory.md).
+- Verified — 417 Python tests, 13 isolated PostgreSQL suites, Node frontend regression, compileall and diff validation passed. Simulated Discord only. No production channel changes.
+- Follow-up — 70xrightt-command-directory-acceptance-01
+
 ## 2026-12-15 — 70xrightt-voice-lobbies-01 — Automated game voice lobbies
 - By — @70xrightt • Claim #81
 - Changed — Opt-in team voice for balanced and confirmed draft games. Individual permissions, integrated timers, staff controls, durable recovery, website exclusions and empty-only cleanup. See [setup and rollback](../docs/voice-lobbies.md).

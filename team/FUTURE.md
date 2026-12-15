@@ -12,6 +12,12 @@ Add, edit, reorder or remove proposals here. Move an item to [Active work](ACTIV
 
 ## Proposed work
 
+#### 70xrightt-command-directory-acceptance-01 — Discord directory pilot
+- Status — Live acceptance
+- Goal — Confirm native channel creation, desktop and mobile rendering, read-only permissions and private access in an isolated guild.
+- Done when — Complete the [directory acceptance checks](../docs/command-directory.md) and record restart, redaction, reclassification and repair results without player data.
+- Notes — A Discord Administrator must explicitly confirm setup after deployment.
+
 #### 70xrightt-discord-ui-acceptance-01 — Components V2 Discord acceptance
 - Status — Live acceptance
 - Goal — Verify an isolated upgrade with desktop and mobile clients.

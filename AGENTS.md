@@ -9,3 +9,7 @@ Keep the board current as part of each change. Include the task ID in the branch
 ## Railway and Native Ticket Configuration
 
 Before troubleshooting Railway, native tickets, signup testing, onboarding, or Discord ticket permissions, read the [Railway ticket handoff](docs/railway-ticket-handoff.md). It covers reported errors, configuration, diagnostics, and acceptance tests. Update it when ticket startup or deployment requirements change.
+
+## Discord command changes
+
+New and changed commands must include reviewed [directory metadata](docs/command-directory.md) for category, access, description, argument examples, feature conditions and destructive impact or explicit exclusion. Update this information with permission and behavior changes. Run `python -m unittest discover -s tests -p test_command_directory.py` and resolve unclassified registrations before merging. Never maintain a separate Discord message list.

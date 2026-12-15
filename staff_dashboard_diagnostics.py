@@ -185,6 +185,8 @@ async def settings(p, i):
         for name in ("notifications", "activity", "achievements"):
             p.button(("Hide " if prefs[name] else "Show ") + name,
                      lambda j, key=name: save(j, {key: not prefs[key]}), 2)
+        if "Command Directory" in service.routes:
+            p.button("Command Directory", lambda j: service.open(j, guild, "Command Directory"), 0)
         p.button("Change channel", channel, 1)
         p.button("Disable", lambda j: p.confirm(j, "disable", "Redact this dashboard and stop refresh?",
             lambda k: service.publish(guild, disable=True, expected=cfg["revision"], actor=p.actor),
