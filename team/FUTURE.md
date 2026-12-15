@@ -49,6 +49,12 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
 - Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
 
+#### 70xrightt-community-stats-acceptance-01 — Community Statistics
+- Status — Live acceptance
+- Goal — Validate private exploration and prospective activation in an isolated Discord guild before rollout.
+- Done when — [Community dashboard checks](../docs/community-statistics.md#isolated-discord-acceptance) pass for permissions, lifecycle, chart attachments and delivery recovery.
+- Notes — See DevHub 70xrightt-community-stats-01. No production rollover for testing.
+
 ### Low priority — future consideration
 
 #### 70xrightt-match-explorer-01 — Match History Explorer

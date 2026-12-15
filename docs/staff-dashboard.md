@@ -87,3 +87,7 @@ Discord Administrators can open **Settings → Command Directory** to review per
 ## Community Suggestions
 
 Choose Community Suggestions in Administration & Settings for private review, polls, final decisions, delivery repair and the approved backlog. Open Status & setup to configure intake. See [setup, permissions and recovery](suggestions.md).
+
+## Community Statistics
+
+Open Administration & Settings → Community Statistics. Configure the panel, inspect announcements and test fictional private previews. See [configuration and recovery](community-statistics.md).

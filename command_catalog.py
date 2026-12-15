@@ -146,6 +146,12 @@ move|Move assigned players from General for the active game.
 recall|Return occupants to General without closing rooms.
 repairvc|Reconcile managed rooms and access.
 """)
+    group("community_discord", "Administration", STAFF, "communitystatus|Check community tracking and deliveries.")
+    group("community_discord", "Administration", NAMED_ADMIN, """
+communitysetup|Configure community statistics.
+communitypanel|Publish or repair the statistics panel.
+communityrefresh|Refresh community statistics.
+""")
     group("suggestions", "Administration", STAFF, "suggestionstatus|Check suggestion delivery and voting.")
     group("suggestions", "Administration", NAMED_ADMIN, """
 suggestionsetup|Configure community suggestions.

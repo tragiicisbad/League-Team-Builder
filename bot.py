@@ -1155,6 +1155,7 @@ def apply_high_rating_fill_rule(player):
     adjusted_player["role_ratings"] = player["role_ratings"].copy()
 
     if matchmaking_rating(player) >= HIGH_RATING_FORCE_FILL_THRESHOLD:
+        adjusted_player["community_secondary"] = player.get("secondary_role")
         adjusted_player["secondary_role"] = "Fill"
         adjusted_player["forced_fill_secondary"] = True
     else:
@@ -2969,6 +2970,8 @@ async def finish_ready_check(check, channel):
             if not check_current(check):
                 return
             check["passed"] = True
+            if getattr(bot, "community_stats", None):
+                bot.dispatch("community_ready", check, True)
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
             if active_queue_type == "captains":
                 await start_captain_draft(channel, confirmed_ids=check["players"])
@@ -2995,6 +2998,8 @@ async def finish_ready_check(check, channel):
         with connect() as db:
             payload = recovery.commit(db, check, snapshot, result)
             penalties.enforce(db, channel, check, result.removed, discord.utils.utcnow())
+        if getattr(bot, "community_stats", None):
+            bot.dispatch("community_ready", check, False)
         last_queue_snapshot = payload
         ready_check = None
         player_queue.clear()
@@ -6083,6 +6088,10 @@ async def generate_teams(ctx, drafted=None):
             await send_embed(ctx, "Tournament Setup Needed", str(exc), COLOR_WARNING)
             return False
 
+    if globals().get('queue_started_at') and not queue_test_mode:
+        elapsed = (datetime.now() - queue_started_at).total_seconds()
+        for participant in best_blue + best_red:
+            participant["community_wait"] = max(0, round(elapsed))
     last_blue_team = best_blue
     last_red_team = best_red
     queue_locked = True
@@ -6370,6 +6379,7 @@ async def apply_result(ctx, winner: str):
             changes = mayram_ratings.record(last_teams_message_id,
                 [p["discord_id"] for p in last_blue_team], [p["discord_id"] for p in last_red_team],
                 winner, calculate_streak_rating_change, guild=ctx.guild.id,
+                community_roster=last_blue_team + last_red_team,
                 actor=getattr(getattr(ctx, "author", None), "id", None))
         except ValueError as exc:
             await ctx.send(str(exc))
@@ -6439,6 +6449,9 @@ async def apply_result(ctx, winner: str):
             result_message_id=last_teams_message_id or last_match_history_message_id,
         )
         if saved_match_id is not None:
+            import community_store
+            community_store.game(conn, ctx.guild.id, saved_match_id, active_queue_type, winner,
+                                 lobby_players, blue_rating, red_rating, MAX_LANE_RATING_DIFF)
             observations = wrapped_store.before_result(conn, lobby_players)
             for team, won in ((winning_team, True), (losing_team, False)):
                 for player in team:
@@ -6561,6 +6574,8 @@ async def rollback_latest(ctx):
             (rollback_data["match_id"], rollback_data["last_teams_message_id"] or
              rollback_data["last_match_history_message_id"])).rowcount == 1
         if deleted_match:
+            import community_store
+            community_store.rollback(conn, ctx.guild.id, rollback_data["match_id"])
             wrapped_store.rollback(conn, rollback_data["match_id"])
             import staff_audit
             staff_audit.record(conn, getattr(ctx.guild, "id", None), getattr(getattr(ctx, "author", None), "id", None),
