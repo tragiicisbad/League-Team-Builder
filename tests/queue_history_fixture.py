@@ -44,6 +44,11 @@ class Channel:
 
         async def edit(**kw):
             post.view = kw.get("view")
+            if kw.get("embed") is not None:
+                assert not post.view and not getattr(getattr(post, "flags", None), "components_v2", False)
+                post.components = []
+                post.flags = discord.MessageFlags()
+                post.embeds = [discord.Embed.from_dict(kw["embed"].to_dict())]
             if post.view:
                 message = wire(post.view)
                 post.components = message.components

@@ -25,7 +25,7 @@ Illustrative data only. Brackets represent native controls within each card. Dis
 | Queue embed, signup reaction and separate staff row | Custom Games · Registration open · closes in 28 minutes → [JOIN] [LEAVE] → 8/10 and ten numbered slots → Waitlist · 2 → staff actions |
 | Ready post and reaction | Ready Check · 8/10 confirmed · closes in 2 minutes → Waiting · 2 → Confirmed · 8 → [READY] [DECLINE] |
 | Draft fields above separate choices | Captain and current decision → blue and red rosters → available players and pick selector inside the card |
-| Team embed with result buttons below | Blue and red cards with lane icons, player ratings and team information in #queues → roster and confirmed victory controls in #match-history |
+| Team embed with result buttons below | One native Match Ready embed with paired team columns, assigned ratings and linked Solo/Duo ranks in #queues → roster and confirmed victory controls in #match-history |
 | Split match-history panels | One Match Result card with the match reference, mode, Discord-local time, both rosters and a single victory row. Confirmation replaces the controls with a winner, signed changes and recording credit. |
 | Static standings pages | Ordered standings and eligibility → [Previous] [Next] with owner checks |
 | OP.GG progress and detached row | Compact coverage → submission instructions beside submit action → personal status action |
@@ -54,6 +54,12 @@ Use a disposable database, fictional registrations and a private test guild with
 - [ ] Submit a fictional account, check private status, reject and resubmit, then approve. Check missing-account counts. Confirm a player cannot operate the review card.
 - [ ] Use Sign Up twice. Verify one private channel. Claim, review evidence, preview ratings, approve and check the pinned next step. Cancel and resume the countdown. Restart while pending. Simulate archive denial, confirm the channel survives, restore access and verify one private transcript with card text before cleanup. Repeat with a returning player requiring reassessment.
 - [ ] Open staff editing, queue review and historical preview. Cancel without changes. Verify a second moderator has an independent session and removed staff lose access. Check !staffpanel diagnose and the dashboard after automatic refresh. Record visual clipping, failed acknowledgements or duplicate posts before rollout.
+
+## Match Ready in #queues
+
+New games use a native embed because the V2 text renderer discards inline columns. Read Blue on the left and Red on the right in Top, Jungle, Mid, ADC, Support order. On narrow clients Discord may stack the fields. Long approved links can split both columns at the same lane within the same embed. Mayrams uses its separate ratings without lanes.
+
+In an isolated guild, check an Open and a rank-restricted match, a completed draft, test fill and Mayrams on desktop and mobile. Check member mentions, approved links, missing ranks and the balance summary. Swap two players in a standard match and let a voice countdown refresh. Confirm one post with the same ID and no victory buttons. Restart with a match open and check the roster and tournament code where applicable. Old V2 messages keep their IDs and consolidate into one stacked container because Discord cannot convert them back to native embeds.
 
 ## Match history acceptance
 

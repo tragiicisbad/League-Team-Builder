@@ -53,6 +53,7 @@ async def simulate():
         user=server.me,
         staff_dashboard=NS(wake=asyncio.Event()),
         voice_service=Mock(result=Mock(return_value=None)),
+        leaderboard_post=Mock(),
     )
     ids = [p["discord_id"] for p in TEAM]
 
@@ -116,7 +117,15 @@ async def simulate():
                 await app.generate_teams(queues, draft)
             app.captain_draft = app.ready_check = None
             match = app.last_teams_message_id
-            assert "<#11>" in pcl_ui.text(server.queues.posts[match])
+            panel = server.queues.posts[match]
+            assert len(panel.embeds) == 1 and not panel.components
+            card = panel.embeds[0]
+            assert "#match-history" in card.footer.text
+            assert all(f.inline for f in card.fields[:2])
+            assert len(card.fields) == (2 if mode == "mayram" else 3)
+            if mode != "mayram":
+                for field in card.fields[:2]:
+                    assert [row.split("**")[1] for row in field.value.split("\n\n")] == app.ROLES
             mid = app.last_match_history_message_id
             assert len(server.history.posts) == index
             post = server.history.posts[mid]
@@ -141,6 +150,8 @@ async def simulate():
                     and app.last_match_history_message_id == mid
                 )
                 assert app.last_blue_team[0]["discord_id"] == ids[5]
+                assert f"<@{ids[5]}>" in panel.embeds[0].fields[0].value
+                assert all(f.inline for f in panel.embeds[0].fields[:2]) and not panel.components
             if mode == "cancel":
                 await app.run_clear_queue_from_button(
                     NS(

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
+import match_ready
 import queue_ranks as ranks
 
 URL = "https://op.gg/lol/summoners/na/Example-NA1"
@@ -52,7 +53,7 @@ class QueueRanks(IsolatedAsyncioTestCase):
         tree = ast.parse(Path("bot.py").read_text(encoding="utf-8"))
         names = {"clean_player_line", "clean_assigned_line"}
         nodes = [n for n in tree.body if getattr(n, "name", None) in names]
-        scope = dict(active_queue_type="open", role_emoji=str, rank_emoji=str,
+        scope = dict(match_ready=match_ready, active_queue_type="open", role_emoji=str, rank_emoji=str,
                      rank_for_rating=lambda rating: "badge", role_rating=lambda p, role: 1935,
                      calculate_overall_from_selected_roles=lambda p: 1705,
                      discord=SimpleNamespace(utils=SimpleNamespace(escape_markdown=str)))
@@ -62,7 +63,7 @@ class QueueRanks(IsolatedAsyncioTestCase):
         before = player.copy()
         suffix = f" — [Gold III]({URL})"
         self.assertIn(f"**1705**{suffix} • Avoid Top", scope["clean_player_line"](player, suffix))
-        self.assertIn(f"**1935** role rating{suffix}", scope["clean_assigned_line"](player, suffix))
+        self.assertIn(f"**1,935** • [Gold III]({URL})", scope["clean_assigned_line"](player, suffix))
         scope["active_queue_type"] = "mayram"
         self.assertNotIn(URL, scope["clean_player_line"](player, suffix))
         self.assertEqual(player, before)

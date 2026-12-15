@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-match-ready-01 — Compact Match Ready team comparison
-- Owner and branch — @70xrightt • 70xrightt-match-ready-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Generated teams presentation in bot.py, swaps, voice status and active-match refresh paths, docs and tests. Preserve match-history and shared rendering.
-- Handoff — Verify native columns, linked ranks, roleless Mayrams and safe updates for existing V2 posts.

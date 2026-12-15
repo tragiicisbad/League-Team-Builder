@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-match-ready-01 — Compact Match Ready comparison
+- By — @70xrightt • [Claim #124](https://github.com/tragiicisbad/League-Team-Builder/pull/124)
+- Changed — New queue announcements pair Blue and Red in one native embed, preserving assigned ratings, Solo/Duo links, roleless Mayrams and voice status. Existing split V2 announcements consolidate in place on recovery. Result controls stay in #match-history.
+- Verified — 547 Python tests, frontend checks, compilation and diff checks passed. Disposable PostgreSQL match lifecycle, test voice, voice and relationship suites passed with simulated Discord.
+- Follow-up — [Desktop and mobile checks](../docs/ui-modernization.md#match-ready-in-queues). DevHub write tools unavailable.
+
 ## 2026-12-15 — 70xrightt-suggestions-01 — Community suggestions
 - By — @70xrightt • Codex • PCL-95abe4de • [Claim #121](https://github.com/tragiicisbad/League-Team-Builder/pull/121)
 - Changed — Added Verified intake, private staff votes and vetoes, 24-hour native or button polls, implementation decisions, backlog and delivery recovery in the dashboard. Disabled until configured.

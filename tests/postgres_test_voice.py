@@ -89,7 +89,9 @@ async def exercise():
                 game.get("error")
             )
             assert len(game["rooms"]) == 2 and f.http.create_channel.await_count == 2
-            assert str(game["deadline"]) in pcl_ui.text(server.queues.posts[mid])
+            card = server.queues.posts[mid].embeds[0]
+            assert all(f.inline for f in card.fields[:2])
+            assert str(game["deadline"]) in card.fields[-1].value
             for cid in game["rooms"].values():
                 assert not synthetic.intersection(
                     o.id for o in g.get_channel(cid).overwrites
