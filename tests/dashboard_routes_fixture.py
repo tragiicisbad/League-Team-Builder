@@ -13,6 +13,8 @@ async def exercise():
     with patch("discord.ext.commands.Bot.run"):
         import bot as app
     app.riot.setup()
+    import suggestion_store
+    suggestion_store.init()
     native = getattr(app, "achievement_admin", None)
     if native:
         native.store.setup()
@@ -28,7 +30,7 @@ async def exercise():
     guild.members = []
     guild.me.guild_permissions = NS(manage_roles=False)
     guild.roles[0].name = "Moderator"
-    guild.fetch_member.side_effect = lambda uid: NS(id=uid, bot=False, roles=[], display_name="Fictional",
+    guild.fetch_member.side_effect = lambda uid: NS(id=uid, guild=guild, bot=False, roles=[], display_name="Fictional",
         guild_permissions=NS(administrator=True))
     guild.fetch_channel.return_value = dest
     i = interaction()

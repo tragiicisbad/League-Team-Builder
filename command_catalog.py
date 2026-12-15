@@ -146,6 +146,11 @@ move|Move assigned players from General for the active game.
 recall|Return occupants to General without closing rooms.
 repairvc|Reconcile managed rooms and access.
 """)
+    group("suggestions", "Administration", STAFF, "suggestionstatus|Check suggestion delivery and voting.")
+    group("suggestions", "Administration", NAMED_ADMIN, """
+suggestionsetup|Configure community suggestions.
+suggestionpanel|Publish or repair the suggestion panel.
+""")
     group("voice_controls", "Voice Management", ADMIN, "vcsetup|Configure voice lobbies.")
     group("staff_dashboard", "Administration", STAFF,
           "staffpanel|Open privately. 🔒 setup, publish, status, refresh, diagnose or disable.|status|refresh")

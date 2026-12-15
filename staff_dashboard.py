@@ -85,6 +85,11 @@ async def overview(service, guild, prefs):
             queue += "\n" + status
         if failures:
             data["Voice"] = {"failures": failures}
+    if getattr(service.bot, "suggestions", None):
+        try:
+            data["Suggestions"] = await service.bot.suggestions.summary(guild.id)
+        except Exception:
+            data["Suggestions"] = None
     from staff_dashboard_diagnostics import workers
     return ui.snapshot(data, queue, progress, service.bot.is_ready(), list(workers(service).values()), prefs)
 
@@ -470,3 +475,6 @@ def register(bot, app):
 
     for event in ("on_guild_channel_update", "on_guild_role_update", "on_member_remove", "on_signup_saved"):
         bot.add_listener(changed, event)
+
+    import suggestions
+    suggestions.install(service)
