@@ -71,6 +71,9 @@ async def overview(service, guild, prefs):
         if app.ready_check:
             state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
         queue = f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting\n{state}"
+    if "Season Management" in service.routes:
+        from season_management import attention_count
+        data["Transition"] = {"attention": await asyncio.to_thread(attention_count, guild.id)}
     if getattr(getattr(service.bot, "command_directory", None), "failure", None):
         data["Directory"] = {"failures": 1}
     if voice := getattr(service.bot, "voice_service", None):
@@ -83,7 +86,7 @@ async def overview(service, guild, prefs):
     return ui.snapshot(data, queue, progress, service.bot.is_ready(), list(workers(service).values()), prefs)
 
 
-async def attention(page, i):
+async def attention(page, i, offset=0):
     cfg = await asyncio.to_thread(store.config, page.guild.id)
     prefs = cfg["preferences"]
     model = await overview(page.service, page.guild, prefs)
@@ -92,7 +95,12 @@ async def attention(page, i):
         page.embed.description = ("No outstanding items." if prefs.get("notifications", True)
                                   else "Attention summary disabled in Settings.")
     else:
-        for label, count, route in model.alerts:
+        if len(model.alerts) > 9:
+            def more(j):
+                return attention(Page(page.service, page.guild, page.actor, page.module), j,
+                                 0 if offset else 9)
+            page.button("Previous" if offset else "More alerts", more, 0)
+        for label, count, route in model.alerts[offset:offset+9]:
             page.section(f"**{label}** · {count:,}", "Review",
                          lambda j, route=route: page.service.open(j, page.guild, route, parent=page.refresh))
     await page.show(i)

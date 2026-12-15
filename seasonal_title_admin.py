@@ -12,26 +12,50 @@ from discord.ext import commands
 import database
 from history_recovery_discord import authorized
 from player_analytics import AnalyticsView, NO_MENTIONS, display
-from seasonal_title_discord import board_embed, boards, members
+from seasonal_title_discord import board_embed, boards
 from seasonal_titles import TITLES, VERSION, Standing, qualification
 import seasonal_title_storage as store
 
 
 async def publish(ctx, board):
+    # Serialize automatic, command and dashboard publication across workers.
+    db = await asyncio.to_thread(database.connect)
+    try:
+        db.autocommit = True
+        if not await asyncio.to_thread(lambda: db.execute(
+                "SELECT pg_try_advisory_lock(737015204312)").fetchone()[0]):
+            raise store.Changed("Ceremony already in progress")
+        return await _publish(ctx, board, db)
+    finally:
+        await asyncio.to_thread(db.close)
+
+
+async def _publish(ctx, board, db):
     channel = ctx.channel
     if not isinstance(channel, discord.TextChannel) or channel.guild.id != ctx.guild.id:
         raise store.Changed()
     embed = board_embed(board, True)
-    mid = await asyncio.to_thread(store.reserve, board, channel.id, ctx.author.id)
+    marker = f"PCL season {board['id']} ceremony"
+    dest, message, finalized = await asyncio.to_thread(lambda: db.execute(
+        "SELECT channel,message,finalized FROM title_seasons WHERE id=%s", (board["id"],)).fetchone())
+    if dest == channel.id and not message:
+        from season_delivery import previous
+        post = await previous(channel, marker, finalized)
+        if post:
+            await asyncio.to_thread(store.delivered, board["id"], post.id)
+        elif not board.get("schedule"):
+            # Old posts lack an ownership marker. Never guess that a send failed.
+            raise store.Changed("Check legacy reservation")
+    mid = await asyncio.to_thread(store.reserve, board, channel.id, ctx.author.id, retry=True)
     if mid:
         post = await channel.fetch_message(mid)
         if post.author.id != ctx.bot.user.id:
             raise store.Changed()
-        await post.edit(**pcl_ui.card(embed=embed,
+        await post.edit(**pcl_ui.card(embed=embed, marker=marker,
             allowed_mentions=NO_MENTIONS,
             edit=True))
     else:
-        post = await channel.send(**pcl_ui.card(embed=embed,
+        post = await channel.send(**pcl_ui.card(embed=embed, marker=marker,
             allowed_mentions=NO_MENTIONS))
         await asyncio.to_thread(store.delivered, board["id"], post.id)
     return "Ceremony published."
@@ -208,52 +232,6 @@ def player_diagnostics(b, member, complete=True):
         )
         e.add_field(name=name, value=f"{status} · {leader}", inline=False)
     return e
-
-
-async def rollover_preview(ctx, name, lock, finish):
-    if not await authorized(ctx.guild, ctx.author.id):
-        return
-    if not name.strip() or len(name) > 80 or "@" in name or "\n" in name:
-        return await ctx.send("Choose a short season name without mentions.")
-    try:
-        b = (await boards(ctx.guild, False))[0]
-    except store.Changed:
-        return await private(
-            ctx,
-            [
-                (
-                    discord.Embed(
-                        title="Rollover paused",
-                        description="Wait for complete PCL membership and the Verified role.",
-                    ),
-                    None,
-                    None,
-                )
-            ],
-        )
-    token = store.rollover_token(name, b)
-    e = diagnostics(b)
-    e.title = "Finalize " + display(name) + " and reset this season?"
-    e.set_footer(
-        text="Archives standings and titles, resets results and rounds role ratings down • No ceremony sent"
-    )
-
-    async def commit():
-        async with lock:
-            if not await authorized(ctx.guild, ctx.author.id):
-                raise store.Changed()
-            result = await asyncio.to_thread(
-                database.full_season_rollover,
-                name,
-                gid=ctx.guild.id,
-                members=members(ctx.guild),
-                token=token,
-                actor=ctx.author.id,
-            )
-            await finish(ctx, result)
-        return "Season finalized."
-
-    await private(ctx, [(e, "Confirm rollover", commit if b["games"] else None)])
 
 
 async def panel(ctx, action):

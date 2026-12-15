@@ -48,12 +48,14 @@ Only the selected child channels receive writes. Editing a synced channel can di
 
 ## Inventory and access decisions
 
-The offline registry with tickets and Riot linking enabled contains 97 invocation forms. The previous player reference listed 28 forms across seven panels, representing 23 distinct functions after combining three prefix/slash pairs and two leaderboard shortcuts. The compact reference publishes **20 player entries** in one panel. Staff retain **51 entries** across three panels instead of eleven. All **16 restricted entries** remain private. Feature availability can reduce these totals.
+The offline registry with tickets and Riot linking enabled contains 100 invocation forms. The previous player reference listed 28 forms across seven panels, representing 23 distinct functions after combining three prefix/slash pairs and two leaderboard shortcuts. The compact reference publishes **21 player entries** in one panel. Staff retain **53 entries** across three panels instead of eleven. All **16 restricted entries** remain private. Feature availability can reduce these totals.
 
 - Player sections cover profiles, signup queue and games, standings, relationships, accounts and seasonal features. Ticket registration, ping and standalone help stay available outside the directory. Their omission removes the empty Utilities section. The numbered leaderboard shortcuts use the same paging function as **!leaderboard [page]**.
 - Equivalent hybrid commands prefer their registered prefix form. Slash-only commands remain visible when enabled. Aliases share their command's line. A slash registration with a different purpose remains separate. Hidden forms are classified in the audit and do not inflate the published counts or trigger unknown-command warnings.
 - Game Operations covers team generation, results, queues, voice and queue moderation. Player Management covers editing, ratings, tickets and OP.GG. Administration includes standings, seasonal tools, Wrapped, Riot integration, the dashboard and directory settings.
 - A lock marks native Administrator access. A diamond marks Admin role or Discord Administrator access. Queue posting and team generation still disclose their existing lack of a staff check. Private entries preserve impact, confirmation and undo guidance. None of these labels change execution checks.
+
+The public season countdown and administrative setup and readiness checks link to [Season Management](season-management.md). All three restricted season transition entries open the same typed confirmation wizard.
 
 ### Compact examples
 

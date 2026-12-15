@@ -86,6 +86,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Cross-feature acceptance
 
+#### 70xrightt-preseason-acceptance-01 — Season Management live acceptance
+- Status — Live acceptance
+- Goal — Follow the [isolated checklist](../docs/season-management.md#isolated-acceptance) before authorized staff configure the actual season.
+- Done when — Desktop and mobile navigation, overdue standings, authorized typed submission, denied moderator, archive review and interrupted delivery recovery are verified in a test guild. Production rollover and Wrapped release remain separate operator actions.
+
 #### 70xrightt-admin-self-acceptance-01 — Isolated administrator self-management
 - Status — Live acceptance
 - Goal — Validate [administrator self-management](../docs/admin-self-management.md) in a test guild with disposable data.

@@ -80,10 +80,11 @@ def run():
             c.execute("DELETE FROM pcl_membership")
         live = read()[0]
         assert live["awards"]["champion"]["uid"] == UID
-        token = store.rollover_token(name, live)
+        from season_fixture import prepare
+        token = prepare(10, IDS, name)
 
         def roll():
-            db.full_season_rollover(name, actor=UID, gid=10, members=IDS, token=token)
+            db.full_season_rollover(actor=UID, gid=10, members=IDS, token=token)
 
         with db.connect() as c:
             c.execute("UPDATE players SET wins=wins+1 WHERE discord_id=%s", (UID,))

@@ -64,6 +64,9 @@ def board_embed(board, ceremony=False):
         color=GOLD,
         description=f"**{label(board)}**\n{board['games']} {unit} · {board['participants']} eligible players",
     )
+    if not final and not ceremony:
+        from season_management import countdown
+        e.description += "\n" + countdown(board.get("schedule", {}))
     for k, (name, _, _) in TITLES.items():
         e.add_field(name=name, value=holder(board["awards"][k]), inline=False)
     e.set_footer(
