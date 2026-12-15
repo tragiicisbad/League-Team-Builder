@@ -63,6 +63,7 @@ async def diagnose(s, g):
         f"{indicator(bool(g.me))} Member · {indicator(bot.intents.members)} Members intent · "
         f"{indicator(bot.intents.message_content)} Message content\n"
         f"{indicator(s.view in bot.persistent_views)} Panel registered · {len(bot.persistent_views)} persistent views"))
+    e.add_field(name="Shared panel delivery · this process", value=s.health.summary(), inline=False)
     names = [a.VERIFIED_ROLE_NAME, *a.RANK_ROLE_NAMES]
     blocked = []
     for name in names:

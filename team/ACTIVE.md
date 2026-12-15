@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-staff-dashboard-fix-01 — Restore staff dashboard interactions
-- Owner and branch — @70xrightt • 70xrightt-staff-dashboard-fix-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Dashboard view lifecycle, acknowledgements, sanitized diagnostics, offline dispatch regression tests and operating guides.
-- Handoff — Preserve the existing managed message, staff permissions, seasonal services and other panels. Live Discord verification pending.

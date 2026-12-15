@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-staff-dashboard-fix-01 — Restore dashboard interaction delivery
+- By — @70xrightt
+- Changed — Construct the persistent handler only on the running loop. Preserve existing component IDs, keep edits independent of registration, repair stale controls and report receipt, dispatch, acknowledgement and completion separately.
+- Verified — Reproduced 0/13 acknowledgements before the fix and 13/13 after through discord.py dispatch. Passed 361 Python tests, frontend checks, compilation, diff validation and disposable PostgreSQL dashboard checks. Discord HTTP simulated.
+- Follow-up — 70xrightt-staff-dashboard-acceptance-01. Run the [existing post checks](../docs/staff-dashboard-testing.md#interaction-recovery-regression-and-smoke-test) after approved deployment.
+
 ## 2026-12-15 — 70xrightt-seasonal-stat-fix-01 — Official seasonal counters and prospective streaks
 - By — @70xrightt
 - Changed — Replaced seasonal roster reconstruction with official PostgreSQL player statistics and shared competitive eligibility. Added private individual audits, version 2 title refresh, prospective streak maxima and duplicate-safe result recording with transactional rollback. Retired seasonal backfill. Preserved finalized titles and independent relationship recovery.

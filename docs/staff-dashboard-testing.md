@@ -31,3 +31,16 @@ Additional suites cover queue generation and penalties, result buttons, history,
 8. Check date boundaries, actor attribution, automated exclusions and admin-only event filters. Run history audit explicitly, inspect preview and cancel. Confirm no mappings, season changes or achievement backfill on refresh. Test optional achievement status, absent workers, disconnected database, safe diagnostics and rollback per the [operations guide](staff-dashboard.md).
 
 Record environment, date and pass/fail per step. Keep screenshots and sensitive records private. An automated pass is not live acceptance.
+
+## Interaction recovery regression and smoke test
+
+`test_staff_dashboard_dispatch.py` registers the bot before an event loop exists, then runs startup on the loop. The pinned discord.py 2.7.1 dispatcher reproduced zero acknowledgements from 13 registered controls before the correction. The tests exercise the actual ViewStore, Message.edit serialization with offline HTTP, concurrent selectors, stale sessions, dropped dispatch, delayed authorization, acknowledgement failure and restart. Direct callback tests alone miss the silent dispatcher failure.
+
+After an approved deployment, use an existing private panel with fictional data in the acceptance guild.
+
+1. Save the message link. Run `!staffpanel diagnose` and record the delivery baseline. Do not run setup or publish.
+2. Click **Refresh**. Expect a private overview with no red timeout. Run diagnose again. Receipt, dispatch, acknowledgement and completion should advance. Check the logs for one acknowledgement per reference.
+3. Open **Queue**, **Matches**, **Players**, **Tickets**, **Verification**, **OP.GG**, **Moderation**, **Statistics**, **Activity**, **Health** and **Settings**. Choose **Diagnostics** from Quick actions. Check every response privately with authorized staff. Avoid confirming mutations.
+4. Have two moderators select different quick actions concurrently. Verify separate private menus. Remove one fixture moderator role and retry an existing menu. Expect private denial, then restore the role.
+5. Trigger an isolated queue change, wait for an automatic edit, run `!staffpanel refresh` and repeat steps 2 and 3. Verify the original link and a single active post. Repeat after a reconnect and a Railway restart or redeployment without republishing. Check fresh process diagnostics after clicking.
+6. Record version, times and redacted success or failure references. If the upgrade must be reverted, preserve panel settings and use standalone commands while investigating. The preceding build can reproduce the dispatch failure.

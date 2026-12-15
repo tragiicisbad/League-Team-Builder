@@ -110,9 +110,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Notes — `!ticketpanel publish` and `disable` already exist; settings come from `.env.example` variables. Decide which settings remain environment-managed and when Discord changes take effect.
 
 #### 70xrightt-staff-dashboard-acceptance-01 — Private dashboard acceptance
-- Status — Pending integration and authorized isolated Discord acceptance.
+- Status — Pending authorized isolated Discord acceptance.
 - Goal — Validate mobile navigation, permissions, recovery, audit and cross-feature controls using fictional operations.
-- Done when — Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
+- Done when — Include the existing-message interaction recovery checks for 70xrightt-staff-dashboard-fix-01. Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
 - Notes — The dashboard covers the reporting investigation in 70xrightt-tickets-metrics-01. First response, original registration dates and moderator activity season boundaries lack authoritative timestamps. Agree on prospective measurement before adding them.
 
 ### Matchmaking quality
