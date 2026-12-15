@@ -298,6 +298,10 @@ class Directory:
             action = "status"
         if action in ("publish", "toggle", "repair", "refresh", "verify", "status"):
             state = await self.sync(i.guild, action, plan, revision, i.user.id)
+            if action in ("publish", "toggle", "repair"):
+                import staff_audit
+                await staff_audit.observed(i.guild.id, i.user.id, "System", "Command directory " + action,
+                                           key=i.id, outcome="failed" if state.get("error") else "success")
             if action in ("publish", "refresh", "repair"):
                 note = f"Updated {state.get('edits', 0)} cards."
             elif action in ("verify", "status") and state.get("roles") and not state.get("error"):
@@ -493,6 +497,10 @@ def register(bot, app):
                 actor = await admin(ctx.guild, app, ctx.author.id)
                 if action in ("refresh", "repair"):
                     state = await service.sync(ctx.guild, action, actor=actor.id)
+                    if action == "repair":
+                        import staff_audit
+                        await staff_audit.observed(ctx.guild.id, actor.id, "System", "Command directory repair",
+                                                   key=ctx.message.id, outcome="failed" if state.get("error") else "success")
                     await ctx.send(f"Directory synchronized • {state['edits']} cards updated.",
                                    delete_after=12, allowed_mentions=pcl_ui.NONE)
                 else:

@@ -1134,6 +1134,8 @@ class ConfirmSetup(pcl_ui.View):
             trace.completed.append("Administrator validation")
             authorized = True
             counts = await self.service.setup(self.guild, trace)
+            import staff_audit
+            await staff_audit.observed(self.guild.id, self.actor_id, "System", "OP.GG panel configured")
             result = f"Submission panel enabled in <#{trace.channel_id}>. Staff review: <#{trace.review_id}>.\n{sync_summary(counts)}"
             if trace.channel_fallback:
                 result += f"\nChannel compatibility fallback: {trace.channel_fallback}"
@@ -1286,6 +1288,8 @@ def register_submission_commands(bot, is_staff, staff_role_names, verified_name)
                     await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET enabled = FALSE WHERE guild_id = %s",
                                             (ctx.guild.id,))
                 service.changed(ctx.guild.id)
+                import staff_audit
+                await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "OP.GG intake disabled")
                 await ctx.send("New OP.GG submissions are disabled. Existing reviews remain available.")
                 return
             async with ctx.typing():
@@ -1295,6 +1299,8 @@ def register_submission_commands(bot, is_staff, staff_role_names, verified_name)
                     WHERE guild_id = %s AND status = 'pending'""", (ctx.guild.id,))
                 counts = await service.sync(ctx.guild)
             service.changed(ctx.guild.id)
+            import staff_audit
+            await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "OP.GG panel published")
             await ctx.send(f"OP.GG panel refreshed.\n{sync_summary(counts)}")
         except Exception as exc:
             failure = Trace(action, stage).failure(exc)

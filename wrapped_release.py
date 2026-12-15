@@ -74,6 +74,18 @@ async def guard(gid):
         await asyncio.to_thread(db.close)
 
 
+def transition(db, gid, season, actor, message=None):
+    """Only release metadata belongs in the administrative ledger."""
+    import staff_audit
+    active = message is not None
+    with db.transaction():
+        db.execute("""UPDATE wrapped_release SET active=%s,revision=revision+1,
+            message=coalesce(%s,message),actor=%s,updated=now() WHERE guild=%s AND season=%s""",
+            (active,message,actor,gid,season.sid))
+        staff_audit.record(db,gid,actor,"Season","Wrapped publication" if active else "Wrapped withdrawal",
+                           source="Wrapped", season=season.sid, key=f"wrapped:{season.sid}:{season.revision}")
+
+
 def prepare(db, gid, selected, action, actor, cid):
     current = next((s for s in seasons(db, gid) if s.sid == selected.sid), None)
     if not current or current.revision != selected.revision:
@@ -86,8 +98,7 @@ def prepare(db, gid, selected, action, actor, cid):
         if not current.active:
             raise Unavailable()
         # Withdraw first. A failed Discord edit must never leave access enabled.
-        db.execute("""UPDATE wrapped_release SET active=false,revision=revision+1,
-            actor=%s,updated=now() WHERE guild=%s AND season=%s""", (actor, gid, current.sid))
+        transition(db,gid,current,actor)
         return current
     if action != "publish" or current.active or not cid:
         raise Unavailable()
@@ -138,9 +149,7 @@ async def publish(guild, season, action, actor=None, cid=None):
         if not owned(message, gid, season, guild.me.id) or not pcl_ui.current(message, view):
             raise Unavailable()
         if action == "publish":
-            await asyncio.to_thread(db.execute, """UPDATE wrapped_release SET message=%s,active=true,
-                revision=revision+1,actor=%s,updated=now() WHERE guild=%s AND season=%s""",
-                (message.id, actor, gid, season.sid))
+            await asyncio.to_thread(transition, db, gid, season, actor, message.id)
         elif action == "restore" and season.message != message.id:
             await asyncio.to_thread(db.execute, "UPDATE wrapped_release SET message=%s WHERE guild=%s AND season=%s",
                                     (message.id, gid, season.sid))

@@ -199,5 +199,7 @@ async def manage(parent, i, ticket):
     if job and job.message_id and job.state in ("scheduled", "cancelled"):
         key = "cancel" if job.state == "scheduled" else "resume"
         p.button(key.title() + " auto-close", lambda j: request(j, key), 2)
+    p.button("Ticket history", lambda j: p.service.audit(
+        Page(p.service, p.guild, p.actor, "Audit Center", parent=p.refresh), j, ticket=ticket.id), 2)
     p.form("Close ticket", [("Private reason for ticket log?", None)], lambda j, why: request(j, "close", why), 2)
     await p.show(i)
