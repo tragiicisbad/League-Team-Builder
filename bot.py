@@ -15,6 +15,7 @@ import voice_access
 import voice_lobbies
 import queue_ranks
 import interactive_board
+import leaderboard_post
 import voice_controls
 import sys
 import itertools
@@ -3720,6 +3721,7 @@ async def on_ready():
     if season_standings_board is None:
         season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
     season_standings_board.start()
+    bot.leaderboard_post.start()
     if riot.enabled() or os.getenv("WEBSITE_ENABLED", "false").lower() == "true":
         await start_tournament_service()
 
@@ -3800,6 +3802,7 @@ async def sharehistory(interaction: discord.Interaction, share: bool):
     await interaction.response.defer(ephemeral=True, thinking=True)
     if not await asyncio.to_thread(riot.set_sharing, interaction.user.id, share):
         return await interaction.followup.send("Complete /signup first.", ephemeral=True)
+    bot.leaderboard_post.request()
     await interaction.followup.send(
         f"Public PCL profile and match history sharing {'enabled' if share else 'disabled'}. "
         "Leaderboard links update on refresh.", ephemeral=True)
@@ -4106,6 +4109,7 @@ async def website_moderate(discord_id, body):
                                        target=uid, source="Website",
                                        prior={"rating": prior["rating"], "role_ratings": prior["role_ratings"]},
                                        resulting={"rating": rating, "role_ratings": ratings})
+                bot.leaderboard_post.request()
                 target = guild.get_member(uid)
                 if target:
                     await sync_member_rank_role(target, rating)
@@ -5052,7 +5056,8 @@ def apply_player_edit(guild, actor, uid, event_id, action, update, *values, reca
                 if before.get(key) != after.get(key):
                     changes[key.replace("_", " ").title()] = f"{before.get(key)} → {after.get(key)}"
             record_event(db, event_key, guild.id, action, changes)
-        return after
+    bot.leaderboard_post.request()
+    return after
 
 
 @bot.command()
@@ -5337,6 +5342,7 @@ async def resetallratings(ctx):
         return
 
     reset_count = reset_all_players_ratings_manual()
+    bot.leaderboard_post.request()
     await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "All ratings reset", key=ctx.message.id)
 
     player_queue.clear()
@@ -5490,6 +5496,7 @@ async def syncrankroles(ctx):
             await sync_member_rank_role(member, new_overall)
             synced_count += 1
 
+    bot.leaderboard_post.request()
     await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Rank role maintenance",
                                outcome="recorded", key=ctx.message.id, resulting={"processed": synced_count})
     await send_embed(
@@ -6500,6 +6507,7 @@ async def apply_result(ctx, winner: str):
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
         return
+    bot.leaderboard_post.request(result=True)
     # Only after the official result transaction commits. No voice I/O on this path.
     recall_at = None
     if globals().get("voice_game"):
@@ -6593,6 +6601,7 @@ async def rollback_latest(ctx):
         await ctx.send("The latest result changed or was already reversed.")
         return
 
+    bot.leaderboard_post.request(result=True)
     # Undo betting settlement and coin rewards.
     rollback_betting_id = rollback_data.get("betting_id")
 
@@ -6951,6 +6960,8 @@ async def update_winrate_channel(guild):
     if guild is None:
         return
 
+    if getattr(bot, "leaderboard_post", None):
+        bot.leaderboard_post.request()
     channel = discord.utils.get(guild.text_channels, name=WINRATE_CHANNEL_NAME)
 
     if channel is None:
@@ -7055,6 +7066,7 @@ async def ping(ctx):
 
 
 season_standings_board = None
+bot.leaderboard_post = leaderboard_post.Publisher(bot, seasonal_scope)
 
 
 @bot.command(name="standingspost")
