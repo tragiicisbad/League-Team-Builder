@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-registration-card-01 — Progressive registration ticket
+- Owner and branch — @70xrightt • 70xrightt-registration-card-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Native ticket presentation and existing staff verification entry point in ticketing.py, ticket tests and docs.
+- Handoff — Preserve verification rules, returning reviews, durable message identity and staff dashboard.
