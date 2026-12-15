@@ -37,20 +37,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Distinguish cases the current flow handles from gaps and propose staff recovery controls with defined expiry, resume, and cancellation behavior.
 - Notes — Review `CaptainDraftView` and queue recovery in `bot.py`. Decide whether recovering an interrupted draft is preferable to starting a new one.
 
-### Game voice lobbies
-
-#### 70xrightt-voice-lobbies-01 — Automated Game Voice Channels, Team Roles and Spectator Permissions
-- Status — Deferred. Planned future development pending approval.
-- Goal — Give confirmed Captains Draft and automatically balanced games temporary Blue and Red voice channels in a configured category. Assign reusable team roles for the match, move connected participants from General VC to their assigned channels, and let late or disconnected players join manually. Preserve permanent roles and unrelated permissions.
-- Team and spectator access — Players can view, join, speak, stream, and watch streams in their own channel. Opposing players cannot join each other's channels. Eligible non-participants can view and join either channel, listen, and watch streams. Channel overrides must prevent spectators from speaking, starting streams, or using soundboards or external sounds while preserving staff moderation access.
-- Cleanup — After a successfully recorded manual or automated result, or an authorized cancellation, reset, or abandonment, return anyone still in the game channels to General VC. Leave members in unrelated channels where they are. Remove only role assignments and channels managed for that match, clear resolved lobby records, and log successful cleanup or outstanding failures for staff.
-- Done when — Both game paths create isolated lobbies, move connected players, and retain correct access through late joins and reconnects. Spectator restrictions and opposing-team isolation work in simultaneous games. Restarts and failed cleanup recover safely without orphaning permissions or channels. Voice failures never block valid results or alter matchmaking, drafting, or ratings.
-- Reliability — Plan for restarts, disconnects, server departures, remakes and reassignments, cancellations and duplicate results. Recover from missing permissions, deleted or renamed channels, failed role or channel operations, partial cleanup, and stale role assignments. Test overlapping role overrides and Discord Administrator bypasses explicitly.
-- Proposed staff controls — `!move` moves connected participants, `!recall` returns game participants to General VC, `!resetvc` runs emergency cleanup, `!vclobby` lists active match lobbies, and `!repairvc` repairs missing channels, permissions, or roles. Commands or equivalent controls require future approval.
-- Configuration to investigate — Feature enablement, General VC and category IDs, Blue and Red role IDs, spectator and staff exemption roles, staff log channel, simultaneous-game capacity, and cleanup and recovery settings. Anticipated bot permissions are Manage Channels, Manage Roles, Move Members, View Channels, and Connect.
-- Open decisions — Confirm spectator eligibility, voice-channel text access, whether staff may speak while spectating, and whether spectators may switch sides. Choose the lobby creation event and recovery retry window. Compare reusable role pairs per game slot with team roles plus member-specific overrides for simultaneous matches before selecting an approach.
-- Related work — Coordinate game lifecycle boundaries with `70xrightt-draft-recovery-01` and the existing manual and automated result workflows.
-
 ### Player onboarding and ratings
 
 #### 70xrightt-onboarding-acceptance-01 — Exercise staff ratings and role recovery
