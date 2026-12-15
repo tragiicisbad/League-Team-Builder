@@ -4,7 +4,6 @@ import seasonal_title_discord as seasonal
 import datetime as dt
 import hashlib
 import json
-import logging
 import time
 from uuid import uuid4
 
@@ -12,9 +11,9 @@ import discord
 import opgg_submissions
 from ticket_activity import restrict_staff_channel
 import staff_dashboard_storage as store
+from staff_dashboard_health import InteractionHealth
 from staff_dashboard_views import Denied, Page, Panel, card, private
 
-LOG = logging.getLogger(__name__)
 MARK = "PCL staff dashboard · "
 
 
@@ -103,7 +102,32 @@ class Service:
         self.wake = asyncio.Event()
         self.sync = asyncio.Lock()
         self.routes = {}
-        self.view = Panel(self)
+        self.health = InteractionHealth()
+        self._view = None
+
+    @property
+    def view(self):
+        # discord.py 2.7.1 accepts a View constructed before bot.run but
+        # silently skips its callbacks because it has no completion future.
+        asyncio.get_running_loop()
+        if self._view is None or self._view.is_finished():
+            self._view = Panel(self)
+        return self._view
+
+    def register_view(self):
+        try:
+            if self.view not in self.bot.persistent_views:
+                self.bot.add_view(self.view)
+                self.health.event("registered")
+        except Exception as exc:
+            self.health.event("registration_failed", error=exc, failure=True)
+            return False
+        return True
+
+    def controls_current(self, message):
+        actual = [(item.type, item.custom_id) for row in message.components
+                  for item in row.children if not getattr(item, "disabled", False)]
+        return actual == [(item.type, item.custom_id) for item in self.view.children]
 
     async def authorize(self, guild, uid, admin=False, interaction=None, shared=False):
         if not guild or guild.id != self.app.membership_guild_id():
@@ -229,10 +253,15 @@ class Service:
                 # Commit the validated new identity before any sensitive edit.
                 await save(channel=cid, message=msg.id, enabled=True, digest=None, candidate=None, placeholder=None,
                            revision=revision)
-            if digest != cfg["digest"] or not msg.components or not msg.embeds:
+            if digest != cfg["digest"] or not msg.embeds or not self.controls_current(msg):
                 embed.set_footer(text="Last change • PCL operations")
                 embed.description += f"\nLast change <t:{int(discord.utils.utcnow().timestamp())}:R>"
-                await msg.edit(embed=embed, view=self.view)
+                # Only the process-wide persistent handler owns these IDs.
+                # A stopped render copy serializes normally without adding a
+                # message-specific listener that could shadow it on refresh.
+                layout = Panel(self)
+                layout.stop()
+                await msg.edit(embed=embed, view=layout)
             await save(channel=cid, message=msg.id, enabled=True, preferences=prefs,
                        revision=revision,
                        refreshed=discord.utils.utcnow(), digest=digest, failure=None,
@@ -245,6 +274,8 @@ class Service:
             delay = 60
             try:
                 await self.bot.wait_until_ready()
+                if not self.register_view():
+                    raise RuntimeError("Panel registration unavailable")
                 if not initialized:
                     await asyncio.to_thread(store.setup)
                     initialized = True
@@ -258,7 +289,7 @@ class Service:
                     await self.publish(guild, disable=True, expected=cfg["revision"])
             except Exception as exc:
                 ref = uuid4().hex[:10]
-                LOG.warning("Panel refresh %s %s", ref, type(exc).__name__)
+                self.health.event("restoration_failed", ref=ref, failure=True, error=exc)
                 try:
                     await asyncio.to_thread(store.rows, """UPDATE pcl_staff_panel SET failure=%s
                         WHERE guild=%s RETURNING guild""", f"{type(exc).__name__} · {ref}", self.app.membership_guild_id())
@@ -384,15 +415,24 @@ def register(bot, app):
     async def panel(ctx, action=""):
         await service.command(ctx, action.lower())
 
+    async def connect():
+        service.register_view()
+
     async def startup():
-        if service.view not in bot.persistent_views:
-            bot.add_view(service.view)
+        service.register_view()
+        running = service.task is not None and not service.task.done()
         await service.ready()
+        if running:
+            service.wake.set()
 
     async def changed(*args):
         service.wake.set()
 
+    bot.add_listener(connect, "on_connect")
     bot.add_listener(startup, "on_ready")
+    bot.add_listener(startup, "on_resumed")
+    bot.add_listener(service.health.observe, "on_interaction")
+
     async def reaction(payload):
         if payload.message_id in (app.queue_message_id, getattr((app.ready_check or {}).get("message"), "id", None)):
             service.wake.set()

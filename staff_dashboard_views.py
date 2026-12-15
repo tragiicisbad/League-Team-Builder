@@ -1,5 +1,8 @@
 """Personal navigation. Shared messages only dispatch, never receive private edits."""
+import asyncio
+
 import discord
+from staff_dashboard_health import PREFIX
 
 MODULES = ("Queue", "Matches", "Players", "Tickets", "Verification", "OP.GG",
            "Moderation", "Statistics", "Activity", "Health", "Settings", "Refresh")
@@ -17,12 +20,38 @@ async def private(i, content=None, **kwargs):
     return await i.original_response()
 
 
-async def report(i, exc):
+async def report(i, exc, health=None):
     label = str(exc) if isinstance(exc, Denied) else "Operation interrupted. Refresh and check state before retrying."
     try:
         await private(i, f"{label} · Ref {i.id}")
-    except discord.HTTPException:
-        pass
+    except discord.HTTPException as error:
+        if health:
+            health.event("reply_failed", ref=i.id, failure=True, error=error)
+
+
+async def handle(service, i, scope, guard, callback, *, modal=False):
+    health = service.health
+    start = health.dispatch(i, scope)
+    stage = "ack"
+    try:
+        if not modal:
+            await i.response.defer(ephemeral=True, thinking=scope == "shared")
+            health.event("ack", ref=i.id, start=start, scope=scope)
+        stage = "authorization"
+        if modal:
+            # A modal must be the initial response. Leave time for a private
+            # denial if the live permission checks are slow.
+            await asyncio.wait_for(guard(), timeout=1.5)
+        else:
+            await guard()
+        stage = "modal_ack" if modal else "callback"
+        await callback()
+        if modal:
+            health.event("ack", ref=i.id, start=start, scope=scope)
+        health.event("success", ref=i.id, start=start, scope=scope)
+    except Exception as exc:
+        health.event(stage + "_failed", ref=i.id, start=start, failure=True, error=exc, scope=scope)
+        await report(i, exc, health)
 
 
 def card(title, body=""):
@@ -57,13 +86,8 @@ class Page(discord.ui.View):
         return await self.service.authorize(self.guild, self.actor, self.admin, None if self.setup else i)
 
     async def run(self, i, callback, *args, immediate=False):
-        try:
-            if not immediate:
-                await i.response.defer(ephemeral=True, thinking=False)
-            await self.guard(i)
-            await callback(i, *args)
-        except Exception as exc:
-            await report(i, exc)
+        await handle(self.service, i, "private", lambda: self.guard(i),
+                     lambda: callback(i, *args), modal=immediate)
 
     def button(self, title, callback, row=None, *, immediate=False, danger=False):
         b = discord.ui.Button(label=title, row=row, style=discord.ButtonStyle.danger if danger else
@@ -126,7 +150,7 @@ class Panel(discord.ui.View):
     def __init__(self, service, *, actor=None):
         persistent = actor is None
         self.actor = actor
-        prefix = "pcl:staff:v1:" if persistent else "pcl:personal:" + str(actor) + ":"
+        prefix = PREFIX if persistent else "pcl:personal:" + str(actor) + ":"
         super().__init__(timeout=None if persistent else 450)
         self.service = service
         for n, name in enumerate(MODULES):
@@ -138,7 +162,7 @@ class Panel(discord.ui.View):
             options=[discord.SelectOption(label=x) for x in ("Open queue", "Find player", "Unclaimed tickets",
                      "Review OP.GG", "Returning players", "Queue penalties", "Diagnostics", "History", "Action log",
                      "Awaiting staff", "Exceptions", "Cleanup", "Rank review")])
-        quick.callback = lambda i: self.dispatch(i, i.data["values"][0])
+        quick.callback = lambda i: self.dispatch(i, None)
         self.add_item(quick)
         if not persistent:
             b = discord.ui.Button(label="Close", row=3)
@@ -146,15 +170,20 @@ class Panel(discord.ui.View):
             self.add_item(b)
 
     async def dispatch(self, i, name):
-        try:
-            if self.actor and (self.actor != i.user.id or self.is_finished()):
+        shared = self.actor is None
+
+        async def guard():
+            if not shared and (self.actor != i.user.id or self.is_finished()):
                 raise Denied("Session expired or owned by another user.")
-            await i.response.defer(ephemeral=True, thinking=self.actor is None)
-            guild = i.guild
-            await self.service.authorize(guild, i.user.id, False, i, shared=self.timeout is None)
-            if name == "Close":
+            await self.service.authorize(i.guild, i.user.id, False, i, shared=shared)
+
+        async def open_page():
+            if name == "Close" and not shared:
                 self.stop()
                 return await i.edit_original_response(content="Session closed.", embed=None, view=None)
-            await self.service.open(i, guild, name)
-        except Exception as exc:
-            await report(i, exc)
+            # Read the per-interaction selection after ACK. Select.values is
+            # mutable on the single shared view during concurrent clicks.
+            target = name if name is not None else i.data["values"][0]
+            await self.service.open(i, i.guild, target)
+
+        await handle(self.service, i, "shared" if shared else "private", guard, open_page)
