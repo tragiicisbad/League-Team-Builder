@@ -44,3 +44,7 @@ The optional `bot.staff_dashboard_seasonal_titles` provides async `read(guild, s
 ## Acceptance in an isolated guild
 
 Use fictional players and a disposable database. Check desktop and mobile profile links, five tabs, empty records, season menus, page navigation, repeat winners, requester denial and timeouts. Check 19 versus 20 games, one holder after a tie, transfer, rollback, departure, return and 49 versus 48 official GP with no recoverable rosters. Confirm a recovery reversal leaves GP unchanged. Confirm the managed post keeps its ID. Verify moderator denial, closed DMs, expired and stale confirmations, new season maxima, three season archives and a single editable ceremony without notifications. Test interruption before commit and restart. Live acceptance and release require separate approval.
+
+## PCL Wrapped at rollover
+
+Review the [Wrapped pre-rollover checks](pcl-wrapped.md) before the next authorized season boundary. The same transaction freezes eligible placements before reset and starts prospective collection afterwards. Existing season preview and title rules remain authoritative. No automatic announcement or release occurs. Use the separate Administrator confirmation after verification.

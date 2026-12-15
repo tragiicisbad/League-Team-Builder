@@ -134,6 +134,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
+#### 70xrightt-stats-season-acceptance-01 — Private Wrapped pilot
+- Status — Live acceptance
+- Goal — Validate owner-only stories, admin-only synthetic preview and manual release on Discord desktop and mobile.
+- Done when — Complete the [isolated checks](../docs/pcl-wrapped.md), including prior releases, withdrawal, redeployment, permission changes, attachment privacy and coverage checks before an authorized rollover.
+- Notes — No automatic release or historical backfill. Production rollout, rollover and announcement need separate authorization.
+
 #### 70xrightt-seasonal-titles-acceptance-01 — Verify seasonal standings and archives
 - Status — Isolated desktop and mobile acceptance pending.
 - Goal — Compare official GP across winrates, profiles, titles and private player audit. Check incomplete membership, peak streak rollback, rollover, archive integrity, publication permissions and dashboard integration.

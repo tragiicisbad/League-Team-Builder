@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-stats-season-01 — PCL Wrapped
-- Owner and branch — @70xrightt • 70xrightt-stats-season-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Private season recaps, prospective observations, release controls, graphics, minimal registration, season and dashboard hooks, documentation and tests.
-- Handoff — Preserve official standings and title rules, command directory and private UI. No live publication or rollover.
-
 ## 70xrightt-directory-setup-01 — Existing directory adoption and staff role policy
 - Owner and branch — @70xrightt • 70xrightt-directory-setup-01
 - Status and last update — In progress • 2026-12-15
