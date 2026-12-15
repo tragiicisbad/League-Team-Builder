@@ -25,3 +25,7 @@ All three teammates and their AI assistants can edit these Markdown files. For a
 - For native ticket configuration and deployment diagnosis, use the [Railway ticket handoff](../docs/railway-ticket-handoff.md).
 - Check `website/README.md` before changing the site. Include relevant files under `frontend/` and `website/` in your claim.
 - Run relevant tests from `tests/`. For frontend changes run `npm run build` in `frontend/`. Record skipped checks and why.
+
+## Discord command changes
+
+New and changed commands must include reviewed [directory metadata](../docs/command-directory.md) for category, access, description, argument examples, feature conditions and destructive impact or explicit exclusion. Update this information with permission and behavior changes. Run `python -m unittest discover -s tests -p test_command_directory.py` and resolve unclassified registrations before merging. Never maintain a separate Discord message list.

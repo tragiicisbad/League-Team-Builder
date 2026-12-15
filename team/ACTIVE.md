@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-command-directory-01 — Managed command directories
-- Owner and branch — @70xrightt • 70xrightt-command-directory-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Directory modules, command inventory, setup and sync, narrow bot.py registration and dashboard settings and alerts, tests and documentation.
-- Handoff — Preserve merged UI and voice features. Verify registration and private permissions offline.
