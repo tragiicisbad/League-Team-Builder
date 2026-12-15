@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import re
 
 import discord
+import self_management as self_mgmt
 from discord.ext import commands
 import psycopg
 

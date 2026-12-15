@@ -1,6 +1,7 @@
 """Private player and account workflows, using the same views as the bot commands."""
 import asyncio
 import discord
+import self_management as self_mgmt
 import database
 import opgg_management as links
 import opgg_submissions as submissions

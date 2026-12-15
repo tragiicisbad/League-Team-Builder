@@ -28,6 +28,7 @@ from weakref import WeakValueDictionary
 
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
+import self_management as self_mgmt
 import psycopg
 import riot_integration as riot
 import return_state

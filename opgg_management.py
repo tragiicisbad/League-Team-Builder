@@ -11,6 +11,7 @@ import re
 from uuid import uuid4
 
 import discord
+import self_management as self_mgmt
 from discord.ext import commands
 import psycopg
 
