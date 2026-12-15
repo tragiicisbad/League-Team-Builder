@@ -25,6 +25,12 @@ No new variables or Discord permissions are required. After merge and deployment
 
 For rollback, cancel pending countdowns in Discord while controls are available. Allow committed archives and cleanup to finish where safe. With authorization, stop the updated worker and redeploy the previous approved revision against the same database. Preserve the additive table and all archives. Older code does not process countdowns, but can still resume committed cleanup. Uncancelled timers can become overdue and will be revalidated on upgrade. Disabling only the panel does not stop recovery. For an emergency pause use the full service disable procedure below.
 
+## Inactivity reminder rollout
+
+Ticket setup adds `native_ticket_waits` and reuses the management checkpoint in `native_ticket_management`. No extra service or required variable is needed. See [player inactivity reminders](native-tickets.md#player-inactivity-reminders) for the four optional worker settings and isolated checks. Leave `NATIVE_TICKETS_INACTIVE_CLOSE_ENABLED=false` pending policy approval. There is no backfill. Only explicit **Await Player** actions schedule reminders.
+
+For rollback, put active waits on hold before reverting to the prior approved worker. Preserve both tables. The previous worker does not process waits. Unpaused deadlines may be overdue on re-upgrade. Existing committed archive and deletion jobs remain independent of the reminder flag.
+
 ## From deployment to command execution
 
 1. [Procfile](../Procfile) declares `worker: python bot.py`. Confirm the actual Railway start command, as a service setting can override the repository. [requirements.txt](../requirements.txt) pins `discord.py==2.7.1` and includes `psycopg[binary]` and `python-dotenv`. The bot loads its token and sync setting in `bot.py` and connects to Discord with `bot.run(TOKEN)`.
@@ -146,7 +152,8 @@ SELECT object_name, to_regclass(object_name) IS NOT NULL AS visible_on_search_pa
 FROM unnest(ARRAY[
     'players', 'pcl_membership', 'native_ticket_panels', 'native_tickets',
     'native_tickets_one_active', 'native_ticket_transcript_parts',
-    'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'native_ticket_completion', 'ticket_intake',
+    'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'native_ticket_completion', 'native_ticket_management',
+    'native_ticket_waits', 'ticket_intake',
     'ticket_profiles', 'ticket_profile_sources', 'ticket_review_reasons',
     'ticket_activity', 'signup_test_sessions'
 ]) AS expected(object_name);

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-tickets-reminders-01 — Player inactivity reminders
+- By — @70xrightt • 70xrightt-tickets-reminders-01
+- Changed — Claimants can request a player response, pause for staff or hold a ticket. Durable 24-hour and 48-hour reminders check for replies and review blockers. The optional 72-hour closure remains disabled by default.
+- Verified — 208 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL exercised restart recovery, reminder deduplication, review blocking and private archival with simulated Discord.
+- Follow-up — Run [isolated reminder acceptance](../docs/native-tickets.md#isolated-reminder-acceptance). Obtain team approval before enabling inactivity closure.
+
 ## 2026-12-14 — 70xrightt-tickets-lifecycle-01 — Staff ticket management
 - By — @70xrightt • 70xrightt-tickets-lifecycle-01
 - Changed — Current claimants can release, transfer or rename a ticket. Confirmed closures can include a staff-only reason. Recovery reconciles interrupted renames without repeating them.
