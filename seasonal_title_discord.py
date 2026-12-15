@@ -172,7 +172,7 @@ async def collection(view):
         )
 
 
-class BoardView(pcl_ui.Integrated, AnalyticsView):
+class BoardView(AnalyticsView):
     def __init__(self, ctx, mode, target=None):
         super().__init__(ctx.author.id, records=[])
         self.guild = ctx.guild

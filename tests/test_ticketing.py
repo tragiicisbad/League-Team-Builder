@@ -1253,6 +1253,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TicketError, "pending"):
             await self.service.restore(self.guild, pending)
         self.assertEqual(len(archive.uploads), 1)
+        self.assertIn("Verification Progress", archive.uploads[0])
         self.assertIn("Original transcript text", archive.uploads[0])
         self.assertIn("Test Owner (30)", archive.uploads[0])
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
@@ -1270,6 +1271,24 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({"Ticket created", "Ticket claimed", "Transcript archival failure", "Ticket closed"} <= event_titles)
         with self.assertRaises(TicketError):
             await restarted.close(staff, ticket)
+
+    async def test_legacy_signup_restores_once_and_respects_disable(self):
+        from ticketing import PANEL_MARKER
+        channel = self.guild.channels[11]
+        mid = self.store.panel(10)
+        post = await channel.fetch_message(mid)
+        await post.edit(embed=discord.Embed().set_footer(text=PANEL_MARKER))
+        with patch.object(post, "edit", wraps=post.edit) as edit:
+            await self.service.restore_panel(self.guild)
+            await self.service.restore_panel(self.guild)
+            edit.assert_awaited_once()
+        self.assertEqual(self.store.panel(10), mid)
+        self.assertTrue(pcl_ui.marked(post, PANEL_MARKER))
+        self.assertFalse(post.control("create").disabled)
+        await self.service.manage_panel(self.admin, "disable")
+        await self.service.restore_panel(self.guild)
+        self.assertIn("paused", pcl_ui.text(post))
+        self.assertEqual(len(channel.messages), 1)
 
     async def test_panel_disable_leaves_existing_tickets(self):
         ticket = await self.create_ticket()

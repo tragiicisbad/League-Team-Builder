@@ -84,7 +84,7 @@ intents.reactions = True
 intents.members = True
 intents.voice_states = True
 
-bot = commands.Bot(command_prefix="!", intents=intents)
+bot = commands.Bot(command_prefix="!", intents=intents, help_command=pcl_ui.Help())
 result_lock = asyncio.Lock()
 team_generation_lock = asyncio.Lock()
 tournament_service = None
@@ -1242,8 +1242,9 @@ def shared_top_two_role(highest_player, second_highest_player):
 
 
 def clean_player_line(player):
+    name = discord.utils.escape_markdown(" ".join(str(player["name"]).split())[:40])
     if active_queue_type == "mayram":
-        return f"🔥 **{player['name']}** — **{player['rating']} Mayrams MMR**"
+        return f"🔥 **{name}** — **{player['rating']} Mayrams MMR**"
     """
     Compact queue line to prevent Discord embeds from cutting off around 7-8 players.
     Format:
@@ -1263,33 +1264,14 @@ def clean_player_line(player):
         forced_fill_text = " • 2600+ Fill"
 
     return (
-        f"{rank_emoji(current_rank)} **{player['name']}** — "
+        f"{rank_emoji(current_rank)} **{name}** — "
         f"{role_emoji(player['primary_role'])}/{role_emoji(player['secondary_role'])} — "
         f"**{current_overall}**{avoid_text}{forced_fill_text}"
     )
 
 
 def clean_waitlist_line(index, player):
-    if active_queue_type == "mayram":
-        return f"**#{index}** {clean_player_line(player)}"
-    avoided_role = player.get("avoided_role", "None")
-
-    avoid_text = ""
-    if avoided_role != "None":
-        avoid_text = f" • Avoid {role_emoji(avoided_role)}"
-
-    current_overall = calculate_overall_from_selected_roles(player)
-    current_rank = rank_for_rating(current_overall)
-
-    forced_fill_text = ""
-    if player.get("forced_fill_secondary"):
-        forced_fill_text = " • 2600+ Fill"
-
-    return (
-        f"**#{index}** {rank_emoji(current_rank)} **{player['name']}** — "
-        f"{role_emoji(player['primary_role'])}/{role_emoji(player['secondary_role'])} — "
-        f"**{current_overall}**{avoid_text}{forced_fill_text}"
-    )
+    return f"**#{index}** {clean_player_line(player)}"
 
 
 def clean_assigned_line(player):
@@ -1592,31 +1574,6 @@ async def send_embed(ctx, title, description, color):
 
 
 # Queue message builders and queue-post lifecycle.
-def add_queue_chunks(embed, title, lines, chunk_size=5):
-    """
-    Discord embed fields have size limits.
-    Keeping each player on one compact line and splitting into chunks prevents cutoffs.
-    """
-    if not lines:
-        embed.add_field(name=title, value="No players.", inline=False)
-        return
-
-    for index in range(0, len(lines), chunk_size):
-        chunk = lines[index:index + chunk_size]
-        start_number = index + 1
-        end_number = index + len(chunk)
-
-        field_title = title
-        if len(lines) > chunk_size:
-            field_title = f"{title} #{start_number}-{end_number}"
-
-        embed.add_field(
-            name=field_title,
-            value="\n".join(chunk),
-            inline=False
-        )
-
-
 def build_queue_embed():
     size = len(player_queue)
     state = "Locked • Waitlist open" if queue_locked else (
@@ -1630,7 +1587,7 @@ def build_queue_embed():
         colour=queue_color())
     roster = [f"`{n:02}` {clean_player_line(player)}" for n, player in enumerate(player_queue.values(), 1)]
     roster.extend(f"`{n:02}` Available" for n in range(size+1, MAX_QUEUE_SIZE+1))
-    add_queue_chunks(embed, "Players", roster, chunk_size=5)
+    embed.add_field(name="Players", value="\n".join(roster))
     if size:
         ratings = [player["rating"] for player in player_queue.values()]
         embed.add_field(name="Ratings", value=f"Average {round(sum(ratings)/size)} • High {max(ratings)} • Low {min(ratings)}")
@@ -1641,7 +1598,7 @@ def build_queue_embed():
     if len(waiting) > len(lines):
         lines.append(f"+ {len(waiting)-len(lines)} more in order")
     embed.add_field(name=f"Waitlist · {len(waiting)}", value="\n".join(lines) or "No players waiting.")
-    embed.set_footer(text="Join below or react ✅. At ten, everyone confirms within five minutes. "
+    embed.set_footer(text="Join on the signup post or react ✅. At ten, everyone confirms within five minutes. "
                           "Confirmed players keep priority after a timeout. Activity resets the one-hour idle timer.")
     return embed
 
@@ -1850,6 +1807,8 @@ async def restore_match_result_buttons():
 
 
 class QueueTeamsView(discord.ui.View):
+    primary_row = True
+
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -3572,13 +3531,6 @@ async def on_ready():
     start_native_tickets()
     start_membership_monitor()
     opgg_submission_service.start()
-    await restore_queue_snapshot()
-    if season_standings_board is None:
-        season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
-    season_standings_board.start()
-    if riot.enabled() or os.getenv("WEBSITE_ENABLED", "false").lower() == "true":
-        await start_tournament_service()
-
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView())
         bot.add_view(ReadyControls())
@@ -3586,6 +3538,13 @@ async def on_ready():
         bot.add_view(QueueLauncherView())
         bot.add_view(MatchResultView())
         persistent_views_registered = True
+    await restore_queue_snapshot()
+    if season_standings_board is None:
+        season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
+    season_standings_board.start()
+    if riot.enabled() or os.getenv("WEBSITE_ENABLED", "false").lower() == "true":
+        await start_tournament_service()
+
     await ensure_queue_launcher()
     await restore_match_result_buttons()
 
@@ -4303,7 +4262,7 @@ async def send_analytics(ctx, view):
         view.render()
         view.message = await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
     else:
-        view.message = await ctx.send(embed=view.render(), view=view, allowed_mentions=discord.AllowedMentions.none())
+        view.message = await ctx.send(**pcl_ui.card(view.render(), view))
 
 
 async def build_player_analytics(member, player, actor_id, *, initial="Overview"):
@@ -4532,7 +4491,10 @@ async def on_raw_reaction_remove(payload):
 
 @bot.command(name="queue")
 async def show_queue(ctx):
-    await ctx.send(**pcl_ui.card(build_queue_embed(), content=f"[Open live signup](https://discord.com/channels/{ctx.guild.id}/{queue_channel_id}/{queue_message_id})"))
+    if not queue_message_id or not ctx.guild:
+        return await ctx.send("No active signup here. Check the game launcher in the server.")
+    link = f"https://discord.com/channels/{ctx.guild.id}/{queue_channel_id}/{queue_message_id}"
+    await ctx.send(**pcl_ui.card(build_queue_embed(), content=f"[Open live signup]({link})"))
 
 
 @bot.command()
@@ -4541,18 +4503,21 @@ async def waitlist(ctx):
         await send_embed(ctx, "Waitlist", "No players are currently waiting.", COLOR_QUEUE)
         return
 
-    lines = [
-        clean_waitlist_line(index, player)
-        for index, player in enumerate(waitlist_queue.values(), start=1)
-    ]
+    panel = queue_message_id
 
-    embed = discord.Embed(
-        title=f"Waitlist ({len(waitlist_queue)})",
-        description="\n".join(lines),
-        color=COLOR_QUEUE
-    )
-
-    await ctx.send(**pcl_ui.card(embed=embed))
+    async def build(page):
+        players = list(waitlist_queue.values())
+        offset = (page-1)*10
+        if panel != queue_message_id or offset >= len(players):
+            return None
+        lines = [clean_waitlist_line(n, player)
+                 for n, player in enumerate(players[offset:offset+10], offset+1)]
+        return discord.Embed(title=f"Waitlist • {len(players)} waiting • Page {page}",
+                             description="\n".join(lines), colour=pcl_ui.TEAL)
+    view = pcl_ui.Pager(ctx.author.id, 1, build) if len(waitlist_queue) > 10 else None
+    message = await ctx.send(**pcl_ui.card(await build(1), view))
+    if view:
+        view.message = message
 
 
 @bot.command()
@@ -6918,7 +6883,7 @@ async def winrate_page(ctx, page=1):
     async def build(target):
         return build_winrate_embed(page=target)
     embed.remove_footer()
-    view = pcl_ui.Rankings(ctx.author.id, max(page, 1), build)
+    view = pcl_ui.Pager(ctx.author.id, max(page, 1), build)
     view.message = await ctx.send(**pcl_ui.card(embed, view))
 
 
@@ -7046,7 +7011,7 @@ async def leaderboard_page(ctx, page=1):
         return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
     if not embed:
         return await ctx.send(f"No eligible players on page {page}. Minimum {MIN_LEADERBOARD_GAMES} games required.")
-    view = pcl_ui.Rankings(ctx.author.id, page, build)
+    view = pcl_ui.Pager(ctx.author.id, page, build)
     view.message = await ctx.send(**pcl_ui.card(embed, view))
 
 

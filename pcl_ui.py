@@ -1,4 +1,5 @@
 """Native PCL layouts. Keep controllers in charge of checks, timers and state."""
+import asyncio
 import copy
 import hashlib
 import json
@@ -6,6 +7,7 @@ import re
 
 import discord
 from discord import ui
+from discord.ext import commands
 
 TEAL = 0x27B6A9
 BLUE = 0x3976D4
@@ -112,6 +114,8 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
         box.add_item(first)
     view.add_item(box)
     controls = rows(controller)
+    if controls and getattr(controller, "primary_row", False):
+        box.add_item(controls.pop(0))
     if actions:
         controls = []
         for item in controller.children:
@@ -133,11 +137,26 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
                 box = ui.Container(accent_colour=TEAL)
                 view.add_item(box)
                 team_box = False
-            box.add_item(ui.TextDisplay(f"**{title}**\n{field.value}" if title != "\u200b" else field.value))
+            display = ui.TextDisplay(f"**{title}**\n{field.value}" if title != "\u200b" else field.value)
+            target = getattr(controller, "field_actions", {}).get(title)
+            accessory = next(((row, button) for row in controls for button in row.children
+                              if target and button.custom_id == target and not button.disabled), None)
+            if accessory:
+                row, button = accessory
+                row.remove_item(button)
+                if not row.children:
+                    controls.remove(row)
+                box.add_item(ui.Section(display, accessory=button))
+            else:
+                box.add_item(display)
     if embed and embed.footer.text and embed.footer.text != marker:
         box.add_item(ui.TextDisplay("-# " + embed.footer.text))
     if controls:
-        box.add_item(ui.Separator())
+        if split and len(view.children) > 1 and box.accent_colour in (BLUE, RED):
+            box = ui.Container(accent_colour=TEAL)
+            view.add_item(box)
+        else:
+            box.add_item(ui.Separator())
         for row in controls:
             box.add_item(row)
     if view.content_length() > 4000:
@@ -180,8 +199,10 @@ def result_controls(message, controller=None):
     restored = ui.LayoutView.from_message(message)
     for box in restored.children:
         for item in box.children:
-            if isinstance(item, ui.ActionRow):
+            if isinstance(item, ui.ActionRow) and any(b.is_dispatchable() for b in item.children):
                 box.remove_item(item)
+    if not restored.children[-1].children and not controller:
+        restored.remove_item(restored.children[-1])
     for row in rows(controller):
         restored.children[-1].add_item(row)
     restored.stop()
@@ -189,29 +210,41 @@ def result_controls(message, controller=None):
 
 
 
-class Rankings(View):
-    """Private control ownership on a public, read-only standings message."""
+class Pager(View):
+    """Only the requester may navigate a read-only message."""
     def __init__(self, owner, page, build):
         super().__init__(timeout=300)
         self.owner, self.page, self.build = owner, page, build
+        self.lock = asyncio.Lock()
         self.previous.disabled = page == 1
         self.message = None
 
     async def change(self, interaction, direction):
         if interaction.user.id != self.owner or self.is_finished():
-            return await interaction.response.send_message("Open your own standings to navigate.", ephemeral=True)
+            return await interaction.response.send_message("Open your own copy to navigate.", ephemeral=True)
         await interaction.response.defer()
+        async with self.lock:
+            if not self.is_finished():
+                await self.navigate(interaction, direction)
+
+    async def navigate(self, interaction, direction):
         target = max(1, self.page + direction)
         try:
             embed = await self.build(target)
         except Exception:
-            return await interaction.followup.send("Standings unavailable. Try again shortly.", ephemeral=True)
-        if not embed or not embed.fields or embed.fields[0].name == "No eligible players yet":
-            return await interaction.followup.send("No more eligible players.", ephemeral=True)
-        self.page = target
-        self.previous.disabled = target == 1
+            return await interaction.followup.send("This page is unavailable. Try again shortly.", ephemeral=True)
+        if not embed or (embed.fields and embed.fields[0].name == "No eligible players yet"):
+            return await interaction.followup.send("You’re on the last page.", ephemeral=True)
         embed.remove_footer()
-        await interaction.edit_original_response(**card(embed, self, edit=True))
+        previous = self.previous.disabled
+        self.previous.disabled = target == 1
+        try:
+            await interaction.edit_original_response(**card(embed, self, edit=True))
+        except discord.HTTPException:
+            self.previous.disabled = previous
+            await interaction.followup.send("Couldn’t update this page. Please retry.", ephemeral=True)
+            return
+        self.page = target
 
     @ui.button(label="Previous")
     async def previous(self, interaction, button):
@@ -230,3 +263,23 @@ class Rankings(View):
             except discord.HTTPException:
                 pass
 
+
+class Help(commands.DefaultHelpCommand):
+    """Keep discord.py's command discovery, checks, aliases and signatures."""
+    async def send_pages(self):
+        pages = self.paginator.pages
+
+        async def build(page):
+            if 1 <= page <= len(pages):
+                return discord.Embed(title=f"PCL | Commands • {page}/{len(pages)}",
+                                     description=pages[page-1], colour=TEAL)
+
+        first = await build(1)
+        if not first:
+            return
+        destination = self.get_destination()
+        if len(pages) == 1:
+            await destination.send(**card(first))
+        else:
+            view = Pager(self.context.author.id, 1, build)
+            view.message = await destination.send(**card(first, view))

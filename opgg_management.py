@@ -534,7 +534,7 @@ class MissingTracker(StaffSession):
         if visible:
             picker = discord.ui.Select(placeholder="Select a missing player", row=1, options=[
                 discord.SelectOption(label=self.members[uid].display_name[:100], value=str(uid),
-                                     description=f"Discord ID {uid}", default=uid == self.selected)
+                                     description=getattr(self.members[uid], "name", None), default=uid == self.selected)
                 for uid, _ in visible
             ])
 

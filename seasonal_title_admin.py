@@ -37,7 +37,7 @@ async def publish(ctx, board):
     return "Ceremony published."
 
 
-class Private(pcl_ui.Integrated, AnalyticsView):
+class Private(AnalyticsView):
     def __init__(self, ctx, pages):
         super().__init__(ctx.author.id, records=[])
         self.ctx = ctx

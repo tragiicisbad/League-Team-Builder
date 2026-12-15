@@ -441,7 +441,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
         if ratings:
             next_step = "Ratings assigned. Staff verification is pending."
         elif not signed_up:
-            next_step = "Click **Sign Up** below to register your preferred roles."
+            next_step = "Select **Sign Up** to register your preferred roles."
         elif valid or approved:
             next_step = "Profile received. Staff will review the submitted account."
         else:
@@ -523,6 +523,8 @@ class ReturnLauncher(pcl_ui.View):
 
 
 class TicketView(pcl_ui.View):
+    field_actions = {"Next step": "pcl:tickets:signup:register"}
+
     def __init__(self, service):
         super().__init__(timeout=None)
         self.service = service

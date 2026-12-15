@@ -210,7 +210,7 @@ class PlayerView(AnalyticsView):
         if self.tab == titles.TAB:
             await interaction.response.defer()
             embed = await titles.collection(self)
-            return await interaction.edit_original_response(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
+            return await interaction.edit_original_response(**self.page_payload(embed))
         if self.tab not in (TAB, "Overview"):
             return await super().update(interaction)
         await interaction.response.defer()
@@ -238,7 +238,7 @@ class PlayerView(AnalyticsView):
                 embed.add_field(name="OP.GG", value="Not linked", inline=True)
         else:
             embed = await self.relationships()
-        await interaction.edit_original_response(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
+        await interaction.edit_original_response(**self.page_payload(embed))
 
     async def relationships(self):
         uid, other = self.member.id, self.other.id if self.other else None
