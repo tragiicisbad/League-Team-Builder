@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, approved_profile_urls
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
+from opgg_submissions import register_submission_commands
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
 from database import (
@@ -3377,6 +3378,7 @@ async def on_ready():
     riot.setup()
     start_native_tickets()
     start_membership_monitor()
+    opgg_submission_service.start()
     await restore_queue_snapshot()
     if season_standings_board is None:
         season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
@@ -7001,4 +7003,5 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
+opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 bot.run(TOKEN)

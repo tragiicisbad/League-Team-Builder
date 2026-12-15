@@ -12,6 +12,7 @@ from discord.ext import commands
 
 import opgg_management as management
 import profile_accounts
+from opgg_submissions import setup_submission_storage
 from test_profile_accounts import ProfileAccountsConnection, ProfileAccountsCursor
 from ticket_activity import setup_activity
 
@@ -68,6 +69,7 @@ class ManagementStorageTests(unittest.TestCase):
                     (8, 'Another Guild', 'https://private.example');""")
             profile_accounts.setup_approved_profiles(conn)
             setup_activity(conn)
+            setup_submission_storage(conn)
         for module in (management, profile_accounts):
             patcher = patch.object(module, "connect", self.connect)
             patcher.start()

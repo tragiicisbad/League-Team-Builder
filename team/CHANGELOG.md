@@ -15,6 +15,11 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Changed — Bold captain names, plain PCL ranks and linked Solo/Duo labels from approved OP.GG profiles. Draft-only snapshot with a three-second network budget and N/A fallback. No changes to stored ratings, approvals or team selection.
 - Verified — Python compilation and eight offline draft rank tests passed using a socket-free Windows event loop harness. Package downloads were unavailable, so the discord.py regression suite still needs to run.
 - Follow-up — Check real English OP.GG responses, link revocation, full rosters, mobile wrapping and both confirmations in an isolated guild before rollout.
+## 2026-12-14 — 70xrightt-opgg-submissions-01 — Collect OP.GG submissions from verified players
+- By — @70xrightt • 4fa6ba9
+- Changed — Added opt-in consent-based submissions, private staff review, progress and status views, and recovery of Missing OP.GG access from verified membership and approved public accounts.
+- Verified — 180 Python tests, frontend regression, compilation, diff checks, and isolated PostgreSQL schema, concurrent review, approval invalidation and audit checks passed.
+- Follow-up — Run the [isolated Discord walkthrough](../docs/opgg-submissions.md) before enabling the feature in production.
 
 ## 2026-12-14 — 70xrightt-winrates-links-01 — Link approved OP.GG profiles in #winrates
 - By — @70xrightt • 75e9c83

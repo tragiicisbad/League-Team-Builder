@@ -161,6 +161,10 @@ def missing_profiles(verified_ids, guild_id):
                     EXISTS (SELECT 1 FROM ticket_profiles e WHERE e.ticket_id = t.id AND e.game_name IS NOT NULL)
                     OR EXISTS (SELECT 1 FROM staff_opgg_evidence s WHERE s.ticket_scope = t.id AND s.player_id = t.owner_id)
                 )""", (guild_id, missing)).fetchall()}
+        if missing and conn.execute("SELECT to_regclass('opgg_player_submissions') IS NOT NULL").fetchone()[0]:
+            evidence.update(row[0] for row in conn.execute("""SELECT player_id FROM opgg_player_submissions
+                WHERE guild_id = %s AND player_id = ANY(%s) AND status = 'pending'""",
+                                                          (guild_id, missing)).fetchall())
     return len(rows), [(uid, uid in evidence) for uid in missing]
 
 
