@@ -34,14 +34,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 
 ### Medium priority
 
-#### 70xrightt-stats-boards-01 — Interactive Leaderboard Overhaul
-- Status — Planned
-- Priority — Medium to high • First in the medium group
-- Goal — Modernize overall rating and individual Top, Jungle, Mid, ADC and Support boards. Include highest win rate, most wins, most games played, most improved players and current winning streaks.
-- Views — Integrate season selection, configurable minimum-game filters, sorting and pagination inside each Components V2 leaderboard container. Show weekly ranking movement and previous-season snapshots only where reliable stored snapshots support them.
-- Done when — Rankings use authoritative statistics and consistent active membership requirements. Filters leave official standings, title eligibility and ownership unchanged. Omit or label missing history without reconstructing it. Keep historical records intact.
-- Dependencies — Coordinate `season_standings.py`, `membership.py`, the existing Discord boards, seasonal archives and Wrapped tracking. Preserve private recap boundaries.
-- Open decisions — Define improvement, default minimums, ties for new views and the weekly snapshot schedule.
 
 #### 70xrightt-queue-substitution-01 — Player Substitution System
 - Status — Planned

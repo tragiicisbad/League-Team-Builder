@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-stats-boards-01 — Interactive Leaderboard Overhaul
+- Owner and branch — @cxal-dev • cxal-dev/70xrightt-stats-boards-01
+- Status and last update — In progress • 2026-12-15
+- Scope — V1 current season overall and role views, sorting, minimum games, private rank, approved OP.GG and public profile links. bot.py leaderboard only, leaderboard helpers, website/index.html and website/static, command metadata, docs and tests. Excludes voice work.
+- Handoff — Check privacy, eligibility and Discord limits. Defer archives, movement, improvement and streaks.
