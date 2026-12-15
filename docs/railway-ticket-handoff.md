@@ -271,7 +271,7 @@ Never send a token, resolved DSN, environment dump, private ticket URL, ticket t
 | --- | --- |
 | `!testsignup help` | Shows usage; no session created. |
 | `!testsignup fresh` | Empty signup and OP.GG checklist. Complete **Sign Up** and submit a fictional profile in both orders across separate attempts. |
-| `!testsignup fill` | Secondary Fill routes the calculator to manual review. |
+| `!testsignup fill` | Select Platinum I with Secondary Fill. Expect Mid at 1900 and all other roles, including avoided Jungle, at Platinum III (1700). Check all five modal defaults, override one lane and change the peak to regenerate suggestions. |
 | `!testsignup unranked` | Simulated lack of qualifying Solo/Duo history triggers manual ticket review. |
 | `!testsignup multiple` | Distinct fictional accounts trigger manual review. |
 | `!testsignup mid bot jungle` | Custom role arguments produce Mid, ADC and Jungle. |
