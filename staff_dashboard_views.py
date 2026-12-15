@@ -1,0 +1,150 @@
+"""Personal navigation. Shared messages only dispatch, never receive private edits."""
+import asyncio
+
+import discord
+import staff_dashboard_storage as store
+
+MODULES = ("Queue", "Matches", "Players", "Tickets", "Verification", "OP.GG",
+           "Moderation", "Statistics", "Activity", "Health", "Settings", "Refresh")
+
+
+class Denied(Exception):
+    """Only use with fixed, safe instructions."""
+
+
+async def private(i, content=None, **kwargs):
+    kwargs.update(ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    if i.response.is_done():
+        return await i.followup.send(content, wait=True, **kwargs)
+    await i.response.send_message(content, **kwargs)
+    return await i.original_response()
+
+
+async def report(i, exc):
+    label = str(exc) if isinstance(exc, Denied) else "Operation interrupted. Refresh and check state before retrying."
+    try:
+        await private(i, f"{label} · Ref {i.id}")
+    except discord.HTTPException:
+        pass
+
+
+def card(title, body=""):
+    return discord.Embed(title=title[:240], description=body[:3950] or None, colour=0x27B6A9)
+
+
+class Form(discord.ui.Modal):
+    def __init__(self, page, title, fields, submit):
+        super().__init__(title=title, timeout=300)
+        self.page, self.submit = page, submit
+        for name, default in fields:
+            self.add_item(discord.ui.TextInput(label=name, default=default, required=not name.endswith("?"),
+                                               max_length=120))
+
+    async def on_submit(self, i):
+        await self.page.run(i, self.submit, *(x.value.strip() for x in self.children))
+
+
+class Page(discord.ui.View):
+    def __init__(self, service, guild, actor, module, *, admin=False, setup=False, parent=None):
+        super().__init__(timeout=450)
+        self.service, self.guild, self.actor, self.module = service, guild, actor, module
+        self.admin, self.setup, self.parent = admin, setup, parent
+        self.app = service.app
+        self.embed = card("PCL · " + module)
+        self.refresh = lambda i: service.open(i, guild, module)
+        self.spent = False
+
+    async def guard(self, i):
+        if i.user.id != self.actor or self.is_finished() or i.is_expired():
+            raise Denied("Session expired or owned by another user.")
+        return await self.service.authorize(self.guild, self.actor, self.admin, None if self.setup else i)
+
+    async def run(self, i, callback, *args, immediate=False):
+        try:
+            if not immediate:
+                await i.response.defer(ephemeral=True, thinking=False)
+            await self.guard(i)
+            await callback(i, *args)
+        except Exception as exc:
+            await report(i, exc)
+
+    def button(self, title, callback, row=None, *, immediate=False, danger=False):
+        b = discord.ui.Button(label=title, row=row, style=discord.ButtonStyle.danger if danger else
+                              discord.ButtonStyle.secondary)
+        b.callback = lambda i: self.run(i, callback, immediate=immediate)
+        self.add_item(b)
+
+    def form(self, title, fields, submit, row=None):
+        async def show(i):
+            await i.response.send_modal(Form(self, title, fields, submit))
+        self.button(title, show, row, immediate=True)
+
+    def select(self, label, options, callback, row, *, count=1):
+        if not options:
+            return
+        select = discord.ui.Select(placeholder=label, row=row, min_values=count, max_values=count,
+                                   options=[discord.SelectOption(label=str(v)[:100], value=str(k))
+                                            for k, v in options.items()])
+        select.callback = lambda i: self.run(i, callback, *select.values)
+        self.add_item(select)
+
+    def member(self, callback, row=0, label="Find a member"):
+        select = discord.ui.UserSelect(placeholder=label, row=row)
+        select.callback = lambda i: self.run(i, callback, select.values[0].id)
+        self.add_item(select)
+
+    async def show(self, i, *, new=False):
+        if not self.setup:
+            self.button("Back", self.parent or (lambda j: self.service.open(j, self.guild, "Home")), 4)
+            self.button("Home", lambda j: self.service.open(j, self.guild, "Home"), 4)
+            self.button("Refresh", self.refresh, 4)
+
+        async def close(j):
+            self.stop()
+            await j.edit_original_response(content="Session closed.", embed=None, view=None)
+
+        self.button("Close", close, 4)
+        if new:
+            return await private(i, embed=self.embed, view=self)
+        return await i.edit_original_response(content=None, embed=self.embed, view=self,
+                                              allowed_mentions=discord.AllowedMentions.none())
+
+    async def confirm(self, i, action, preview, execute, target="", previous="", reason=None):
+        page = Page(self.service, self.guild, self.actor, self.module, admin=self.admin,
+                    setup=self.setup, parent=self.refresh)
+        page.embed = card("Confirm · " + action, preview)
+        page.refresh = self.refresh
+
+        async def commit(j):
+            if page.spent:
+                raise Denied("Confirmation already used.")
+            page.spent = True
+            await self.service.mutate(j, page, action, execute, target, previous, reason)
+        page.button("Confirm " + action, commit, 0, danger=True)
+        page.button("Cancel", self.refresh, 0)
+        await page.show(i)
+
+
+class Panel(discord.ui.View):
+    def __init__(self, service, *, persistent=True):
+        super().__init__(timeout=None if persistent else 450)
+        self.service = service
+        for n, name in enumerate(MODULES):
+            b = discord.ui.Button(label=name, row=n // 3, custom_id="pcl:staff:v1:" + name,
+                                  style=discord.ButtonStyle.primary if n < 6 else discord.ButtonStyle.secondary)
+            b.callback = lambda i, name=name: self.dispatch(i, name)
+            self.add_item(b)
+        quick = discord.ui.Select(row=4, custom_id="pcl:staff:v1:quick", placeholder="Quick actions & attention",
+            options=[discord.SelectOption(label=x) for x in ("Open queue", "Find player", "Unclaimed tickets",
+                     "Review OP.GG", "Returning players", "Queue penalties", "Diagnostics", "History", "Action log")])
+        quick.callback = lambda i: self.dispatch(i, i.data["values"][0])
+        self.add_item(quick)
+
+    async def dispatch(self, i, name):
+        try:
+            await i.response.defer(ephemeral=True, thinking=True)
+            guild = i.guild
+            await self.service.authorize(guild, i.user.id, False, i, shared=self.timeout is None)
+            await self.service.open(i, guild, name)
+        except Exception as exc:
+            await report(i, exc)

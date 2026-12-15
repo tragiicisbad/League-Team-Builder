@@ -4,6 +4,8 @@ from uuid import uuid4
 import queue_recovery as recovery
 import queue_enforcement as penalties
 import queue_commands
+import staff_dashboard
+import sys
 import itertools
 import json
 import copy
@@ -7268,6 +7270,7 @@ register_relationships(bot)
 register_history(bot)
 achievement_discord.register(bot)
 achievement_admin.register(bot)
+staff_dashboard.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
