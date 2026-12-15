@@ -17,3 +17,5 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — voice_access.py, voice_lobbies.py, voice_controls.py, lobby tests and docs. Keep opposing players out and handle recall safely.
 - Handoff — Spectator access and cleanup tests pending.
+
+- Scope — Include the recall notice in bot.py and emergency cleanup wording in command_catalog.py.
