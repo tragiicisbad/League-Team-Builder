@@ -22,6 +22,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 279 Python tests, disposable PostgreSQL queue smoke, website checks, frontend build, compilation and diff checks passed. Discord simulated.
 - Follow-up — Stack disabled-by-default enforcement and private commands separately. Preserve historical recovery work.
 
+## 2026-12-15 — 70xrightt-stats-history-recovery-01 — Historical identity review and provisional relationships
+- By — @70xrightt • 70xrightt-stats-history-recovery-01
+- Changed — Private read-only audit, scoped staff decisions, confirmed recovery and independent rollback. Added an analytics projection and append-only ledger. One through nine games now show provisional progress. Official rate awards still require ten games.
+- Verified — 276 Python tests, frontend, compilation and diff checks. Disposable PostgreSQL 17 covered concurrent decisions, interruption, stale evidence, archive rollover, revocation, source preservation, 50,000 fictional matches, OP.GG, tickets, returning-player eligibility and ratings. Discord simulated only.
+- Follow-up — 70xrightt-stats-history-acceptance-01. Review [startup and recovery requirements](../docs/historical-identity-recovery.md) before rollout. Production coverage unknown.
+
 ## 2026-12-15 — 70xrightt-stats-relationships-01 — Player synergy and rivalries
 - By — @70xrightt • 70xrightt-stats-relationships-01
 - Changed — Added the Synergy & Rivals profile tab and `!synergy`, `!rivals`, `!duo` and `!versus`. Regular results now keep IDs, roles and mode beside the original display strings. Older history requires verifiable IDs. No name-based backfill.

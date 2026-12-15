@@ -124,6 +124,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
+#### 70xrightt-stats-history-acceptance-01 — Validate private recovery and provisional relationships
+- Status — Isolated Discord acceptance pending.
+- Goal — Exercise staff DMs, scoped review, batch confirmation, revocation, rollover and provisional navigation with fictional data.
+- Done when — Complete the [recovery walkthrough](../docs/historical-identity-recovery.md#desktop-and-mobile-acceptance) on desktop and mobile. Production audit and approval remain separate.
+
 #### 70xrightt-stats-relationships-acceptance-01 — Verify Synergy & Rivals in Discord
 - Status — Isolated desktop and mobile acceptance pending for 70xrightt-stats-relationships-01.
 - Goal — Verify four profile buttons, all relationship views, filters, low samples, historical exclusions, membership and public-link changes.
