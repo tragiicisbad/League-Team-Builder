@@ -21,6 +21,7 @@ SECTIONS = (
 ACTIONS = {
     "Community Statistics": "Community Statistics",
     "Suggestions": "Community Suggestions",
+    "Dev Hour": "Dev Hour · Patch notes and polls",
     "Season Management": "Season Management",
     "Settings": "Settings & configuration", "Activity": "Staff activity",
     "Action log": "Audit logs", "Refresh": "Refresh dashboard", "History": "Historical recovery",

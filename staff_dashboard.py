@@ -485,3 +485,5 @@ def register(bot, app):
     suggestions.install(service)
     import community_discord
     community_discord.install(service)
+    import dev_hour
+    dev_hour.install(service)

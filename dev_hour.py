@@ -1,0 +1,191 @@
+"""Private staff workflow and public, recoverable Dev Hour announcements."""
+import asyncio
+from datetime import timedelta
+import hashlib
+import logging
+
+import discord
+
+import dev_hour_store as db
+from staff_dashboard_views import Denied, Page
+
+
+async def destination(guild, cid, rid=None):
+    channel = await guild.fetch_channel(cid)
+    if channel.guild.id != guild.id or channel.type != discord.ChannelType.text or channel.name != "dev-hour":
+        raise Denied("Choose the existing #dev-hour text channel in this server.")
+    permissions = channel.permissions_for(guild.me)
+    if not all((permissions.view_channel, permissions.read_message_history,
+                permissions.send_messages, permissions.embed_links)):
+        raise Denied("Check View Channel, Read Message History, Send Messages and Embed Links.")
+    role = guild.get_role(rid) if rid else None
+    if rid and (not role or role.is_default() or role.managed or role.permissions.value
+                or not (role.mentionable or permissions.mention_everyone)):
+        raise Denied("Use a mentionable, permissions-free opt-in role or leave the field blank.")
+    return channel, role
+
+
+async def deliver(guild, row):
+    if row["guild"] != guild.id:
+        raise Denied("Wrong server.")
+    ch, role = await destination(guild, row["channel"], None if row["message"] else row["ping"])
+    marker = f"PCL · {guild.id} · {row['key']}"
+    embed = discord.Embed(description=row["body"], colour=0x27B6A9)
+    embed.set_footer(text=marker)
+
+    def owned(msg):
+        return (msg.author.id == guild.me.id and msg.embeds and msg.embeds[0].footer.text == marker)
+
+    msg = None
+    if row["message"]:
+        msg = await ch.fetch_message(row["message"])
+        if not owned(msg):
+            raise Denied("Unexpected message owner or marker.")
+    elif row["attempted"]:
+        since = row["created"] - timedelta(minutes=2)
+        async for candidate in ch.history(limit=None, after=since, oldest_first=False):
+            if owned(candidate):
+                msg = candidate
+                break
+    if msg:
+        if msg.embeds[0].description != row["body"]:
+            await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        return msg.id
+    allowed = discord.AllowedMentions(everyone=False, roles=[role] if role else False,
+                                      users=False, replied_user=False)
+    nonce = hashlib.sha256(marker.encode()).hexdigest()[:24]
+    sent = await ch.send(content=role.mention if role else None, embed=embed,
+                         allowed_mentions=allowed, nonce=nonce)
+    return sent.id
+
+
+async def process(guild):
+    state, _ = await asyncio.to_thread(db.state, guild.id, "tick")
+    if not state["active"]:
+        return
+    for _ in range(10):
+        row = await asyncio.to_thread(db.claim, guild.id)
+        if not row:
+            break
+        try:
+            mid = await asyncio.wait_for(deliver(guild, row), 90)
+        except Exception as exc:
+            await asyncio.to_thread(db.finish, row, error=type(exc).__name__)
+        else:
+            await asyncio.to_thread(db.finish, row, message=mid)
+
+
+def snowflake(value):
+    if not value.isascii() or not value.isdecimal() or not 0 < int(value) < 2**63:
+        raise Denied("Enter a numeric Discord ID.")
+    return int(value)
+
+
+async def dashboard(p, i):
+    g, service = p.guild.id, p.service
+    member = await p.guard(i)
+    s, problem = await asyncio.to_thread(db.state, g)
+    active = s["active"]
+    status = f"<#{s['channel']}> · next draft <t:{int(s['due'])}:F>" if active else "Disabled"
+    if active and s["draft"] and s["due"] <= discord.utils.utcnow().timestamp():
+        status = f"<#{s['channel']}> · next draft held until review"
+    notify = f"<@&{s['role']}>" if s["role"] else "off"
+    text = (f"{status}\n{s['day']} {s['clock']} · {s['zone']} · Notifications {notify}\n"
+            "Weekly notes require approval. Winning polls post automatically.")
+    if problem:
+        text += f"\nRetrying {problem['key']} ({problem['error']}). Check channel and role access."
+    if s["draft"]:
+        text += "\n\n**Private preview**\n" + db.digest(s)
+    else:
+        text += "\n\nNo weekly draft awaiting approval."
+    text += f"\n\nQueued changes · {len(s['queue'])}"
+    p.embed.description = text
+
+    async def save(j, action, *args):
+        await p.guard(j)
+        if action == "approve":
+            await destination(p.guild, s["channel"], s["role"])
+        await asyncio.to_thread(db.state, g, action, s["revision"], p.actor, args)
+        service.dev_hour_wake.set()
+        await p.refresh(j)
+
+    async def configure(j, cid, day, clock, zone, rid):
+        await service.authorize(p.guild, p.actor, True, j)
+        channel, role = snowflake(cid), snowflake(rid) if rid else None
+        await destination(p.guild, channel, role)
+        await save(j, "configure", channel, day.title(), clock, zone, role)
+
+    async def disable(j):
+        await service.authorize(p.guild, p.actor, True, j)
+        await save(j, "disable")
+
+    if member.guild_permissions.administrator:
+        p.form("Configure and enable", [("Existing dev-hour channel ID", str(s["channel"] or "")),
+                  ("Weekday", s["day"]), ("Local time (HH:MM)", s["clock"]),
+                  ("IANA time zone", s["zone"]), ("Opt-in notification role ID?", str(s["role"] or ""))],
+               configure, 0)
+        if active:
+            p.button("Disable", disable, 0, danger=True)
+
+    def fields(item):
+        return [("Overhaul, Feature, Balance or Fix", item[0]), ("Player-facing change", item[1]),
+                ("Developer credits (max 40)", item[2])]
+
+    async def add(j, *values):
+        await save(j, "add", "queue", None, *values)
+
+    async def edit(j, choice):
+        group, index = choice.split("-")
+        index = int(index)
+        item = s[group][index]
+        detail = Page(service, p.guild, p.actor, p.module, parent=p.refresh)
+        detail.embed.description = f"**{item[0]}** · {db.clean(item[1])} — {db.clean(item[2])}"
+        detail.form("Save verified edit", fields(item),
+                    lambda k, *vals: save(k, "edit", group, index, *vals), 0)
+        detail.button("Exclude change", lambda k: save(k, "remove", group, index), 0, danger=True)
+        await detail.show(j)
+
+    if active:
+        p.embed.description += "\nAdd only verified live, enabled changes. Exclude private data and raw commits."
+        p.form("Add verified live change", fields(("Feature", "", "")), add, 1)
+        options = {f"{group}-{idx}": f"{group.title()} · {item[1][:75]}"
+                   for group in ("draft", "queue") for idx, item in enumerate(s[group])}
+        if options:
+            p.select("Preview, edit or exclude a change", options, edit, 2)
+        if s["draft"]:
+            p.button("Approve and publish", lambda j: save(j, "approve"), 1, danger=True)
+    await p.show(i)
+
+
+def install(service):
+    service.routes["Dev Hour"] = dashboard
+    service.dev_hour_wake = asyncio.Event()
+    service.dev_hour_task = None
+
+    async def worker():
+        initialized = False
+        while not service.bot.is_closed():
+            await service.bot.wait_until_ready()
+            service.dev_hour_wake.clear()
+            try:
+                if not initialized:
+                    await asyncio.to_thread(db.init)
+                    initialized = True
+                guild = service.bot.get_guild(service.app.membership_guild_id())
+                if guild:
+                    await process(guild)
+            except Exception as exc:
+                logging.warning("Dev Hour retrying after %s", type(exc).__name__)
+            try:
+                await asyncio.wait_for(service.dev_hour_wake.wait(), 10)
+            except asyncio.TimeoutError:
+                pass
+
+    async def ready():
+        if not service.dev_hour_task or service.dev_hour_task.done():
+            service.dev_hour_task = asyncio.create_task(worker(), name="dev-hour")
+        service.dev_hour_wake.set()
+
+    service.bot.add_listener(ready, "on_ready")
+    service.bot.add_listener(ready, "on_resumed")
+
