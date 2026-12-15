@@ -38,7 +38,7 @@ async def exercise(clock):
     message.guild, message.channel = guild, channel
     channel.messages[message.id] = message
     await service.submit_message(message)
-    click = NS(guild=guild, guild_id=guild.id, user=guild.staff, channel_id=channel.id)
+    click = NS(id=101, guild=guild, guild_id=guild.id, user=guild.staff, channel_id=channel.id)
     app = RatingApplication(guild.id, owner, service, service.is_staff, AsyncMock(return_value=True),
                             AsyncMock(return_value=True), AsyncMock(), editor=True)
     context = await app.peak_context(click, ticket)
@@ -82,6 +82,7 @@ async def exercise(clock):
     service = TicketService(bot, config, Mock())
     await completion.tick(service, guild)
     assert job().state == "cancelled" and channel.id in guild.channels
+    click.id = 102
     await completion.control(click, service, "resume")
     assert job().deadline == clock.return_value + 300
     clock.return_value += 299

@@ -306,11 +306,13 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(TicketError):
                     await completion.control(click, self.service, action)
         click.user = self.guild.staff
+        click.id = 101
         await message.view.cancel.callback(click)
         self.assertIn("stay open", str(message.embeds[0].to_dict()))
         with self.assertRaises(TicketError):
             await completion.control(click, self.service, "cancel")
         with patch.object(completion, "time", return_value=1800000999):
+            click.id = 102
             await message.view.resume.callback(click)
         self.assertIn("<t:1800001299:R>", str(message.embeds[0].to_dict()))
         _, confirm = await completion.control(click, self.service, "close")
@@ -321,6 +323,41 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(ticket.channel_id, self.guild.channels)
         with self.assertRaises(TicketError):
             await completion.control(click, self.service, "cancel")
+
+    async def test_completion_replayed_staff_click_cannot_undo_newer_decision(self):
+        ticket, message = await self.verified_job()
+        click = self.interaction(ticket.channel_id, message.id, self.guild.staff)
+        click.id = 101
+        await completion.control(click, self.service, "cancel")
+        newer = self.interaction(ticket.channel_id, message.id, self.guild.other_staff)
+        newer.id = 102
+        await completion.control(newer, self.service, "resume")
+        with self.assertRaises(TicketError):
+            await completion.control(click, self.service, "cancel")
+        with self.connect() as conn:
+            job = completion.load(conn, ticket)
+            self.assertEqual((job.state, job.generation), ("scheduled", 2))
+
+    async def test_completion_lost_acknowledgement_allows_immediate_cancel_and_edit_retry(self):
+        ticket, message = await self.verified_job()
+        with self.connect() as conn:
+            conn.execute("UPDATE native_ticket_completion SET message_id=NULL,dirty=TRUE")
+        click = self.interaction(ticket.channel_id, ticket.welcome_id, self.guild.staff)
+        click.id = 103
+        with self.assertRaises(TicketError):
+            await completion.control(click, self.service, "cancel")
+        click.message = message
+        with patch.object(message, "edit", side_effect=OSError("offline")):
+            reply, _ = await completion.control(click, self.service, "cancel")
+        self.assertIn("cancelled", reply)
+        with self.connect() as conn:
+            job = completion.load(conn, ticket)
+            self.assertEqual((job.state, job.message_id, job.dirty), ("cancelled", message.id, True))
+        restarted = TicketService(self.bot, self.config, self.signup, self.store)
+        with patch.object(completion, "time", return_value=1800000999):
+            await completion.tick(restarted, self.guild)
+        self.assertIn("stay open", str(message.embeds[0].to_dict()))
+        self.assertIsNone(self.store.close_job(ticket))
 
     async def test_completion_departure_and_return_invalidate_controls(self):
         ticket, message = await self.verified_job()

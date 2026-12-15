@@ -27,10 +27,13 @@ def setup(conn):
         guild_id BIGINT NOT NULL, channel_id BIGINT NOT NULL, owner_id BIGINT NOT NULL,
         welcome_id BIGINT NOT NULL, moderator BIGINT NOT NULL, review_key TEXT NOT NULL,
         summary TEXT NOT NULL, verified_at DOUBLE PRECISION NOT NULL, deadline DOUBLE PRECISION NOT NULL,
-        message_id BIGINT, state TEXT NOT NULL DEFAULT 'scheduled', dirty BOOLEAN NOT NULL DEFAULT TRUE,
+        message_id BIGINT, last_interaction BIGINT, state TEXT NOT NULL DEFAULT 'scheduled', dirty BOOLEAN NOT NULL DEFAULT TRUE,
         generation INTEGER NOT NULL DEFAULT 0, retry_at DOUBLE PRECISION NOT NULL DEFAULT 0,
         failures INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL DEFAULT 'Verification complete'
     )""")
+    columns = conn.execute("SELECT * FROM native_ticket_completion LIMIT 0").description
+    if "last_interaction" not in {column[0] for column in columns}:
+        conn.execute("ALTER TABLE native_ticket_completion ADD COLUMN IF NOT EXISTS last_interaction BIGINT")
     conn.execute("""CREATE INDEX IF NOT EXISTS native_completion_due
         ON native_ticket_completion(guild_id, state, deadline)""")
 
@@ -157,6 +160,17 @@ async def control(interaction, service, action):
             raise TicketError("This ticket is unavailable.")
         with connect() as conn:
             job = load(conn, ticket)
+        # A visible button may arrive before recovery checkpoints a lost send.
+        # Only adopt the bot-authored marker from the original managed channel.
+        if job and not job.message_id and job.state == "scheduled" and job.dirty:
+            message = await channel.fetch_message(interaction.message.id)
+            check_message(service, message, ticket)
+            with connect() as conn:
+                conn.execute("""UPDATE native_ticket_completion SET message_id=%s
+                    WHERE ticket_id=%s AND message_id IS NULL AND state='scheduled' AND dirty""",
+                    (message.id, ticket.id))
+        with connect() as conn:
+            job = load(conn, ticket)
             if (not job or job.message_id != interaction.message.id
                     or job.state not in ("scheduled", "cancelled")):
                 raise TicketError("This confirmation is out of date.")
@@ -168,14 +182,22 @@ async def control(interaction, service, action):
                 raise TicketError("The countdown has already changed.")
             state = "cancelled" if cancel else "scheduled"
             deadline = job.deadline if cancel else time() + DELAY
+            # Discord interaction snowflakes let us reject delayed duplicate
+            # clicks even after the opposite action has restored the old state.
             if not conn.execute("""UPDATE native_ticket_completion SET state=%s,deadline=%s,
-                    dirty=TRUE,generation=generation+1,retry_at=0 WHERE ticket_id=%s AND generation=%s AND state=%s""",
-                    (state, deadline, ticket.id, job.generation, job.state)).rowcount:
+                    last_interaction=%s,dirty=TRUE,generation=generation+1,retry_at=0
+                    WHERE ticket_id=%s AND generation=%s AND state=%s
+                    AND (last_interaction IS NULL OR last_interaction<%s)""",
+                    (state, deadline, interaction.id, ticket.id, job.generation, job.state, interaction.id)).rowcount:
                 raise TicketError("The countdown changed.")
             title = "Automatic closure cancelled" if cancel else "Automatic closure resumed"
             ticket_event(conn, ticket, f"auto-{action}:{job.generation}", title, {"Moderator": f"<@{actor}>"})
             updated = load(conn, ticket)
-        await render(service, channel, ticket, updated)
+        try:
+            await render(service, channel, ticket, updated)
+        except (TicketError, discord.HTTPException, psycopg.Error, OSError):
+            # The durable decision already committed. Recovery retries the edit.
+            return title + ". The ticket message update is pending.", None
         return title + ".", None
 
 
