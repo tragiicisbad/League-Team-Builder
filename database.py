@@ -203,7 +203,9 @@ def setup_database():
     """)
 
     from ticket_activity import setup_activity
+    from opgg_submissions import setup_submission_storage
     setup_activity(cursor)
+    setup_submission_storage(cursor)
     cursor.execute("""CREATE TABLE IF NOT EXISTS pending_rating_sync (
         discord_id BIGINT PRIMARY KEY, guild_id BIGINT NOT NULL,
         operation TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,

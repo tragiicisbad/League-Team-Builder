@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-opgg-submissions-01 — Collect OP.GG submissions from verified players
+- By — @70xrightt • 4fa6ba9
+- Changed — Added opt-in consent-based submissions, private staff review, progress and status views, and recovery of Missing OP.GG access from verified membership and approved public accounts.
+- Verified — 180 Python tests, frontend regression, compilation, diff checks, and isolated PostgreSQL schema, concurrent review, approval invalidation and audit checks passed.
+- Follow-up — Run the [isolated Discord walkthrough](../docs/opgg-submissions.md) before enabling the feature in production.
+
 ## 2026-12-14 — 70xrightt-winrates-links-01 — Link approved OP.GG profiles in #winrates
 - By — @70xrightt • 75e9c83
 - Changed — Player names in the automatic Top Winrates pages link to approved public OP.GG accounts. Ordering, stats and existing message refreshes are unchanged.
