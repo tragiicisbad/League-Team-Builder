@@ -2593,6 +2593,19 @@ def stop_queue_expire_task():
     queue_expire_task = None
 
 
+async def replace_missing_panel(channel, panel):
+    global queue_message_id
+    async with queue_creation_lock:
+        if panel != queue_message_id or channel.id != queue_channel_id:
+            return
+        msg = await channel.send(embed=build_queue_embed(), view=QueueTeamsView())
+        if panel != queue_message_id:
+            return
+        queue_message_id = msg.id
+        save_queue_snapshot()
+        await msg.add_reaction(JOIN_EMOJI)
+
+
 async def update_queue_message():
     global captain_draft
     if captain_draft and set(player_queue) != set(captain_draft.roster):
@@ -2615,11 +2628,18 @@ async def update_queue_message():
     if channel is None:
         return
 
+    panel = queue_message_id
     try:
-        msg = await channel.fetch_message(queue_message_id)
+        msg = await channel.fetch_message(panel)
         await msg.edit(embed=build_queue_embed(), view=QueueTeamsView())
-    except Exception as e:
-        print(f"Could not update queue message: {e}")
+    except discord.HTTPException as exc:
+        if panel == queue_message_id:
+            cancel_ready_check()
+            if isinstance(exc, discord.NotFound) and exc.code == 10008 and not queue_creation_lock.locked():
+                await replace_missing_panel(channel, panel)
+        return
+    if panel != queue_message_id:
+        return
 
     if len(player_queue) == MAX_QUEUE_SIZE and not queue_locked and not queue_test_mode and captain_draft is None:
         await start_ready_check(channel)
@@ -2695,6 +2715,13 @@ async def start_ready_check(channel):
     channel = bot.get_channel(queue_channel_id)
     if not channel or not bot.is_ready() or (riot.enabled() and riot.pending_game()):
         return
+    invalid = [uid for uid, player in player_queue.items() if not promotion_eligible(uid, player)]
+    if invalid:
+        for uid in invalid:
+            del player_queue[uid]
+        refill_active_queue_from_waitlist()
+        await update_queue_message()
+        return
     check = dict(id=uuid4().hex, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
                  event=asyncio.Event(), message=None, edit=asyncio.Lock(), uncertain=False)
@@ -2703,6 +2730,9 @@ async def start_ready_check(channel):
         ready_check = None
         return
     try:
+        await channel.fetch_message(check["panel"])
+        if not check_current(check):
+            return
         check["message"] = await channel.send(
             content=" ".join(f"<@{uid}>" for uid in check["roster"]),
             embed=ready_check_embed(check),
@@ -2761,16 +2791,19 @@ async def finish_ready_check(check, channel):
 
         # Reconcile a lost gateway delivery conservatively. Never count a late
         # reaction as a confirmation or penalize an uncertain opportunity.
+        await channel.fetch_message(check["panel"])
         post = await channel.fetch_message(check["message"].id)
         reaction = discord.utils.find(lambda r: str(r.emoji) == JOIN_EMOJI and r.me, post.reactions)
         if not reaction or not bot.is_ready() or check["uncertain"]:
             raise ValueError("Interrupted ready check")
         reacted = {user.id async for user in reaction.users(limit=None)}
-        if (reacted & check["players"]) - check["confirmed"]:
+        if check["uncertain"] or (reacted & check["players"]) - check["confirmed"]:
             raise ValueError("Reaction delivery uncertain")
         if not check_current(check):
             return
         # No yields from validation through durable commit and in-memory swap.
+        if not all(promotion_eligible(uid, p) for uid, p in player_queue.items()):
+            raise ValueError("Eligibility changed")
         result = recovery.recover(player_queue, waitlist_queue, check["confirmed"], promotion_eligible)
         snapshot = dict(queue_snapshot(), players=result.players, waitlist=result.waiting, ready=None)
         with connect() as db:
@@ -2820,7 +2853,8 @@ async def delete_queue_message():
     channel = bot.get_channel(queue_channel_id)
 
     queue_message_id = None
-    queue_channel_id = None
+    if not player_queue and not waitlist_queue:
+        queue_channel_id = None
     stop_queue_expire_task()
     save_queue_snapshot()
     if channel is None:
@@ -3676,7 +3710,7 @@ async def restore_queue_snapshot():
         queue_locked = state["locked"]
         for roster in ([waitlist_queue] if queue_locked else [player_queue, waitlist_queue]):
             for uid in list(roster):
-                if queued_return(uid):
+                if not queue_test_mode and not promotion_eligible(uid, roster[uid]):
                     del roster[uid]
         last_blue_team = state.get("blue", [])
         last_red_team = state.get("red", [])
@@ -3697,6 +3731,10 @@ async def restore_queue_snapshot():
                 await clear_5v5_queue_state_unlocked("Mayrams finished.")
                 await delete_queue_message()
     queue_snapshot_restored = True
+    if not queue_message_id and queue_channel_id and (player_queue or waitlist_queue):
+        channel = bot.get_channel(queue_channel_id)
+        if channel:
+            await create_queue_message(channel, replace_existing=False)
     if queue_message_id:
         if state.get("ready"):
             await retire_interrupted(state["ready"])

@@ -172,6 +172,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_deleted_post_and_interrupted_database(self):
         for failure in (missing(10008), psycopg.OperationalError("fixture outage")):
+            self.channel.fetch_message.side_effect = None
             self.ns["ready_retry"] = 0
             check = await self.start()
             if isinstance(failure, discord.HTTPException):
