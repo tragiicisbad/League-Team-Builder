@@ -35,3 +35,20 @@ Queue startup creates `pcl_queue_misses` (per generation and member, UTC time, p
 No strikes apply for a changed roster, voluntary departure, reset, cancellation, queue expiry, sandbox, test fill, missing panel, publication failure, restart, disconnect, lost reaction delivery or interrupted database write. Missing member access, active timeouts and uncertain timing also exempt participants. Permissions and the bot reaction establish an available opportunity, not proof someone read a message. Disabled DMs fall back to authenticated queue status. Delivery failures go to private activity. Do not post a player's history in public.
 
 For isolated acceptance, test one through five misses with fictional accounts, including a closed DM inbox. Compare reaction and authenticated web admission, eligibility on restoration and waitlist promotion. Verify the private history remains absent from public queue and failed-check embeds. Never enable penalties in production for testing.
+
+## Private commands and staff decisions
+
+Run staff commands in a private staff channel. Prefix commands send results by DM. Do not put a reason in the channel. When DMs are unavailable, players can use `/cooldown` for an ephemeral reply or view their authenticated queue status. Staff must enable DMs to use the decision forms.
+
+| Command | Purpose |
+| --- | --- |
+| `!cooldown` or `!strikes` | Personal eligibility, active strikes, rolling expiry, escalation policy, cooldown or review. |
+| `!queuestatus @player` | Staff inspection of the selected member. |
+| `!forgive @player` | Choose an active miss, enter a reason and preview the reduced count and timer. |
+| `!clearcooldown @player` | Clear only an active automatic timer. Preserve the miss history and any review. |
+| `!resolvequeuereview @player` | Resolve the mandatory review after the staff decision. Existing strikes and independent eligibility gates still apply. |
+| `!queuepenalties` | Page through active restrictions and recent private activity, ten entries per page. |
+
+The bot rechecks existing PCL staff permissions in the configured guild. A different moderator must handle their own case. Enter a private reason in the form and press **Confirm decision** after checking the preview. **Cancel** makes no change. Stale or expired previews require a new command. Forgiveness recalculates the latest remaining timer using the recorded schedule, without extending it or reinstating a cleared timer. Staff review can only be cleared by a dedicated decision.
+
+Verify these actions in isolation before enabling enforcement. Remove a staff role between opening and confirming a preview, submit two competing decisions and check exactly one commits. Test the fifth miss after the rolling window expires, check that review persists and verify a separate moderator can resolve it. Audit the private activity log. Disable the feature and restart if enforcement needs to stop. Preserve all records for reconciliation and obtain authorization before re-enabling or rolling back.

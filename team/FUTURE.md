@@ -16,6 +16,13 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
 
+### Queue operations
+
+#### 70xrightt-queue-recovery-acceptance-01 — Isolated queue acceptance and enforcement approval
+- Status — Live acceptance and policy decision required.
+- Goal — Verify priority recovery, fresh confirmations and private staff actions in a test guild. Keep enforcement off by default.
+- Done when — Exercise the [queue walkthrough](../docs/queue-recovery.md) with web and Discord, confirm access and notification privacy, and record the team decision on the rolling warning, cooldown and mandatory-review schedule.
+
 ### Captains Draft
 
 #### 70xrightt-draft-eligibility-01 — Evaluate captain availability and eligibility

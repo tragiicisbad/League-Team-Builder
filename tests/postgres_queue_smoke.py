@@ -2,6 +2,7 @@
 import json
 from datetime import datetime, timezone, timedelta
 import queue_enforcement as penalties
+import queue_commands as commands
 from uuid import uuid4
 
 import psycopg
@@ -54,6 +55,35 @@ def exercise(db):
         assert len(later.misses) == 4 and later.review
         expired = penalties.status(db, 10, 30, now + timedelta(hours=36))
         assert not expired.misses and expired.review
+    with db.transaction():
+        held = penalties.status(db, 10, 30, when)
+        forgiven = commands.apply(db, 10, 30, 90, "forgive", "3", held, "Fixture", when)
+        assert forgiven.review and len(forgiven.misses) == 4
+        try:
+            commands.apply(db, 10, 30, 90, "resolve", None, held, "Stale decision", when)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Stale staff decision committed")
+        current = penalties.status(db, 10, 30, when)
+        assert not commands.apply(db, 10, 30, 90, "resolve", None, current, "Reviewed", when).restriction
+        for i in range(3):
+            penalties.record(db, 10, 31, f"case{i}", "open", config, when + timedelta(hours=i))
+        at = when + timedelta(hours=2)
+        current = penalties.status(db, 10, 31, at)
+        commands.apply(db, 10, 31, 90, "forgive", "case0", current, "Service interruption", at)
+        current = penalties.status(db, 10, 31, at)
+        assert current.until == at + timedelta(minutes=10)
+        assert len(current.misses) == 2
+        db.execute("UPDATE pcl_queue_limits SET review=TRUE WHERE player=31")
+        current = penalties.status(db, 10, 31, at)
+        commands.apply(db, 10, 31, 90, "clear", None, current, "Clear timer only", at)
+        current = penalties.status(db, 10, 31, at)
+        assert not current.until and current.review and len(current.misses) == 2
+        embed, more = commands.dashboard(db, 10, 0, at)
+        assert "Review required" in embed.description and more
+        assert "activity" not in commands.dashboard(db, 99, 0, at)[0].description
+    print("Staff forgiveness, stale preview, cooldown, mandatory review and dashboard passed")
     print("Rolling penalties, expiry, deduplication and mandatory review passed")
     print("Queue generation, FIFO recovery, activity and rollback passed")
 
