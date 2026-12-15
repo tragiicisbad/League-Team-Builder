@@ -274,6 +274,66 @@ def role_decision(member, verified, missing_role, state, *, enabled):
     return desired if desired != (missing_role in member.roles) else None
 
 
+async def discover_channels(guild, saved, trace):
+    """Return live OP.GG candidates and the count of ALL guild channels."""
+    try:
+        available = await guild.fetch_channels()
+    except discord.InvalidData:
+        # discord.py 2.7.1 rejects the entire list for one unknown type. Use the
+        # same authenticated endpoint as Guild.fetch_channels, without bulk parsing.
+        trace.channel_fallback = "Failed"
+    else:
+        return available, len(available)
+
+    rows = await guild._state.http.get_all_guild_channels(guild.id)
+    incomplete = "Live channel inventory is incomplete or inconsistent. Retry discovery before setup."
+    if not isinstance(rows, list) or not rows:
+        raise Blocked(incomplete)
+
+    seen = set()
+    targets = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise Blocked(incomplete)
+        name, kind = row.get("name"), row.get("type")
+        raw_id = str(row.get("id"))
+        if (not re.fullmatch(r"[1-9][0-9]{0,19}", raw_id) or not isinstance(name, str) or not name
+                or type(kind) is not int or str(row.get("guild_id", guild.id)) != str(guild.id)):
+            raise Blocked(incomplete)
+        uid = int(raw_id)
+        if uid in seen:
+            raise Blocked(incomplete)
+        seen.add(uid)
+        if name in (PANEL_NAME, REVIEW_NAME) or uid in saved.values():
+            if kind not in (discord.ChannelType.text.value, discord.ChannelType.news.value):
+                raise Blocked("An OP.GG destination has an unsupported channel type. Review its name and saved ID.")
+            targets[uid] = name
+
+    # Cache and saved IDs can reveal omissions, never establish absence. A deleted
+    # saved channel can be recreated only after Discord confirms Unknown Channel.
+    known = {channel.id for channel in guild.channels} | set(saved.values())
+    for uid in known - seen:
+        try:
+            await guild.fetch_channel(uid)
+        except discord.NotFound as exc:
+            if exc.code == 10003:
+                continue
+            raise
+        raise Blocked(incomplete)
+
+    available = []
+    for uid, name in targets.items():
+        try:
+            channel = await guild.fetch_channel(uid)
+        except discord.InvalidData:
+            raise Blocked("Discord could not resolve an OP.GG destination in this guild. Check its type.") from None
+        if not isinstance(channel, discord.TextChannel) or channel.id != uid or channel.name != name:
+            raise Blocked(incomplete)
+        available.append(channel)
+    trace.channel_fallback = "Succeeded"
+    return available, len(rows)
+
+
 def check_channel(channel, guild, staff_roles, missing_role=None):
     if not isinstance(channel, discord.TextChannel):
         raise Blocked("A configured OP.GG text channel is missing or has the wrong type.")
@@ -694,6 +754,8 @@ class SubmissionService:
             title = ("OP.GG panel status" if panel else "⚠️ OP.GG Panel Not Configured"
                      if trace.present.get("Panel configuration") is False else "OP.GG configuration unavailable")
         embed = discord.Embed(title=title)
+        if trace.channel_fallback:
+            embed.add_field(name="Channel compatibility fallback", value=trace.channel_fallback, inline=False)
         if action == "diagnose":
             embed.add_field(name="Discord", value="\n".join(checks), inline=False)
             embed.add_field(name="Database", value="\n".join(db), inline=False)
@@ -789,9 +851,9 @@ class SubmissionService:
         named = [r for r in roles if r.name == ROLE_NAME]
         trace.present[RESOURCE_NAMES[0]] = bool(named)
         trace.stage = "Existing channel discovery"
-        available = await guild.fetch_channels()
-        channels = {}
         saved = {PANEL_NAME: previous.channel_id, REVIEW_NAME: previous.review_id} if previous else {}
+        available, channel_count = await discover_channels(guild, saved, trace)
+        channels = {}
         ambiguous = False
         for name, label in zip((PANEL_NAME, REVIEW_NAME), RESOURCE_NAMES[1:]):
             candidates = [ch for ch in available if ch.name == name or ch.id == saved.get(name)]
@@ -827,7 +889,7 @@ class SubmissionService:
         trace.stage = "Existing channel discovery"
         if ambiguous or len({c.id for c in channels.values()}) != len(channels):
             raise Blocked("Resolve duplicate or conflicting submission and review destinations.")
-        if len(available) + 2 - len(channels) > 500:
+        if channel_count + 2 - len(channels) > 500:
             raise Blocked("Insufficient channel capacity. Review the server channel count.")
         if PANEL_NAME in channels and role is None:
             raise Blocked("Submission channel exists without Missing OP.GG. Review its permissions first.")
@@ -1058,6 +1120,8 @@ class ConfirmSetup(discord.ui.View):
             authorized = True
             counts = await self.service.setup(self.guild, trace)
             result = f"Submission panel enabled in <#{trace.channel_id}>. Staff review: <#{trace.review_id}>.\n{sync_summary(counts)}"
+            if trace.channel_fallback:
+                result += f"\nChannel compatibility fallback: {trace.channel_fallback}"
         except Exception as exc:
             failure = trace.failure(exc)
             if trace.saved == "Yes":
