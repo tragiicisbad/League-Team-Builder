@@ -49,6 +49,11 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
 - Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
 
+#### cxal-dev-hour-acceptance-01 — Dev Hour isolated Discord acceptance
+- Status — Live acceptance
+- Goal — Validate PCL-5249b52a with an isolated guild and database before production activation.
+- Done when — [Dev Hour acceptance checks](../docs/dev-hour.md#isolated-acceptance) pass for private preview, approval, opt-in alerts, restarts and final poll decisions.
+
 #### 70xrightt-community-stats-acceptance-01 — Community Statistics
 - Status — Live acceptance
 - Goal — Validate private exploration and prospective activation in an isolated Discord guild before rollout.

@@ -13,8 +13,14 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## 2026-12-15 — 70xrightt-suggestion-alerts-01 — Staff suggestion notifications
 - By — @70xrightt • Codex • 60d5d6b
 - Changed — New private review cards mention the configured Admin and Moderator roles once. Diagnostics identify blocked roles. Repairs and subsequent edits remain silent.
-- Verified — 565 Python tests including 12 suggestion checks, disposable PostgreSQL suggestions simulation, Ruff, compile and diff checks passed. Live notification delivery awaits Discord acceptance.
+- Verified — 577 Python tests including 12 suggestion checks, disposable PostgreSQL Suggestions and Dev Hour simulations, Ruff, compile and diff checks passed. Live notification delivery awaits Discord acceptance.
 - Follow-up — Check both role notifications and silent edits in an isolated guild using [Suggestions](../docs/suggestions.md).
+
+## 2026-12-15 — cxal-dev-hour-01 — Dev Hour announcements (PCL-5249b52a)
+- By — @cxal-dev • Codex
+- Changed — Private weekly drafts from staff-confirmed live changes, credits, stable versioning, approval, opt-in role notifications and separate winning poll results with same-message decisions. Optional private leaderboard, profile and rivals buttons. Removed public tracking footers. Disabled until configured.
+- Verified — 575 unit tests passed including 25 command directory checks. Disposable PostgreSQL Dev Hour and Suggestions suites passed with simulated Discord. Live Discord and Railway unverified.
+- Follow-up — cxal-dev-hour-acceptance-01. See [setup and acceptance](../docs/dev-hour.md).
 
 ## 2026-12-15 — 70xrightt-community-stats-01 — Community Statistics
 - By — @70xrightt • Codex • [Claim #128](https://github.com/tragiicisbad/League-Team-Builder/pull/128)
