@@ -32,9 +32,10 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         nodes = [n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name in names]
         ns = self.namespace
-        ns.update(asyncio=asyncio, json=json, connect=MagicMock(), queue_snapshot_restored=False,
+        ns.update(asyncio=asyncio, json=json, recovery=Mock(), queue_expiration_timestamp=lambda: None,
+                  refill_active_queue_from_waitlist=Mock(), connect=MagicMock(), queue_snapshot_restored=False,
                   persist_queue_loop=AsyncMock(), restart_queue_expire_task=Mock(),
-                  captain_draft=None, cancel_ready_check=Mock(), queue_test_mode=False,
+                  captain_draft=None, cancel_ready_check=Mock(), save_queue_snapshot=Mock(), queue_test_mode=False,
                   player_queue={1: {}}, waitlist_queue={}, queue_message_id=42,
                   last_blue_team=[{'discord_id': i} for i in range(5)],
                   last_red_team=[{'discord_id': i} for i in range(5, 10)],
@@ -61,7 +62,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_restore_excludes_pending_returns_before_queue_unlock(self):
         ns = self.setup_mayram()
-        ns["queued_return"] = lambda uid: uid in (1, 3)
+        ns["promotion_eligible"] = lambda uid, _: uid not in (1, 3)
         state = dict(queue_type="open", players={"1": {}, "2": {}}, waitlist={"3": {}}, locked=False,
                      message_id=42, channel_id=77, started=None, activity=None, expires=None)
         conn = ns["connect"].return_value.__enter__.return_value

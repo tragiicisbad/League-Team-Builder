@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-recovery-01 — Priority requeue
+- By — @70xrightt
+- Changed — Preserve signup and waitlist order on ready timeout, bind web and Discord confirmations to one generation and restore interrupted checks without carrying readiness forward.
+- Verified — 279 Python tests, disposable PostgreSQL queue smoke, website checks, frontend build, compilation and diff checks passed. Discord simulated.
+- Follow-up — Stack disabled-by-default enforcement and private commands separately. Preserve historical recovery work.
+
 ## 2026-12-15 — 70xrightt-stats-history-recovery-01 — Historical identity review and provisional relationships
 - By — @70xrightt • 70xrightt-stats-history-recovery-01
 - Changed — Private read-only audit, scoped staff decisions, confirmed recovery and independent rollback. Added an analytics projection and append-only ledger. One through nine games now show provisional progress. Official rate awards still require ten games.

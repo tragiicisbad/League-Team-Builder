@@ -533,7 +533,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         namespace = self.draft_namespace()
         namespace['player_queue'][6]['rating'] = None
         namespace.update(is_admin_member=lambda user: user.id == 99, waitlist_queue={},
-                         cancel_ready_check=Mock(), riot=SimpleNamespace(enabled=lambda: False),
+                         cancel_ready_check=Mock(), save_queue_snapshot=Mock(), riot=SimpleNamespace(enabled=lambda: False),
                          refund_active_betting=AsyncMock(return_value=0))
         view = namespace['CaptainDraftView'](self.draft_channel())
         self.addCleanup(view.stop)

@@ -215,7 +215,7 @@ class WebsiteAuth:
             raise web.HTTPUnauthorized()
         if self.ready_queue is None:
             raise web.HTTPServiceUnavailable()
-        await self.ready_queue(int(row[0]))
+        await self.ready_queue(int(row[0]), req.headers.get("X-Ready-Check"))
         return web.json_response({"ready":True}, headers={"Cache-Control":"no-store"})
 
     async def mod_read(self, req):

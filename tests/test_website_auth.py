@@ -132,8 +132,8 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         auth = WebsiteAuth(ready_queue=ready)
         auth.origin = "https://pcl.example"
         with patch.object(auth, "current", return_value=("42", "{}", "{}")):
-            response = await auth.queue_ready(SimpleNamespace(headers={"Origin":auth.origin}))
-        ready.assert_awaited_once_with(42)
+            response = await auth.queue_ready(SimpleNamespace(headers={"Origin":auth.origin, "X-Ready-Check":"current"}))
+        ready.assert_awaited_once_with(42, "current")
         self.assertEqual(response.status, 200)
 
     async def test_queue_status_requires_login(self):
