@@ -14,7 +14,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - By — @70xrightt • Codex • PCL-95abe4de • [Claim #121](https://github.com/tragiicisbad/League-Team-Builder/pull/121)
 - Changed — Added Verified intake, private staff votes and vetoes, 24-hour native or button polls, implementation decisions, backlog and delivery recovery in the dashboard. Disabled until configured.
 - Verified — 543 Python tests including 25 directory checks, Node frontend, compile and diff checks. Disposable PostgreSQL passed dashboard, directory and suggestions simulations including concurrent decisions and lost publication responses.
-- Follow-up — 70xrightt-suggestions-acceptance-01. Discord and Railway unverified. DevHub tools unavailable for milestone sync.
+- Follow-up — 70xrightt-suggestions-acceptance-01 closed. @70xrightt confirmed live acceptance of [Community Suggestions #123](https://github.com/tragiicisbad/League-Team-Builder/pull/123) on 2026-12-15. No new tests were run for this board update. DevHub sync remains unavailable.
 
 ## 2026-12-15 — cxal-leaderboard-post-01 — Permanent Discord leaderboard
 - By — @cxal-dev • Claim 49ab851
