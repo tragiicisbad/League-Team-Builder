@@ -194,7 +194,34 @@ async def exercise():
                             (evidence_ticket.id,)).fetchone() == (1,)
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='OP.GG submitted by staff'").fetchone() == (1,)
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Public OP.GG profile approved'").fetchone() == (1,)
+    # Existing ticket, private evidence and consent checks still apply on a self-review.
+    click.user = member
+    member.roles = [NS(id=222, name="Moderator")]
+    with check.assertRaises(TicketError):
+        await restarted.apply(click, evidence_ticket, context, proposal, ratings, None, True)
+    member.roles = [NS(id=223, name="Admin")]
     await restarted.apply(click, evidence_ticket, context, proposal, ratings, None, True)
+    with database.connect() as conn:
+        assert conn.execute("SELECT verified_by FROM ticket_intake WHERE ticket_id=%s",
+                            (evidence_ticket.id,)).fetchone() == (123,)
+        assert conn.execute("SELECT deadline-verified_at FROM native_ticket_completion WHERE ticket_id=%s",
+                            (evidence_ticket.id,)).fetchall() == [(300,)]
+        assert conn.execute("""SELECT count(*) FROM ticket_activity WHERE title='Verification completed'
+            AND details::jsonb->>'Administrative self-action'='Yes'""").fetchone() == (1,)
+    with patch("discord.ext.commands.Bot.run"):
+        import bot
+    member.guild_permissions = NS(administrator=True)
+    bot.apply_player_edit(guild, member, 123, 888, "Rating updated",
+                          bot.update_player_rating_manual, 2020)
+    assert not bot.apply_player_edit(guild, member, 123, 888, "Rating updated",
+                                     bot.update_player_rating_manual, 2100)
+    assert database.get_player(123)["rating"] == 2020
+    bot.apply_player_edit(guild, member, 123, 889, "Role rating updated",
+                          bot.update_player_role_rating_manual, "Mid", 2080, recalculate=True)
+    assert database.get_player(123)["role_ratings"]["Mid"] == 2080
+    with database.connect() as conn:
+        assert conn.execute("""SELECT count(*) FROM ticket_activity WHERE event_key LIKE 'player-edit:%'
+            AND details::jsonb->>'Administrative self-action'='Yes'""").fetchone() == (2,)
     assert database.get_player(123)["season_rating_change"] == 210
     print("PostgreSQL onboarding, manual verification override and private evidence checks passed")
 

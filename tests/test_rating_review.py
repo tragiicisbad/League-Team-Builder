@@ -77,7 +77,7 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_self_revoked_and_departed(self):
         member = NS(id=7, bot=False)
         staff = NS(id=55)
-        guild = NS(id=10, fetch_member=AsyncMock(side_effect=[member, staff]))
+        guild = NS(id=10, fetch_member=AsyncMock(side_effect=[member, member, member, staff]))
         service = RatingApplication(10, 7, None, lambda actor: False, None, None, None, editor=True)
         with self.assertRaises(TicketError):
             await service.authorize(NS(guild=guild, user=member), None)

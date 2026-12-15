@@ -1,6 +1,7 @@
 """Permission-filtered jump points to the original ticket interactions."""
 import asyncio
 import discord
+import self_management as self_mgmt
 import database
 import ticket_completion
 from ticketing import ManageTicket
@@ -66,8 +67,13 @@ def listing(gid, category, order, owner, assigned, start):
 async def tickets(page, i, category=None, order="Oldest", owner=None, assigned=None, start=0):
     guild, service = page.guild, page.app.native_tickets
     actor = await page.guard(i)
-    if not service or guild.id != service.config.guild_id or not service.is_staff(actor):
+    if not service or guild.id != service.config.guild_id:
         raise Denied("Native ticket support permissions required.")
+    if not service.is_staff(actor):
+        if not self_mgmt.grant(guild, actor) or owner not in (None, actor.id):
+            raise Denied("Native ticket support permissions required.")
+        # An Admin role outside the configured support set can only query their own case.
+        owner = actor.id
     category = category or {"Unclaimed tickets": "Unclaimed", "Returning players": "Returning",
                             "Verification": "Verification", "Awaiting staff": "Waiting for staff",
                             "Exceptions": "Manual review", "Cleanup": "Recovery", "Rank review": "Reassessment"}.get(page.module, "All")
@@ -120,7 +126,7 @@ async def tickets(page, i, category=None, order="Oldest", owner=None, assigned=N
                 continue
         except Exception:
             continue
-        if found[0].status == "open" and found[0].owner_id != actor.id:
+        if found[0].status == "open" and self_mgmt.allowed(guild, actor, found[0].owner_id, service.is_staff):
             visible[str(found[0].id)] = found[0]
         root = f"https://discord.com/channels/{guild.id}/{channel.id}"
         link = f"[Open checklist]({root}/{row['welcome_id']})"

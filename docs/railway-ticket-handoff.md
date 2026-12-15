@@ -1,5 +1,7 @@
 # Railway native ticket configuration and troubleshooting
 
+**Administrator self-management** uses the existing Admin role and ticket setup. Startup creates the additive self-closure checkpoint table. See [permissions, recovery, rollback and isolated acceptance](admin-self-management.md). No new configuration is required.
+
 The [ranked history handoff](ranked-history.md) describes the account links and sandbox fixtures. They need no new Railway variables. Live historical retrieval remains unconfigured pending an authorized source with adequate coverage.
 
 For the separate seasonal standings migration, see [deployment and startup](seasonal-title-administration.md#deployment-and-startup). Stop legacy workers before switching revisions. Ticket configuration is unchanged.

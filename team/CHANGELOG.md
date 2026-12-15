@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-admin-self-01 — Administrator account self-management
+- By — @70xrightt • Claim #91
+- Changed — Guild owners, Discord Administrators and Admin role members may manage their own registration, tickets, ratings, return and OP.GG reviews. Private activity marks self-actions. Confirmed owner closures have a durable recovery checkpoint. See [policy and recovery](../docs/admin-self-management.md).
+- Verified — 461 Python tests after syncing #95, frontend regression, compileall and diff checks passed. All 14 disposable PostgreSQL suites passed before sync and the directory suite passed again after sync. Discord interactions simulated. No deployment or production changes.
+- Follow-up — 70xrightt-admin-self-acceptance-01
+
 ## 2026-12-15 — 70xrightt-directory-layout-01 — Compact command references
 - By — @70xrightt • Claim #93
 - Changed — Grouped the full inventory into one player and three staff cards. Kept normal commands scrollable, added optional private examples, hid registration and utility entries, combined equivalent variants and retained private restricted access. Existing managed posts migrate on sync. See [directory guide](../docs/command-directory.md).

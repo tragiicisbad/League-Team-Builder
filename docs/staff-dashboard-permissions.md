@@ -8,7 +8,8 @@ The configured PCL guild is the only supported guild. The server owner has effec
 | Queue, results, swaps, standings and supported player edits | Existing staff rules | Existing staff rules | Existing staff rules |
 | Voice status, countdowns, move, recall and repair | Yes | Yes | Yes |
 | Voice setup, destination changes and confirmed emergency cleanup | No | No | Yes |
-| Ticket details and verification | Configured support role and channel access | Same | Channel and feature checks |
+| Account, verification and return self-management | No | Yes | Yes |
+| Ticket details and verification | Configured support role and channel access | Same for other users | Channel and feature checks |
 | Rename, reassignment, unclaim and wait states | Current claimant only | Same | Same |
 | OP.GG player management, missing tracker, reviews and sync | Yes | Yes | Yes |
 | OP.GG panel configuration, repair, diagnostics and disable | No | No | Yes |
@@ -19,7 +20,7 @@ The configured PCL guild is the only supported guild. The server owner has effec
 | Seasonal title diagnostics and optional achievement hook | No | No | Yes |
 | Destructive season or database actions | No dashboard controls | Same | Same |
 
-A support-only role does not grant dashboard access. General staff roles alone do not grant private ticket access. A claimant must still have the configured ticket authority. Never grant a staff role to a player for troubleshooting. Staff cannot use this interface to review their own return or discipline. Solo historical approvals remain governed by the historical service.
+A support-only role does not grant dashboard access. General staff roles alone do not grant private ticket access. A claimant must still have the configured ticket authority. Never grant a staff role to a player for troubleshooting. Only [self-managing administrators](admin-self-management.md) can review their own return. Queue discipline always requires another staff member. Solo historical approvals remain governed by the historical service.
 
 ## Destination checks
 

@@ -11,6 +11,7 @@ import discord
 import psycopg
 
 import profile_accounts
+import self_management
 from player_analytics import display, recent_form, win_rate
 from relationship_discord import PlayerView
 from opgg_profiles import league_of_graphs_url
@@ -117,7 +118,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.target = SimpleNamespace(id=2, display_name='Target', guild=self.guild)
         roles = ('Top', 'Jungle', 'Mid', 'ADC', 'Support')
         import pcl_ui
-        self.namespace = {"pcl_ui": pcl_ui, 'discord': discord, 'psycopg': psycopg, 'ProfileLinkError': profile_accounts.ProfileLinkError,
+        self.namespace = {"self_mgmt": self_management, "pcl_ui": pcl_ui, 'discord': discord, 'psycopg': psycopg, 'ProfileLinkError': profile_accounts.ProfileLinkError,
                           'get_player': Mock(return_value={'name': 'Player','rating':800, 'role_ratings': dict.fromkeys(roles, 800),
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),
@@ -187,6 +188,28 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({"Apply Rating", "Assign Verified", "Manage OP.GG"}.issubset(
             {getattr(i, "label", "") for i in view.children}))
 
+    async def test_edit_selections_are_per_actor_and_revocation_blocks_apply(self):
+        view = self.namespace["EditRatingsView"](self.target)
+        self.addCleanup(view.stop)
+        self.target.roles = [SimpleNamespace(name="Admin", id=11)]
+        other = SimpleNamespace(id=99)
+        response = SimpleNamespace(send_message=AsyncMock())
+        click = SimpleNamespace(guild=self.guild, user=self.target, response=response)
+        for actor, role, value in [(self.target, "Mid", "1700"), (other, "Top", "1800")]:
+            click.user = actor
+            view.role_select._values = [role]
+            view.rating_select._values = [value]
+            await view.role_select.callback(click)
+            await view.rating_select.callback(click)
+        click.user = self.target
+        with patch.object(view, "set_role_rating", new=AsyncMock()) as apply:
+            await view.apply_rating_button.callback(click)
+            apply.assert_awaited_once_with(click, "Mid", 1700)
+        self.target.roles = [SimpleNamespace(name="Moderator", id=12)]
+        self.guild.fetch_member.return_value = self.target
+        await view.apply_rating_button.callback(click)
+        self.assertIn("administrator", response.send_message.await_args.args[0])
+
     async def test_manage_modal_is_staff_and_guild_bound_and_rechecks_permission(self):
         view = self.namespace['EditRatingsView'](self.target)
         self.addCleanup(view.stop)
@@ -207,5 +230,5 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approve_profile'].assert_not_called()
         self.guild.fetch_member.return_value = SimpleNamespace(id=99)
         await modal.on_submit(interaction)
-        self.namespace['approve_profile'].assert_called_once_with(2, 99, url, None, guild_id=self.guild.id)
+        self.namespace['approve_profile'].assert_called_once_with(2, 99, url, None, guild_id=self.guild.id, proof=None)
         self.assertIn('Approved public OP.GG profile', interaction.followup.send.call_args.args[0])

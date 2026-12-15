@@ -7,6 +7,7 @@ from database import connect
 from opgg_profiles import profiles_from_message
 from profile_accounts import approved_elsewhere
 from ticket_activity import record_event
+import self_management as self_mgmt
 
 
 def setup_intake(conn):
@@ -64,6 +65,8 @@ def ticket_event(conn, ticket, key, title, details=None, *, notify=False):
         fields["Transcript"] = (f"[Staff archive](https://discord.com/channels/{ticket.guild_id}/{archive}/{ticket.archive_message_id})"
                                 if archive.isdecimal() else str(ticket.archive_message_id))
     fields.update(details or {})
+    if fields.get("Moderator") == f"<@{ticket.owner_id}>":
+        fields.update(self_mgmt.audit(ticket.owner_id, ticket.owner_id))
     record_event(conn, f"ticket:{ticket.id}:{key}", ticket.guild_id, title, fields, notify=notify)
 
 

@@ -88,6 +88,30 @@ async def exercise():
             assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title=%s", (title,)).fetchone() == (1,)
     assert "Private fixture reason" not in guild.channels[13].uploads[0]
     await check_inactivity(restarted, guild, replacement)
+
+    # An owner match alone is insufficient. Only an authorized commit can resume.
+    await restarted.create(panel)
+    own, = store.active(guild.id)
+    source = guild.channels[own.channel_id]
+    guild.owner.guild_permissions.administrator = True
+    click = NS(id=500, guild=guild, guild_id=guild.id, user=guild.owner, channel_id=source.id,
+               message=source.messages[own.welcome_id])
+    await restarted.claim(click)
+    source.delete_failure = True
+    with TestCase().assertRaisesRegex(TicketError, "pending"):
+        await restarted.close(click, own)
+    assert source.id in guild.channels and store.committed_self_close(own, 13)
+    uploads = len(guild.channels[13].uploads)
+    guild.owner.guild_permissions.administrator = False
+    source.delete_failure = False
+    recovered = TicketService(bot, config, Mock(), TicketStore())
+    recovered.store.setup()
+    with recovered.store.guard(guild.id):
+        await recovered.finish_staff_close(guild, own)
+    assert source.id not in guild.channels and len(guild.channels[13].uploads) == uploads
+    with database.connect() as db:
+        assert db.execute("""SELECT actor_id FROM native_ticket_self_closures
+            WHERE ticket_id=%s AND guild_id=%s""", (own.id, guild.id)).fetchall() == [(owner,)]
     print("PostgreSQL staff management, inactivity reminders, closure and restart checks passed")
 
 

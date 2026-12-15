@@ -11,6 +11,7 @@ import re
 from uuid import uuid4
 
 import discord
+import self_management as self_mgmt
 from discord.ext import commands
 import psycopg
 
@@ -85,8 +86,8 @@ def profile_key(profile):
     return profile.name.lower(), profile.tag.lower()
 
 
-def inspect_account(conn, row, staff_id, guild_members):
-    if row.player_id == staff_id:
+def inspect_account(conn, row, staff_id, guild_members, guild_id=None, proof=None):
+    if row.player_id == staff_id and not self_mgmt.authorized(proof, guild_id, staff_id):
         return replace(row, status=INVALID, reason="Another staff member must manage your own link.")
     if row.player_id not in guild_members:
         return replace(row, status=INVALID, reason="Player is not a current server member.")
@@ -103,7 +104,7 @@ def inspect_account(conn, row, staff_id, guild_members):
     return row
 
 
-def preview_import(rows, staff_id, guild_members):
+def preview_import(rows, staff_id, guild_members, *, guild_id=None, proof=None):
     players = Counter(row.player_id for row in rows if row.player_id is not None)
     accounts = Counter(profile_key(row.profile) for row in rows if row.profile)
     preview = []
@@ -115,11 +116,11 @@ def preview_import(rows, staff_id, guild_members):
                 problem = "Discord ID repeats in this import." if players[row.player_id] > 1 else "Riot ID repeats in this import."
                 preview.append(replace(row, status=DUPLICATE, reason=problem))
             else:
-                preview.append(inspect_account(conn, row, staff_id, guild_members))
+                preview.append(inspect_account(conn, row, staff_id, guild_members, guild_id, proof))
     return preview
 
 
-def apply_import(rows, staff_id, guild_id, guild_members):
+def apply_import(rows, staff_id, guild_id, guild_members, *, proof=None):
     counts = Counter()
     with connect() as conn:
         lock_account_links(conn)
@@ -127,7 +128,7 @@ def apply_import(rows, staff_id, guild_id, guild_members):
             if row.status != READY:
                 counts["Skipped" if row.status == LINKED or row.status == REPLACE else "Rejected"] += 1
                 continue
-            result = inspect_account(conn, row, staff_id, guild_members)
+            result = inspect_account(conn, row, staff_id, guild_members, guild_id, proof)
             if result.status != READY:
                 counts["Skipped" if result.status in (LINKED, REPLACE) else "Rejected"] += 1
                 continue
@@ -135,7 +136,8 @@ def apply_import(rows, staff_id, guild_id, guild_members):
             # keeps account and audit writes together with the batch activity.
             try:
                 with conn.transaction():
-                    approve_profile(row.player_id, staff_id, row.profile.url, None, conn=conn)
+                    approve_profile(row.player_id, staff_id, row.profile.url, None, conn=conn,
+                                    guild_id=guild_id if row.player_id == staff_id else None, proof=proof)
             except ProfileLinkError:
                 counts["Rejected"] += 1
                 continue
@@ -269,7 +271,8 @@ class ConfirmProfileChange(StaffSession):
                 if not await self.allowed(interaction):
                     raise ProfileLinkError("Your staff session is no longer authorized.")
                 url = await asyncio.to_thread(change_public_profile, self.uid, self.staff_id, self.previous,
-                                             self.proposed, self.guild.id)
+                                             self.proposed, self.guild.id,
+                                             proof=await self_mgmt.fresh_grant(self.guild, self.staff_id, self.uid))
             except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
                 await respond_error(interaction, exc)
                 return
@@ -305,12 +308,14 @@ class ProfileEntry(discord.ui.Modal, title="Set public OP.GG profile"):
             return
         try:
             await tracker.guild.fetch_member(self.uid)
-            result = await asyncio.to_thread(prepare_individual, self.uid, tracker.staff_id, self.url.value)
+            result = await asyncio.to_thread(prepare_individual, self.uid, tracker.staff_id, self.url.value, guild_id=tracker.guild.id,
+                                             proof=await self_mgmt.fresh_grant(tracker.guild, tracker.staff_id, self.uid))
             if result.status == READY:
                 if not await tracker.allowed(interaction):
                     raise ProfileLinkError("Your staff session is no longer authorized.")
                 await asyncio.to_thread(change_public_profile, self.uid, tracker.staff_id, None,
-                                        result.profile.url, tracker.guild.id)
+                                        result.profile.url, tracker.guild.id,
+                                        proof=await self_mgmt.fresh_grant(tracker.guild, tracker.staff_id, self.uid))
         except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
             await respond_error(interaction, exc)
             return
@@ -327,11 +332,11 @@ class ProfileEntry(discord.ui.Modal, title="Set public OP.GG profile"):
             await tracker.refresh_display()
 
 
-def prepare_individual(uid, staff_id, url):
+def prepare_individual(uid, staff_id, url, *, guild_id=None, proof=None):
     (row,) = parse_import(f"{uid} {url.strip()}")
     if row.status == INVALID:
         raise ProfileLinkError(row.reason)
-    (result,) = preview_import([row], staff_id, {uid})
+    (result,) = preview_import([row], staff_id, {uid}, guild_id=guild_id, proof=proof)
     if result.status in (CONFLICT, INVALID):
         raise ProfileLinkError(result.reason)
     return result
@@ -370,7 +375,8 @@ class BatchLauncher(StaffSession):
 async def build_batch_preview(guild, staff_id, admin_check, text, *, csv_file=False):
     rows = parse_import(text, csv_file=csv_file)
     members = await current_members(guild)
-    preview = await asyncio.to_thread(preview_import, rows, staff_id, members)
+    preview = await asyncio.to_thread(preview_import, rows, staff_id, members, guild_id=guild.id,
+                                      proof=await self_mgmt.fresh_grant(guild, staff_id))
     return BatchReview(guild, staff_id, admin_check, preview)
 
 
@@ -440,7 +446,8 @@ class BatchReview(StaffSession):
                 members = await current_members(self.guild)
                 if not await self.allowed(interaction):
                     raise ProfileLinkError("Your staff session is no longer authorized.")
-                counts = await asyncio.to_thread(apply_import, self.rows, self.staff_id, self.guild.id, members)
+                counts = await asyncio.to_thread(apply_import, self.rows, self.staff_id, self.guild.id, members,
+                                                 proof=await self_mgmt.fresh_grant(self.guild, self.staff_id))
             except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
                 await respond_error(interaction, exc)
                 return
@@ -632,7 +639,8 @@ def register_opgg_commands(bot, admin_check, verified_role_name):
             return
         try:
             await guild.fetch_member(member.id)
-            row = await asyncio.to_thread(prepare_individual, member.id, ctx.author.id, url)
+            row = await asyncio.to_thread(prepare_individual, member.id, ctx.author.id, url, guild_id=guild.id,
+                                          proof=await self_mgmt.fresh_grant(guild, ctx.author.id, member.id))
             if row.status == REPLACE:
                 view = ConfirmProfileChange(guild, ctx.author.id, admin_check, member.id, row.previous, row.profile.url)
                 await send_private(ctx, embed=view.embed(), view=view)
@@ -640,7 +648,8 @@ def register_opgg_commands(bot, admin_check, verified_role_name):
             if row.status == READY:
                 if not await staff_in_guild(guild, ctx.author.id, admin_check):
                     raise ProfileLinkError("You are no longer authorized to approve accounts.")
-                await asyncio.to_thread(change_public_profile, member.id, ctx.author.id, None, row.profile.url, guild.id)
+                await asyncio.to_thread(change_public_profile, member.id, ctx.author.id, None, row.profile.url, guild.id,
+                                        proof=await self_mgmt.fresh_grant(guild, ctx.author.id, member.id))
             title = "OP.GG account already linked" if row.status == LINKED else "OP.GG account linked"
             await ctx.send(**pcl_ui.card(embed=public_profile_embed(member.id, row.profile.url, title),
                 view=public_link_view(row.profile.url),

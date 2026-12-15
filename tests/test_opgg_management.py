@@ -75,6 +75,15 @@ class ManagementStorageTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def test_import_revalidates_scoped_self_permission(self):
+        proof = management.self_mgmt.SelfGrant(42, 1)
+        rows = management.parse_import(f"1 {URL}")
+        self.assertEqual(management.preview_import(rows, 1, {1})[0].status, management.INVALID)
+        preview = management.preview_import(rows, 1, {1}, guild_id=42, proof=proof)
+        self.assertEqual(preview[0].status, management.READY)
+        self.assertEqual(management.apply_import(preview, 1, 42, {1})["Rejected"], 1)
+        self.assertEqual(management.apply_import(preview, 1, 42, {1}, proof=proof)["Applied"], 1)
+
     def test_individual_changes_require_current_expected_association_and_record_audit(self):
         raw = "https://www.op.gg/summoners/KR/%ED%95%9C%EA%B8%80%20Name%23KR1/?x=1"
         prepared = management.prepare_individual(1, 99, raw)
@@ -176,7 +185,7 @@ class ManagementDiscordTests(unittest.IsolatedAsyncioTestCase):
             change.assert_not_called()
             self.guild.fetch_member.return_value = self.staff
             await asyncio.gather(view.confirm.callback(self.interaction()), view.confirm.callback(self.interaction()))
-            change.assert_called_once_with(1, 99, URL, OTHER, 42)
+            change.assert_called_once_with(1, 99, URL, OTHER, 42, proof=None)
 
     async def test_tracker_filters_unverified_and_paginates_without_links_to_evidence(self):
         tracker = management.MissingTracker(self.guild, 99, self.admin_check, "Verified")

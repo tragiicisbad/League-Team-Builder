@@ -211,7 +211,8 @@ async def control(interaction, service, action, *, selected=None, expected_job=N
                     (state, deadline, interaction.id, ticket.id, job.generation, job.state, interaction.id)).rowcount:
                 raise TicketError("The countdown changed.")
             title = "Automatic closure cancelled" if cancel else "Automatic closure resumed"
-            ticket_event(conn, ticket, f"auto-{action}:{job.generation}", title, {"Moderator": f"<@{actor}>"})
+            ticket_event(conn, ticket, f"auto-{action}:{job.generation}", title,
+                         {"Moderator": f"<@{actor}>", "Previous": job.state, "Updated": state})
             updated = load(conn, ticket)
         try:
             await render(service, channel, ticket, updated)

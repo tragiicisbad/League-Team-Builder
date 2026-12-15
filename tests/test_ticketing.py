@@ -1084,9 +1084,70 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(rows[0][0])["Reason"], modal.note.value)
         self.assertNotIn(modal.note.value, self.guild.channels[13].uploads[0])
 
+    async def test_named_admin_self_claim_unclaim_and_concurrent_close(self):
+        ticket = await self.create_ticket()
+        member = self.guild.owner
+        member.roles = (Role(21, "Admin"),)
+        click = self.ticket_click(ticket, member)
+        await self.service.claim(click)
+        self.assertEqual(self.store.active(10)[0].claimed_by, member.id)
+        _, menu = await self.service.open_management(click)
+        await self.service.manage_ticket(self.ticket_click(ticket, member), menu, "unclaim")
+        self.assertIsNone(self.store.active(10)[0].claimed_by)
+        views = [(await self.service.confirm_close(click))[1] for _ in range(2)]
+        await asyncio.gather(*(view.confirm.callback(self.ticket_click(ticket, member)) for view in views))
+        self.assertEqual(self.store.close_job(ticket).status, "deleted")
+        self.assertNotIn(ticket.channel_id, self.guild.channels)
+        self.assertEqual(len(self.guild.channels[13].uploads), 1)
+        with self.connect() as db:
+            events = db.execute("SELECT title,details FROM ticket_activity").fetchall()
+        marked = [title for title, data in events if json.loads(data).get("Administrative self-action")]
+        for title in ("Ticket claimed", "Ticket unclaimed", "Staff confirmed closure"):
+            self.assertEqual(marked.count(title), 1)
+
+    async def test_server_owner_self_close_archive_failure_then_restart(self):
+        ticket = await self.create_ticket()
+        self.guild.owner_id = ticket.owner_id
+        click = self.ticket_click(ticket, self.guild.owner)
+        await self.service.confirm_close(click)
+        archive = self.guild.channels[13]
+        with patch.object(archive, "send", side_effect=discord.Forbidden(
+                SimpleNamespace(status=403, reason="denied"), "no archive")):
+            with self.assertRaises((TicketError, discord.Forbidden)):
+                await self.service.close(click, ticket)
+        self.assertIn(ticket.channel_id, self.guild.channels)
+        self.assertTrue(self.store.committed_self_close(ticket, 13))
+        self.assertFalse(self.store.committed_self_close(ticket, 99))
+        await self.recover_once()
+        self.assertNotIn(ticket.channel_id, self.guild.channels)
+        self.assertEqual(len(archive.uploads), 1)
+
+    async def test_self_close_revocation_and_unproven_recovery(self):
+        ticket = await self.create_ticket()
+        owner = self.guild.owner
+        owner.guild_permissions.administrator = True
+        click = self.ticket_click(ticket, owner)
+        _, view = await self.service.confirm_close(click)
+        owner.guild_permissions.administrator = False
+        owner.roles = (self.guild.staff_role,)
+        await view.confirm.callback(click)
+        self.assertIsNone(self.store.close_job(ticket))
+        for action in (self.service.claim, self.service.verify_ticket):
+            with self.assertRaises(TicketError):
+                await action(click)
+        with self.assertRaises(TicketError):
+            self.store.begin_close(ticket, owner.id, 13)
+        self.store.begin_close(ticket, self.guild.staff.id, 13)
+        with self.connect() as db:
+            db.execute("UPDATE native_tickets SET closed_by=owner_id")
+        with self.assertRaises(TicketError):
+            await self.service.finish_staff_close(self.guild, ticket)
+        self.assertIn(ticket.channel_id, self.guild.channels)
+        self.assertFalse(self.guild.channels[13].uploads)
+
     async def test_close_cancellation_owner_revocation_and_stale_confirmations(self):
         ticket = await self.create_ticket()
-        self.guild.owner.guild_permissions.administrator = True
+        self.guild.owner.roles = (self.guild.staff_role,)
         for actor in (self.guild.owner, self.guild.outsider):
             click = self.ticket_click(ticket, actor)
             with self.assertRaises(TicketError):

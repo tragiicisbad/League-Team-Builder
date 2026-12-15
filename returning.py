@@ -232,7 +232,13 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
         db.execute("""INSERT INTO pcl_moderation_signals(guild_id,discord_id,kind)
             VALUES (%s,%s,'staff history') ON CONFLICT DO NOTHING""", (r.guild_id, r.discord_id))
     saved = state.current(db, r.guild_id, r.discord_id)
-    state.log(db, saved, title, actor, reason)
+    changes = {"Previous": f"{r.status} · {r.moderation}", "Updated": f"{status} · {moderation}"}
+    if action == "roles":
+        changes["Previous roles"] = " / ".join(str(case.context[0][key]) for key in
+                                             ("primary_role", "secondary_role", "avoided_role"))
+        changes["New roles"] = " / ".join(roles)
+        changes["Overall"] = f"{player['rating']} → {overall(player, player['role_ratings'])}"
+    state.log(db, saved, title, actor, reason, changes=changes)
     if (action == "manual" and decision == "clear" and r.away is not None and not r.reassess
             and not missing_evidence(case.context) and not case.context[2] and not case.history
             and not case.held and not case.pending and not case.prior_ticket):
