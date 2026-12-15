@@ -5,6 +5,7 @@ import logging
 import os
 
 import discord
+import pcl_ui
 import psycopg
 
 from database import connect
@@ -79,8 +80,12 @@ async def deliver_activity(guild):
                 return
             existing = {}
             async for message in channel.history(limit=None, after=rows[0][4]):
-                if message.author.id == guild.me.id and message.embeds:
-                    existing[message.embeds[0].footer.text] = message.id
+                if message.author.id == guild.me.id:
+                    for key, *_ in rows:
+                        marker = f"PCL activity • {key}"
+                        if pcl_ui.marked(message, marker):
+                            existing[marker] = message.id
+                            break
             for key, title, details, notify, created in rows:
                 marker = f"PCL activity • {key}"
                 message_id = existing.get(marker)
@@ -90,9 +95,11 @@ async def deliver_activity(guild):
                         embed.add_field(name=label, value=str(value)[:1024], inline=False)
                     embed.set_footer(text=marker)
                     roles = [discord.Object(role) for role in sorted(support_ids)] if notify else []
-                    message = await channel.send(" ".join(f"<@&{role.id}>" for role in roles) or None,
-                                                 embed=embed, allowed_mentions=discord.AllowedMentions(
-                                                     everyone=False, roles=roles, users=False, replied_user=False))
+                    content = " ".join(f"<@&{role.id}>" for role in roles) or None
+                    mentions = discord.AllowedMentions(everyone=False, roles=roles, users=False, replied_user=False)
+                    embed.description = discord.utils.format_dt(created, "f")
+                    message = await channel.send(**pcl_ui.card(embed, content=content, marker=marker,
+                                                               allowed_mentions=mentions))
                     message_id = message.id
                 # Commit delivery checkpoints without releasing the sender lock.
                 with connect() as delivery:

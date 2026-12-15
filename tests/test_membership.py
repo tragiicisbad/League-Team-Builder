@@ -174,6 +174,7 @@ class ActivityDeliveryTests(unittest.IsolatedAsyncioTestCase):
             await ticket_activity.deliver_activity(guild)
             await ticket_activity.deliver_activity(guild)  # simulate checkpoint not visible after successful send
             self.assertEqual(len(log_channel.messages), 1)
-            embed = next(iter(log_channel.messages.values())).embeds[0]
-            self.assertEqual(embed.title, "Ticket created")
-            self.assertEqual(embed.fields[0].value, "<@30>")
+            import pcl_ui
+            wire = pcl_ui.text(next(iter(log_channel.messages.values())))
+            self.assertIn("Ticket created", wire)
+            self.assertIn("<@30>", wire)

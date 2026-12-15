@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import discord
+import pcl_ui
 import psycopg
 
 import database
@@ -57,8 +58,8 @@ async def exercise(clock):
     await service.create(panel, returning=True)
     assert len(store.active(10)) == 1
     pinned = channel.messages[ticket.welcome_id]
-    assert "Welcome Back" in pinned.embeds[0].title
-    assert any(item.label == "Review Return" for item in pinned.view.children)
+    assert "Welcome Back" in pcl_ui.text(pinned)
+    assert any(getattr(item, "label", None) == "Review Return" for item in pinned.view.walk_children())
     click = NS(id=101, guild=guild, guild_id=10, user=guild.staff, channel_id=channel.id, message=pinned)
     app = RatingApplication(10, owner, service, service.is_staff, AsyncMock(return_value=True),
                             AsyncMock(return_value=True), AsyncMock(), editor=True)
@@ -124,7 +125,7 @@ async def exercise(clock):
     with database.connect() as db:
         job = completion.load(db, ticket)
         assert job.deadline == clock.return_value + 300
-        assert "Welcome Back" in channel.messages[job.message_id].embeds[0].title
+        assert "Welcome Back" in pcl_ui.text(channel.messages[job.message_id])
         assert not state.blocked(db, 10, owner)
         assert db.execute("SELECT * FROM players").fetchall() == before
         assert db.execute("SELECT * FROM matches").fetchall() == matches

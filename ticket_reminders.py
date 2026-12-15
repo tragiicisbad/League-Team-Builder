@@ -5,6 +5,7 @@ import os
 from time import time
 
 import discord
+import pcl_ui
 
 from database import connect
 from ticket_completion import TicketError, check_private
@@ -191,10 +192,9 @@ async def history(channel, ticket, job):
         if message.id <= job.prompt:
             continue
         if message.author.id == channel.guild.me.id:
-            for embed in message.embeds:
-                for stage in (1, 2):
-                    if embed.footer.text == marker(ticket, job, stage):
-                        notices[stage] = message
+            for stage in (1, 2):
+                if pcl_ui.marked(message, marker(ticket, job, stage)):
+                    notices[stage] = message
         elif not message.author.bot:
             return None
     return notices
@@ -260,9 +260,10 @@ async def process(service, guild, ticket):
             embed.add_field(name="Response window", value=(
                 f"Without a reply, this ticket may close <t:{int(time() + settings.close - settings.second)}:R>."))
         embed.set_footer(text=marker(ticket, job, stage))
-        message = await channel.send(f"<@{ticket.owner_id}>", embed=embed,
-            nonce=f"r{stage}{job.cycle}", allowed_mentions=discord.AllowedMentions(
-                users=[discord.Object(ticket.owner_id)], roles=False, everyone=False, replied_user=False))
+        mentions = discord.AllowedMentions(users=[discord.Object(ticket.owner_id)], roles=False,
+                                           everyone=False, replied_user=False)
+        message = await channel.send(nonce=f"r{stage}{job.cycle}", **pcl_ui.card(
+            embed, content=f"<@{ticket.owner_id}>", marker=marker(ticket, job, stage), allowed_mentions=mentions))
     # Never bunch overdue reminders together or close immediately after a late notice.
     gap = settings.second - settings.first if stage == 1 else settings.close - settings.second
     due = time() + gap

@@ -6,6 +6,7 @@ import json
 from time import time
 
 import discord
+import pcl_ui
 import psycopg
 
 from database import connect
@@ -251,12 +252,11 @@ async def render(service, channel, ticket, job):
             embed = confirmation(ticket, job)
     if message:
         check_message(service, message, ticket)
-        await message.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+        await message.edit(**pcl_ui.card(embed, view, marker=marker(ticket), edit=True))
     else:
         # Discord enforces the nonce for recent sends. A bot-only marker covers
         # recovery beyond that window after a lost send acknowledgement.
-        message = await channel.send(embed=embed, view=view, nonce=f"v{ticket.channel_id}",
-                                     allowed_mentions=discord.AllowedMentions.none())
+        message = await channel.send(nonce=f"v{ticket.channel_id}", **pcl_ui.card(embed, view, marker=marker(ticket)))
     with connect() as conn:
         conn.execute("""UPDATE native_ticket_completion SET message_id=%s,dirty=FALSE,retry_at=0
             WHERE ticket_id=%s AND generation=%s AND state=%s""",
@@ -264,8 +264,7 @@ async def render(service, channel, ticket, job):
 
 
 def check_message(service, message, ticket):
-    if message.author.id != service.bot.user.id or not any(
-            embed.footer.text == marker(ticket) for embed in message.embeds):
+    if message.author.id != service.bot.user.id or not pcl_ui.marked(message, marker(ticket)):
         raise TicketError("Verification confirmation identity changed.")
 
 
@@ -292,8 +291,7 @@ async def process(service, guild, ticket):
     if job.state != "scheduled" or time() < job.deadline:
         return
     welcome = await channel.fetch_message(ticket.welcome_id)
-    if welcome.author.id != service.bot.user.id or not any(
-            embed.footer.text == ticket.marker for embed in welcome.embeds):
+    if welcome.author.id != service.bot.user.id or not pcl_ui.marked(welcome, ticket.marker):
         raise TicketError("The original checklist changed.")
     check_message(service, await channel.fetch_message(job.message_id), ticket)
     await service.scan_submissions(guild, ticket, complete=True)
