@@ -102,10 +102,10 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(options[1].description, "Diamond II • ID 1")
         self.assertEqual(options[4].description, "Diamond II • ID 6")
         self.assertEqual(options[1].emoji.name, "diamond")
-        self.assertTrue(lines[1].startswith(namespace["RANK_EMOJIS"]["Diamond"]))
+        self.assertTrue(lines[1].startswith("Same Name — Diamond II"))
         self.assertEqual(options[5].description, "Iron IV")
         self.assertIsNone(options[5].emoji)
-        self.assertTrue(lines[0].endswith("— Master +201"))
+        self.assertTrue(lines[0].endswith("— Master +201 - N/A"))
         self.assertEqual(options[2].description, "Master")
         self.assertEqual(options[3].description, "Master +200")
         self.assertEqual(len(options[0].label), 100)
@@ -113,7 +113,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(field.value), 1024)
         for line, option in zip(lines, options):
             rank = option.description.split(" • ")[0]
-            self.assertTrue(line.endswith(f"— {rank}"))
+            self.assertTrue(line.endswith(f"— {rank} - N/A"))
         channel.permissions_for.return_value.external_emojis = False
         view.refresh_controls()
         self.assertIsNone(view.children[0].options[1].emoji)
@@ -135,24 +135,27 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view = namespace["CaptainDraftView"](channel)
         self.addCleanup(view.stop)
         namespace["captain_draft"] = view
+        view.solo_ranks = {url: "Gold III" for url in profiles.values()}
         setup = view.embed()
-        self.assertIn(f"[Iron IV]({profiles[0]})", setup.fields[0].value)
-        self.assertIn(f"[Iron III]({profiles[1]})", setup.fields[1].value)
-        self.assertIn(f"[Iron II]({profiles[2]})", setup.fields[2].value)
+        self.assertTrue(setup.fields[0].value.startswith("**Same \\*Name\\*** — "))
+        self.assertNotIn("👑", setup.title)
+        self.assertIn(f"Iron IV - [Gold III]({profiles[0]})", setup.fields[0].value)
+        self.assertIn(f"Iron III - [Gold III]({profiles[1]})", setup.fields[1].value)
+        self.assertIn(f"Iron II - [Gold III]({profiles[2]})", setup.fields[2].value)
         view.started, view.priority_captain, view.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
         view.refresh_controls()
         before = view.embed()
-        self.assertIn(f"[Iron II]({profiles[2]})", before.fields[-1].value)
-        self.assertIn(f"[Iron I]({profiles[3]})", before.fields[-1].value)
+        self.assertIn(f"Iron II - [Gold III]({profiles[2]})", before.fields[-1].value)
+        self.assertIn(f"Iron I - [Gold III]({profiles[3]})", before.fields[-1].value)
         self.assertIn("Same \\*Name\\*", before.fields[-1].value)
-        self.assertIn("Bronze IV\n", before.fields[-1].value)
+        self.assertIn("Bronze IV - N/A\n", before.fields[-1].value)
         namespace["player_queue"][2]["rating"] = 2600
         pick = self.interaction(0)
         view.children[0]._values = ["2"]
         await view.children[0].callback(pick)
         after = pick.response.edit_message.call_args.kwargs["embed"]
-        self.assertIn(f"[Iron II]({profiles[2]})", after.fields[0].value)
-        self.assertIn(f"[Iron III]({profiles[1]})", after.fields[1].value)
+        self.assertIn(f"Iron II - [Gold III]({profiles[2]})", after.fields[0].value)
+        self.assertIn(f"Iron III - [Gold III]({profiles[1]})", after.fields[1].value)
         for embed in (setup, before, after):
             for field in embed.fields:
                 self.assertNotRegex(field.value, r"\(\d+\)")
@@ -199,7 +202,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             displayed = "\n".join(field.value for field in embed.fields)
             self.assertNotIn("[OP.GG]", displayed)
             for uid, url in profiles.items():
-                self.assertEqual(displayed.count(f"[Master +{view.roster[uid]['rating'] - 2800}]({url})"), 1)
+                self.assertEqual(displayed.count(f"Master +{view.roster[uid]['rating'] - 2800} - [N/A]({url})"), 1)
             if complete:
                 self.assertIn(" - Support", displayed)
 
