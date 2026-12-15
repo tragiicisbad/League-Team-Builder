@@ -1959,6 +1959,7 @@ class CaptainDraftView(discord.ui.View):
         self.roster = dict(player_queue)
         self.captains = []
         self.teams = [[], []]
+        self.solo_ranks = {}
         self.eligibility_order = []
         self.excused = set()
         self.invalid_ratings = []
@@ -2242,22 +2243,23 @@ class CaptainDraftView(discord.ui.View):
         return embed if len(embed) <= 6000 else self.render_draft_embed(profiles, compact=True)
 
     def draft_player_line(self, uid, profiles, *, side=None, compact=False):
-        name, rank, emoji = self.available_player_display(uid)
-        captain = uid in self.captains
-        prefix = ("👑 " if captain else "") + (f"{emoji} " if emoji and not compact else "")
+        name, rank, _ = self.available_player_display(uid)
+        bold = "**" if uid in self.captains else ""
         url = profiles.get(uid)
-        suffix = f" — [{rank}]({url})" if url else f" — {rank}"
+        solo = self.solo_ranks.get(url, "N/A")
+        link = f"[{solo}]({url})" if url else "N/A"
+        suffix = f" — {rank} - {link}"
         if side is not None:
             if not compact:
                 player = self.roster[uid]
-                suffix += f" {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
+                suffix += f" ({role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))})"
             for role, assigned in self.assignments[side].items():
                 if assigned == uid:
                     suffix += f" - {role_display_name(role)}"
                     break
         # Budget each row in the compact layout to fit ten maximum-length links.
-        limit = min(96, 566 - len(prefix) - len(suffix)) if compact else 96
-        return f"{prefix}{self.draft_embed_name(name, limit)}{suffix}"
+        limit = max(2, min(96, 566 - 2 * len(bold) - len(suffix))) if compact else 96
+        return f"{bold}{self.draft_embed_name(name, limit)}{bold}{suffix}"
 
     @staticmethod
     def draft_embed_name(name, limit=64):
@@ -2294,7 +2296,7 @@ class CaptainDraftView(discord.ui.View):
             else:
                 chooser = next(uid for uid in self.captains if uid != winner)
                 description += f"\n{self.draft_embed_name(self.roster[chooser]['name'])} must choose Blue Side or Red Side."
-        embed = discord.Embed(title="👑 Captains Draft",description=description,color=QUEUE_THEMES["captains"][1])
+        embed = discord.Embed(title="Captains Draft",description=description,color=QUEUE_THEMES["captains"][1])
         for side, captain in enumerate(self.captains):
             name = self.draft_embed_name(self.roster[captain]['name'])
             if not self.started:
@@ -2320,7 +2322,7 @@ class CaptainDraftView(discord.ui.View):
                 "No eligible replacements remain."
             ))
         footer = "Both captains must confirm before the match starts."
-        embed.set_footer(text=footer if compact else f"Role emojis: primary / secondary. {footer}")
+        embed.set_footer(text=footer if compact else f"PCL rank • Solo/Duo (OP.GG) • Primary / secondary • Assigned role. {footer}")
         return embed
 
     async def on_timeout(self):
@@ -2346,6 +2348,16 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
     draft = CaptainDraftView(channel)
     captain_draft = draft
     try:
+        if draft.captains:
+            try:
+                from draft_ranks import draft_snapshot
+                draft.solo_ranks = await draft_snapshot(approved_profile_urls(draft.roster))
+            except Exception:
+                # Optional display data must never prevent a draft from starting.
+                logging.warning("Captains Draft Solo/Duo lookup unavailable")
+            if captain_draft is not draft:
+                draft.stop()
+                return
         draft.message = await channel.send(content=draft.setup_content(), embed=draft.embed(), view=draft)
     except (discord.HTTPException, asyncio.CancelledError):
         if captain_draft is draft:
