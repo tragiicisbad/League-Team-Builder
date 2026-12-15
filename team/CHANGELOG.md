@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-opgg-management-01 — Manage approved OP.GG accounts and link draft ranks
+- By — @70xrightt • edba091
+- Changed — Added staff assignment, replacement and removal confirmations, private bulk import and missing-account tracking. Captains Draft links the rank label to the approved OP.GG profile.
+- Verified — 169 Python tests, frontend regression, compilation, diff validation and isolated PostgreSQL ownership, concurrency, bulk apply and audit checks passed.
+- Follow-up — Run the [isolated Discord walkthrough](../docs/opgg-management.md), including CSV upload and desktop and mobile hyperlinks.
+
 ## 2026-12-14 — 70xrightt-captains-07 — Show ranks without raw ratings in Captains Draft
 - By — @70xrightt • 974c4d6
 - Changed — Hide raw PCL ratings in draft player rows and menus while retaining rank labels, emoji and approved OP.GG links. Exact ratings still drive captain eligibility and the draft snapshot.
