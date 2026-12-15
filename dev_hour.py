@@ -2,6 +2,7 @@
 import asyncio
 from datetime import timedelta
 import hashlib
+from functools import partial
 import logging
 
 import discord
@@ -25,16 +26,69 @@ async def destination(guild, cid, rid=None):
     return channel, role
 
 
+class TryFeatures(discord.ui.View):
+    """One persistent registry serves every published digest."""
+    def __init__(self, actions, service=None):
+        super().__init__(timeout=None)
+        self.service = service
+        for key in actions:
+            button = discord.ui.Button(label=db.SHORTCUTS[key], custom_id=f"pcl:dev-hour:{key}:1",
+                                       style=discord.ButtonStyle.primary)
+            button.callback = partial(self.open, key)
+            self.add_item(button)
+        if service is None:
+            self.stop()  # Outgoing components only. Dispatch through the startup registry.
+
+    async def open(self, key, i):
+        await i.response.defer(ephemeral=True, thinking=True)
+        app = self.service.app
+        try:
+            if (not i.guild or i.guild_id != app.membership_guild_id() or i.user.bot
+                    or not any(role.name == "Verified" for role in i.user.roles)):
+                raise Denied("These shortcuts are for Verified PCL members.")
+            if key == "leaderboard":
+                import interactive_board as board
+                channels = [ch for ch in i.guild.text_channels if ch.name == "leaderboard"]
+                perms = channels[0].permissions_for(i.user) if len(channels) == 1 else None
+                if not perms or not perms.view_channel or not perms.read_message_history:
+                    raise Denied("The leaderboard channel is unavailable to you.")
+                view = await board.Board(i.user.id, app.seasonal_scope, board.Filters()).render()
+            else:
+                player = await asyncio.to_thread(app.get_player, i.user.id)
+                if not player:
+                    raise Denied("Create your PCL profile with /signup first.")
+                tab = "Synergy & Rivals" if key == "rivals" else "Overview"
+                view = await app.build_player_analytics(i.user, player, i.user.id, initial=tab)
+                if key == "rivals":
+                    view.switch(tab)
+                    await view.relationships()
+                else:
+                    view.render()
+            view.message = await i.followup.send(view=view, ephemeral=True, wait=True,
+                                                 allowed_mentions=discord.AllowedMentions.none())
+        except Denied as exc:
+            await i.followup.send(str(exc), ephemeral=True)
+        except Exception as exc:
+            logging.warning("Dev Hour shortcut unavailable (%s)", type(exc).__name__)
+            await i.followup.send("This feature is unavailable. Try again shortly.", ephemeral=True)
+
+
 async def deliver(guild, row):
     if row["guild"] != guild.id:
         raise Denied("Wrong server.")
     ch, role = await destination(guild, row["channel"], None if row["message"] else row["ping"])
     marker = f"PCL · {guild.id} · {row['key']}"
     embed = discord.Embed(description=row["body"], colour=0x27B6A9)
-    embed.set_footer(text=marker)
+    # The version or poll number in the heading is stable across retries and decisions.
+    heading = row["body"].splitlines()[0]
+    actions = row.get("shortcuts") or []
 
     def owned(msg):
-        return (msg.author.id == guild.me.id and msg.embeds and msg.embeds[0].footer.text == marker)
+        if msg.author.id != guild.me.id or not msg.embeds:
+            return False
+        old = msg.embeds[0]
+        return old.footer.text == marker or (not old.footer.text and
+                                             (old.description or "").partition("\n")[0] == heading)
 
     msg = None
     if row["message"]:
@@ -48,14 +102,15 @@ async def deliver(guild, row):
                 msg = candidate
                 break
     if msg:
-        if msg.embeds[0].description != row["body"]:
+        if msg.embeds[0].description != row["body"] or msg.embeds[0].footer.text:
             await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         return msg.id
     allowed = discord.AllowedMentions(everyone=False, roles=[role] if role else False,
                                       users=False, replied_user=False)
     nonce = hashlib.sha256(marker.encode()).hexdigest()[:24]
     sent = await ch.send(content=role.mention if role else None, embed=embed,
-                         allowed_mentions=allowed, nonce=nonce)
+                         allowed_mentions=allowed, nonce=nonce,
+                         view=TryFeatures(actions) if actions else None)
     return sent.id
 
 
@@ -96,6 +151,8 @@ async def dashboard(p, i):
         text += f"\nRetrying {problem['key']} ({problem['error']}). Check channel and role access."
     if s["draft"]:
         text += "\n\n**Private preview**\n" + db.digest(s)
+        if actions := db.shortcuts(s):
+            text += "\n**Buttons** · " + " · ".join(db.SHORTCUTS[key] for key in actions)
     else:
         text += "\n\nNo weekly draft awaiting approval."
     text += f"\n\nQueued changes · {len(s['queue'])}"
@@ -129,7 +186,8 @@ async def dashboard(p, i):
 
     def fields(item):
         return [("Overhaul, Feature, Balance or Fix", item[0]), ("Player-facing change", item[1]),
-                ("Developer credits (max 40)", item[2])]
+                ("Developer credits (max 40)", item[2]),
+                ("Try buttons: leaderboard, profile, rivals?", ", ".join(item[4]) if len(item) > 4 else "")]
 
     async def add(j, *values):
         await save(j, "add", "queue", None, *values)
@@ -181,7 +239,13 @@ def install(service):
             except asyncio.TimeoutError:
                 pass
 
+    registry = None
+
     async def ready():
+        nonlocal registry
+        if registry is None:
+            registry = TryFeatures(db.SHORTCUTS, service)
+            service.bot.add_view(registry)
         if not service.dev_hour_task or service.dev_hour_task.done():
             service.dev_hour_task = asyncio.create_task(worker(), name="dev-hour")
         service.dev_hour_wake.set()

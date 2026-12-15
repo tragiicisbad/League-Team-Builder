@@ -9,6 +9,7 @@ from staff_dashboard_views import Denied
 
 DAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
 KINDS = ("Overhaul", "Feature", "Balance", "Fix")
+SHORTCUTS = {"leaderboard": "Open Leaderboard", "profile": "My Profile", "rivals": "My Lane Rivals"}
 STATES = {FINAL: "Awaiting Admin review", "APPROVED": "Approved by Admin",
           "DEFERRED": "Deferred by Admin", "REJECTED": "Declined by Admin",
           "IMPLEMENTED": "Marked implemented by Admin"}
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS dev_hour_posts (
  created timestamptz NOT NULL DEFAULT now(), attempted boolean DEFAULT false,
  due timestamptz DEFAULT now(), error text, attempts int DEFAULT 0,
  PRIMARY KEY (guild,key));
+ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS shortcuts text[] NOT NULL DEFAULT '{}';
 """
 
 
@@ -64,12 +66,17 @@ def release(state):
     return [major, minor, patch + 1]
 
 
+def shortcuts(state):
+    chosen = {key for item in state["draft"] if len(item) > 4 for key in item[4]}
+    return [key for key in SHORTCUTS if key in chosen]
+
+
 def digest(state):
     version = ".".join(map(str, release(state)))
     sections = [f"## PCL patch notes · v{version}"]
-    labels = ("Overhauls", "Features", "Balance changes", "Fixes")
+    labels = ("🚀 Overhauls", "✨ Features", "⚖️ Balance changes", "🛠️ Fixes")
     for kind, label in zip(KINDS, labels):
-        lines = [f"• {clean(note)} — {clean(dev)}" for k, note, dev, _ in state["draft"] if k == kind]
+        lines = [f"• {clean(note)} — {clean(dev)}" for k, note, dev, *_ in state["draft"] if k == kind]
         if lines:
             sections.append(f"**{label}**\n" + "\n".join(lines))
     return "\n\n".join(sections)
@@ -104,15 +111,18 @@ def change(s, now, action, args, actor):
         if action == "remove":
             s[group].pop(index)
         else:
-            kind, note, dev = fields
+            kind, note, dev, *extra = fields
+            targets = [x.strip().lower() for x in (extra or [""])[0].split(",") if x.strip()]
+            if any(key not in SHORTCUTS for key in targets):
+                raise Denied("Choose leaderboard, profile or rivals. Separate multiple choices with commas.")
             if kind not in KINDS or not 1 <= len(note) <= 120 or not 1 <= len(dev) <= 40:
                 raise Denied("Use Overhaul, Feature, Balance or Fix, a public note and credits up to 40 characters.")
             if action == "add":
                 if len(s["queue"]) >= 10:
                     raise Denied("Ten changes queued. Wait for the next draft.")
-                s[group].append([kind, note, dev, now.timestamp()])
+                s[group].append([kind, note, dev, now.timestamp(), targets])
             else:
-                s[group][index] = [kind, note, dev, s[group][index][3]]
+                s[group][index] = [kind, note, dev, s[group][index][3], targets]
             if len(digest(dict(s, draft=s[group])).encode("utf-16-le")) > 6400:
                 raise Denied("Shorten the player-facing copy to fit Discord.")
     elif action == "approve" and s["draft"]:
@@ -135,13 +145,13 @@ def poll_body(guild, row):
             f"[View poll](https://discord.com/channels/{guild}/{channel}/{message})\n\n**{status}**")
 
 
-def enqueue(c, g, s, key, body, status):
-    c.execute("""INSERT INTO dev_hour_posts (guild,key,channel,body,ping,status)
-        VALUES (%s,%s,%s,%s,%s,%s)
+def enqueue(c, g, s, key, body, status, actions=()):
+    c.execute("""INSERT INTO dev_hour_posts (guild,key,channel,body,ping,status,shortcuts)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT (guild,key) DO UPDATE SET status=excluded.status,body=excluded.body,
             due=CASE WHEN dev_hour_posts.attempted AND dev_hour_posts.error IS NULL
                      AND dev_hour_posts.due>now() THEN dev_hour_posts.due ELSE now() END
-        WHERE dev_hour_posts.status <> excluded.status""", (g, key, s["channel"], body, s["role"], status))
+        WHERE dev_hour_posts.status <> excluded.status""", (g, key, s["channel"], body, s["role"], status, list(actions)))
 
 
 def poll_updates(c, g, s):
@@ -175,7 +185,7 @@ def state(g, action="read", revision=None, actor=None, args=()):
                 raise Denied("This preview changed. Refresh before continuing.")
             if action == "approve" and s["draft"]:
                 version = ".".join(map(str, release(s)))
-                enqueue(c, g, s, "digest-" + version, digest(s), "approved")
+                enqueue(c, g, s, "digest-" + version, digest(s), "approved", shortcuts(s))
             change(s, now, action, args, actor)
         if s["revision"] != old:
             c.execute("UPDATE dev_hour_settings SET state=%s WHERE guild=%s", (Jsonb(s), g))
