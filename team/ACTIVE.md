@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — dev_hour modules, bot startup, staff dashboard, suggestion results, tests and docs. Private weekly approvals and separate winning poll updates.
 - Handoff — Implementation PR to follow. Live acceptance pending.
+
+## 70xrightt-suggestion-alerts-01 — Initial suggestion review notifications
+- Owner and branch — @70xrightt • 70xrightt-suggestion-alerts-01
+- Status and last update — In progress • 2026-12-15
+- Scope — suggestion_delivery.py, suggestion_store.py, suggestions tests and docs. Only the first review send may mention configured staff.
+- Handoff — Separate from #133 Dev Hour worker and decision hooks. No poll or dashboard changes.
