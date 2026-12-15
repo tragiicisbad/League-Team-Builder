@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-opgg-submissions-01 — Collect OP.GG submissions from verified players
+- Owner and branch — @70xrightt • 70xrightt-opgg-submissions-01
+- Status and last update — In progress • 2026-12-14
+- Scope — Opt-in Discord submission panel, staff review, public-account approval, role reconciliation, and setup documentation.
+- Handoff — Reuse existing registration, approved account and staff activity records.
