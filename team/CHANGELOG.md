@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-registration-card-01 — Progressive registration ticket
+- By — @70xrightt • Claim #86
+- Changed — The pinned registration card hides completed instructions, offers private OP.GG intake, keeps account links inline and adds a green staff Verify action for reviewed ratings. Existing ticket and countdown controls remain available. See [native ticket acceptance](../docs/native-tickets.md).
+- Verified — 419 Python tests including 14 command directory checks, 13 isolated PostgreSQL suites, Node frontend regression, compileall and diff checks passed. The return fixture passed on isolated retry after competing for the same mock guild lock. Simulated Discord only.
+- Follow-up — 70xrightt-tickets-pilot-01
+
 ## 2026-12-15 — 70xrightt-command-directory-01 — Self-maintaining command references
 - By — @70xrightt • Claim #84
 - Changed — Added administrator setup, two read-only Components V2 directories, private restricted references, permission monitoring, PostgreSQL recovery, dashboard settings and command metadata coverage. See [setup and contributor instructions](../docs/command-directory.md).

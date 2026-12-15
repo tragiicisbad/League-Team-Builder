@@ -268,14 +268,30 @@ class RatingApplication:
             with connect() as conn:
                 return self.read(conn, ticket)
 
-    async def verify_only(self, interaction):
+    def ready_to_verify(self, conn, ticket, context=None):
+        """The card may finish a reviewed save, never initiate or bypass a review."""
+        context = context or self.read(conn, ticket)
+        player = context[0]
+        if (player["verified_by"] or player.get("pending") or player["conflicts"]
+                or missing_evidence(context) or return_state.blocked(conn, self.guild_id, self.target)):
+            return False
+        row = conn.execute("""SELECT review_key, ratings FROM ticket_ratings
+            WHERE ticket_id=%s AND revision=%s""", (ticket.id, context[3][1])).fetchone()
+        return bool(row and row[0] == fingerprint(context) and json.loads(row[1]) == player["role_ratings"])
+
+    async def verify_only(self, interaction, *, expected_ticket=None):
         """Keep the standalone editor action, including recovery when the role exists."""
         actor = interaction.user.id
         with TicketStore().guard(self.guild_id):
             ticket = self.active()
+            if expected_ticket is not None:
+                if self.editor or ticket != expected_ticket or ticket.claimed_by not in (None, actor):
+                    raise TicketError("Check the current ticket and its assigned staff member.")
             member = await self.authorize(interaction, ticket)
             with connect() as conn:
                 context = self.read(conn, ticket)
+                if expected_ticket is not None and not self.ready_to_verify(conn, ticket, context):
+                    raise TicketError("Verification unavailable. Check the current review in Set Peak Rank.")
                 player, profiles, reasons, _ = context
                 if player.get("pending"):
                     raise TicketError("Finish the pending sync in Set Peak Rank first.")
@@ -303,7 +319,7 @@ class RatingApplication:
                 key = f"ticket:{ticket.id}:verified" if ticket else uuid4().hex
                 record_event(conn, key, self.guild_id, "Verification completed",
                              {"Player": f"<@{self.target}> ({self.target})", "Staff": f"<@{actor}>",
-                              "Source": "!edit", "Ticket": str(ticket.id) if ticket else "None"})
+                              "Source": self.source, "Ticket": str(ticket.id) if ticket else "None"})
         if ticket:
             await self.tickets.signup_saved(self.target)
 

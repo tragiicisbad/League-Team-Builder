@@ -215,6 +215,7 @@ async def control(interaction, service, action, *, selected=None, expected_job=N
             updated = load(conn, ticket)
         try:
             await render(service, channel, ticket, updated)
+            await service.refresh(guild, channel, ticket)
         except (TicketError, discord.HTTPException, psycopg.Error, OSError):
             # The durable decision already committed. Recovery retries the edit.
             return title + ". The ticket message update is pending.", None
