@@ -1,0 +1,364 @@
+"""Guild-scoped suggestion state. Only short, synchronous transactions here."""
+
+from contextlib import contextmanager
+from datetime import timedelta
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+import database
+
+PENDING = "PENDING_REVIEW"
+PUBLISH = "POLL_PUBLISHING"
+ACTIVE = "COMMUNITY_VOTING"
+FINAL = "AWAITING_FINAL_DECISION"
+DECISIONS = {"accept": "APPROVED", "defer": "DEFERRED", "reject": "REJECTED"}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS suggestion_settings (
+ guild bigint PRIMARY KEY, config jsonb NOT NULL, revision integer NOT NULL DEFAULT 1,
+ seq integer NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS suggestions (
+ guild bigint REFERENCES suggestion_settings, num integer NOT NULL,
+ author bigint, display text, title text, details text, created timestamptz DEFAULT now(),
+ status text NOT NULL, delivery jsonb NOT NULL DEFAULT '{}',
+ deadline timestamptz, closed timestamptz, yes integer, no integer,
+ total integer GENERATED ALWAYS AS (yes+no) STORED,
+ percent numeric GENERATED ALWAYS AS (100.0*yes/nullif(yes+no,0)) STORED,
+ outcome text, due timestamptz DEFAULT now(), revision bigint DEFAULT 0,
+ failures integer DEFAULT 0, error text, PRIMARY KEY(guild,num));
+CREATE UNIQUE INDEX IF NOT EXISTS suggestions_review ON suggestions(guild,(delivery->>'review'));
+CREATE UNIQUE INDEX IF NOT EXISTS suggestions_poll ON suggestions(guild,(delivery->>'poll'));
+CREATE INDEX IF NOT EXISTS suggestions_due ON suggestions(due);
+CREATE INDEX IF NOT EXISTS suggestions_author ON suggestions(guild,author,created);
+CREATE TABLE IF NOT EXISTS suggestion_votes (
+ guild bigint, num integer, actor bigint, community boolean, affirmative boolean NOT NULL,
+ PRIMARY KEY(guild,num,actor,community), FOREIGN KEY(guild,num) REFERENCES suggestions);
+CREATE TABLE IF NOT EXISTS suggestion_events (
+ guild bigint, num integer, actor bigint, action text NOT NULL, note text,
+ request bigint UNIQUE, at timestamptz DEFAULT clock_timestamp(),
+ FOREIGN KEY(guild,num) REFERENCES suggestions);
+CREATE INDEX IF NOT EXISTS suggestion_history ON suggestion_events(guild,num,at);
+"""
+
+
+class Invalid(Exception):
+    """Safe to display privately."""
+
+
+@contextmanager
+def tx():
+    with database.connect() as c:
+        c.row_factory = dict_row
+        yield c
+
+
+def init():
+    with tx() as c:
+        c.execute(SCHEMA)
+
+
+def settings(g):
+    with tx() as c:
+        row = c.execute(
+            "SELECT * FROM suggestion_settings WHERE guild=%s", (g,)
+        ).fetchone()
+        return (
+            dict(row["config"], revision=row["revision"])
+            if row
+            else {"revision": 0, "enabled": False, "cooldown": 0}
+        )
+
+
+def event(c, g, n, actor, action, note=None, request=None):
+    c.execute(
+        "INSERT INTO suggestion_events(guild,num,actor,action,note,request) VALUES (%s,%s,%s,%s,%s,%s)",
+        (g, n, actor, action, note, request),
+    )
+
+
+def configure(g, actor, config, request):
+    data = config.copy()
+    revision = data.pop("revision")
+    with tx() as c:
+        if not revision:
+            row = c.execute(
+                "INSERT INTO suggestion_settings(guild,config) VALUES (%s,%s) ON CONFLICT DO NOTHING RETURNING guild",
+                (g, Jsonb(data)),
+            )
+        else:
+            row = c.execute(
+                "UPDATE suggestion_settings SET config=%s,revision=revision+1 WHERE guild=%s AND revision=%s RETURNING guild",
+                (Jsonb(data), g, revision),
+            )
+        if not row.fetchone():
+            raise Invalid("Settings changed. Reopen setup.")
+        # Row zero owns the single permanent panel, including interrupted sends.
+        c.execute(
+            """INSERT INTO suggestions(guild,num,status) VALUES (%s,0,'PANEL')
+            ON CONFLICT(guild,num) DO UPDATE SET due=now(), revision=suggestions.revision+1""",
+            (g,),
+        )
+        c.execute(
+            "UPDATE suggestions SET due=now(),revision=revision+1 WHERE guild=%s AND error IS NOT NULL",
+            (g,),
+        )
+        event(c, g, 0, actor, "configure", str(data), request)
+
+
+def submit(g, actor, name, title, details, revision, mid, request):
+    title, details = title.strip(), details.strip()
+    if not 1 <= len(title) <= 80 or not 1 <= len(details) <= 700:
+        raise Invalid("Enter a title (1–80 characters) and details (1–700 characters).")
+    with tx() as c:
+        row = c.execute(
+            "SELECT * FROM suggestion_settings WHERE guild=%s FOR UPDATE", (g,)
+        ).fetchone()
+        if not row or row["revision"] != revision or not row["config"]["enabled"]:
+            raise Invalid("Submissions paused or configuration changed.")
+        old = c.execute(
+            "SELECT num FROM suggestion_events WHERE request=%s AND guild=%s AND actor=%s",
+            (request, g, actor),
+        ).fetchone()
+        if old:
+            return old["num"]
+        panel = c.execute(
+            "SELECT delivery FROM suggestions WHERE guild=%s AND num=0", (g,)
+        ).fetchone()["delivery"]
+        if (
+            not mid
+            or panel.get("review") != mid
+            or panel.get("review_channel") != row["config"]["panel"]
+        ):
+            raise Invalid("Use the current suggestions panel.")
+        wait = row["config"]["cooldown"]
+        if (
+            wait
+            and c.execute(
+                "SELECT 1 FROM suggestions WHERE guild=%s AND author=%s AND created>clock_timestamp()-%s",
+                (g, actor, timedelta(seconds=wait)),
+            ).fetchone()
+        ):
+            raise Invalid(f"Allow {wait} seconds between submissions.")
+        n = c.execute(
+            "UPDATE suggestion_settings SET seq=seq+1 WHERE guild=%s RETURNING seq",
+            (g,),
+        ).fetchone()["seq"]
+        c.execute(
+            "INSERT INTO suggestions(guild,num,author,display,title,details,status) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (g, n, actor, name, title, details, PENDING),
+        )
+        event(c, g, n, actor, "submit", request=request)
+        return n
+
+
+def act(g, n, actor, action, revision, request, note="", mid=None):
+    with tx() as c:
+        if not c.execute(
+            "SELECT 1 FROM suggestion_settings WHERE guild=%s AND revision=%s FOR SHARE",
+            (g, revision),
+        ).fetchone():
+            raise Invalid("Reopen the updated settings.")
+        row = c.execute(
+            "SELECT * FROM suggestions WHERE guild=%s AND num=%s FOR UPDATE",
+            (g, n),
+        ).fetchone()
+        community = action in ("yes", "no")
+        if not row or (
+            mid is not None
+            and mid != row["delivery"].get("poll" if community else "review")
+        ):
+            raise Invalid("Use the current suggestion message.")
+        if c.execute(
+            "SELECT 1 FROM suggestion_events WHERE request=%s", (request,)
+        ).fetchone():
+            return
+        status = row["status"]
+        note = note.strip()
+        if action == "retry" or (action == "note" and note):
+            pass
+        elif status == PENDING and action == "veto" and note:
+            status = "STAFF_REJECTED"
+        elif (status == PENDING and action in ("approve", "deny")) or (
+            community
+            and status == ACTIVE
+            and row["delivery"]["mode"] == "buttons"
+            and row["deadline"]
+            > c.execute("SELECT clock_timestamp() AS ts").fetchone()["ts"]
+        ):
+            c.execute(
+                """INSERT INTO suggestion_votes VALUES (%s,%s,%s,%s,%s)
+                ON CONFLICT(guild,num,actor,community) DO UPDATE SET affirmative=excluded.affirmative""",
+                (g, n, actor, community, action in ("approve", "yes")),
+            )
+            if (
+                not community
+                and c.execute(
+                    "SELECT count(*) AS n FROM suggestion_votes WHERE guild=%s AND num=%s AND NOT community AND affirmative",
+                    (g, n),
+                ).fetchone()["n"]
+                >= 3
+            ):
+                status = PUBLISH
+        elif (
+            status in (FINAL, "DEFERRED")
+            and action in DECISIONS
+            and status != DECISIONS[action]
+        ):
+            status = DECISIONS[action]
+        elif status == "APPROVED" and action == "implement":
+            status = "IMPLEMENTED"
+        else:
+            raise Invalid(
+                "Decision already made, voting closed or required reason missing."
+            )
+        event(c, g, n, actor, action, note, request)
+        if not community:
+            c.execute(
+                "UPDATE suggestions SET status=%s,due=now(),revision=revision+1 WHERE guild=%s AND num=%s",
+                (status, g, n),
+            )
+
+
+def result(yes, no):
+    return FINAL if yes > no else "COMMUNITY_REJECTED" if no > yes else "INCONCLUSIVE"
+
+
+def close(g, n, counts=None):
+    with tx() as c:
+        row = c.execute(
+            "SELECT * FROM suggestions WHERE guild=%s AND num=%s AND status=%s AND deadline<=now() FOR UPDATE",
+            (g, n, ACTIVE),
+        ).fetchone()
+        if not row:
+            return
+        if row["delivery"]["mode"] == "buttons":
+            vote = c.execute(
+                """SELECT count(*) FILTER(WHERE affirmative) AS yes,count(*) FILTER(WHERE NOT affirmative) AS no
+                FROM suggestion_votes WHERE guild=%s AND num=%s AND community""",
+                (g, n),
+            ).fetchone()
+            counts = vote["yes"], vote["no"]
+        if counts is None:
+            raise Invalid("Waiting for finalized Discord poll results.")
+        status = result(*counts)
+        c.execute(
+            """UPDATE suggestions SET status=%s,yes=%s,no=%s,closed=deadline,outcome=%s,revision=revision+1,due=now()
+            WHERE guild=%s AND num=%s""",
+            (status, *counts, "PASSED" if status == FINAL else status, g, n),
+        )
+        event(c, g, n, None, "poll closed", status)
+
+
+def read(g, n=None, mid=None):
+    with tx() as c:
+        row = c.execute(
+            """SELECT * FROM suggestions WHERE guild=%s AND (num=%s OR
+            (num>0 AND (delivery->>'review'=%s OR delivery->>'poll'=%s)))""",
+            (g, n, str(mid), str(mid)),
+        ).fetchone()
+        if not row:
+            raise Invalid("Message retired or still synchronizing.")
+        votes = c.execute(
+            "SELECT * FROM suggestion_votes WHERE guild=%s AND num=%s AND NOT community ORDER BY actor",
+            (g, row["num"]),
+        ).fetchall()
+        row["approvals"] = [v["actor"] for v in votes if v["affirmative"]]
+        row["denials"] = len(votes) - len(row["approvals"])
+        if row["status"] == ACTIVE and row["delivery"].get("mode") == "buttons":
+            row["delivery"]["participation"] = c.execute(
+                "SELECT count(*) AS n FROM suggestion_votes WHERE guild=%s AND num=%s AND community",
+                (g, row["num"]),
+            ).fetchone()["n"]
+        return row
+
+
+def browse(g, status="", search="", page=0, n=None):
+    with tx() as c:
+        if n is not None:
+            return c.execute(
+                "SELECT * FROM suggestion_events WHERE guild=%s AND num=%s ORDER BY at DESC LIMIT 7 OFFSET %s",
+                (g, n, page * 6),
+            ).fetchall()
+        return c.execute(
+            """SELECT num,title,status,error FROM suggestions WHERE guild=%s AND num>0
+            AND (%s='' OR status=%s OR (%s='errors' AND error IS NOT NULL))
+            AND (strpos(lower(display),lower(%s))>0 OR author::text=%s OR num::text=%s)
+            ORDER BY num DESC LIMIT 7 OFFSET %s""",
+            (
+                g,
+                status,
+                status,
+                status,
+                search,
+                search,
+                search.upper().removeprefix("PCL-").lstrip("0"),
+                page * 6,
+            ),
+        ).fetchall()
+
+
+def summary(g):
+    with tx() as c:
+        data = {PENDING: 0, ACTIVE: 0, FINAL: 0}
+        for r in c.execute(
+            "SELECT status,count(*) AS n,count(error) AS bad FROM suggestions WHERE guild=%s GROUP BY status",
+            (g,),
+        ):
+            data[r["status"]] = r["n"]
+            data["failures"] = data.get("failures", 0) + r["bad"]
+        return data
+
+
+def due(g):
+    with tx() as c:
+        return [
+            r["num"]
+            for r in c.execute(
+                "SELECT num FROM suggestions WHERE guild=%s AND due<=now() ORDER BY due LIMIT 25",
+                (g,),
+            )
+        ]
+
+
+def checkpoint(g, n, delivery, action, deadline=None):
+    with tx() as c:
+        c.execute(
+            """UPDATE suggestions SET delivery=%s,deadline=coalesce(%s,deadline),
+            status=CASE WHEN %s AND status=%s THEN %s ELSE status END WHERE guild=%s AND num=%s""",
+            (Jsonb(delivery), deadline, bool(deadline), PUBLISH, ACTIVE, g, n),
+        )
+        event(c, g, n, None, action)
+
+
+def finish(g, n, revision, delay, error):
+    with tx() as c:
+        c.execute(
+            """UPDATE suggestions SET due=now()+%s,error=%s,failures=CASE WHEN %s THEN failures+1 ELSE 0 END
+            WHERE guild=%s AND num=%s AND revision=%s""",
+            (
+                timedelta(seconds=delay) if delay else None,
+                error,
+                bool(error),
+                g,
+                n,
+                revision,
+            ),
+        )
+        if error:
+            event(c, g, n, None, "delivery failure", error)
+
+
+def lease(g, n):
+    # Dedicated autocommit session. A crashed worker releases its lock on disconnect.
+    c = database.connect()
+    try:
+        c.autocommit = True
+        if c.execute(
+            "SELECT pg_try_advisory_lock(hashtextextended(%s,0))",
+            (f"suggestions:{g}:{n}",),
+        ).fetchone()[0]:
+            return c
+    except Exception:
+        c.close()
+        raise
+    c.close()

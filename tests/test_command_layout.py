@@ -31,7 +31,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         inv = catalog.discover(bot, tickets=True, riot=True)
         self.assertFalse(inv.unknown)
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
-        self.assertEqual(inv.total, 100)
+        self.assertEqual(inv.total, 103)
         expected = {key: [] for key in inv.entries}
         for prefix, commands_ in (("!", bot.walk_commands()), ("/", bot.tree.walk_commands())):
             for cmd in commands_:
@@ -41,7 +41,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 21, 1), ("staff", 53, 3), ("restricted", 16, 1)):
+        for key, published, panels in (("player", 21, 1), ("staff", 56, 3), ("restricted", 16, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)
@@ -57,6 +57,8 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             self.assertIn(text, player)
         games, people, admin = ["\n".join(p) for p in catalog.cards(inv, "staff").values()]
         self.assertIn("`!result blue`", games)
+        for name in ("suggestionsetup", "suggestionstatus", "suggestionpanel"):
+            self.assertIn(f"`!{name}`", admin)
         self.assertIn("🔒 `!vcsetup`", games)
         self.assertIn("`!setrating @player 2100`", people)
         self.assertIn("◆ `!seasonalaudit [@player]`", admin)

@@ -19,6 +19,7 @@ SECTIONS = (
     ("Health", "System Health", "Details"),
 )
 ACTIONS = {
+    "Suggestions": "Community Suggestions",
     "Season Management": "Season Management",
     "Settings": "Settings & configuration", "Activity": "Staff activity",
     "Action log": "Audit logs", "Refresh": "Refresh dashboard", "History": "Historical recovery",
@@ -30,6 +31,8 @@ ACTIONS = {
     "Cleanup": "Recovery & cleanup", "Rank review": "Rank review",
 }
 CATEGORIES = (
+    ("Suggestions", "failures", "Suggestion deliveries", "Suggestions"),
+    ("Suggestions", "AWAITING_FINAL_DECISION", "Implementation decisions", "Suggestions"),
     ("Result", "failures", "Repair match-history", "Matches"),
     ("Transition", "attention", "Season deadline or delivery", "Season Management"),
     ("Directory", "failures", "Command directory", "Command Directory"),
@@ -122,12 +125,18 @@ def snapshot(data, queue, progress, gateway, workers, prefs):
     health = ("🟡 Data" if partial else "🟢 Database") + (" • 🟢 Gateway" if gateway else " • 🔴 Gateway")
     light = "🔴" if stopped else "⚪" if unknown else "🟢"
     health += f"\n{light} {running}/{len(workers)} workers running" if workers else "\n⚪ Workers unavailable"
+    suggestions = data.get("Suggestions") or {}
+    summary = ""
+    if suggestions.get("PANEL"):
+        summary = ("\n**Community Suggestions**\n" + metrics(data, "Suggestions", {
+            "PENDING_REVIEW": "pending review", "COMMUNITY_VOTING": "active polls",
+            "AWAITING_FINAL_DECISION": "awaiting decision"}))
     return Snapshot(status, {
         "Queue": queue or "Queue unavailable",
         "Tickets": metrics(data, "Tickets", dict(open="open", unclaimed="unclaimed", verification="to verify")),
         "Players": progress or "Verified membership unavailable",
         "Moderation": metrics(data, "Moderation", dict(cooldowns="active cooldowns", reviews="reviews")),
-        "Statistics": metrics(data, "Games", dict(completed="games", today="today", week="this week")),
+        "Statistics": metrics(data, "Games", dict(completed="games", today="today", week="this week")) + summary,
         "Health": health,
     }, alerts, critical)
 

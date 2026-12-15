@@ -83,3 +83,7 @@ Structured events in the bot logs use the interaction reference to correlate sta
 ## Command Directory
 
 Discord Administrators can open **Settings → Command Directory** to review permissions and command counts, preview private and published cards, configure destinations, synchronize, repair or pause automatic updates. A directory failure appears in Attention Required when alerts are enabled. See [directory setup and recovery](command-directory.md).
+
+## Community Suggestions
+
+Choose Community Suggestions in Administration & Settings for private review, polls, final decisions, delivery repair and the approved backlog. Open Status & setup to configure intake. See [setup, permissions and recovery](suggestions.md).
