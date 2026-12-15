@@ -12,8 +12,8 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-15 — cxal-dev-hour-01 — Dev Hour announcements (PCL-5249b52a)
 - By — @cxal-dev • Codex
-- Changed — Private weekly drafts from staff-confirmed live changes, credits, stable versioning, approval, opt-in role notifications and separate winning poll results with same-message decisions. Disabled until configured.
-- Verified — 571 unit tests passed including 25 command directory checks. Disposable PostgreSQL Dev Hour and Suggestions suites passed with simulated Discord. Live Discord and Railway unverified.
+- Changed — Private weekly drafts from staff-confirmed live changes, credits, stable versioning, approval, opt-in role notifications and separate winning poll results with same-message decisions. Optional private leaderboard, profile and rivals buttons. Removed public tracking footers. Disabled until configured.
+- Verified — 575 unit tests passed including 25 command directory checks. Disposable PostgreSQL Dev Hour and Suggestions suites passed with simulated Discord. Live Discord and Railway unverified.
 - Follow-up — cxal-dev-hour-acceptance-01. See [setup and acceptance](../docs/dev-hour.md).
 
 ## 2026-12-15 — 70xrightt-community-stats-01 — Community Statistics
