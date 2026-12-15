@@ -42,7 +42,8 @@ def calculate(db, actor, target=None, progress=None):
     old = store.profiles(db, selected)
     if progress:
         progress(f"Calculating progress across {len(rows):,} saved match keys…")
-    projected = project(rows, selected)
+    baseline = target is None or db.execute("SELECT baseline FROM ach_config").fetchone()[0]
+    projected = project(rows, selected, baseline)
     digest = sha256(repr((VERSION, tuple(CATALOG.values()), sorted(selected), target)).encode())
     for item in rows:
         digest.update(repr(item).encode())
@@ -55,10 +56,23 @@ def calculate(db, actor, target=None, progress=None):
         after = data.get("unlocked", {})
         awards += len(after)
         titles += len(store.ownership(data))
-        new += len(after.keys()-before.keys())
-        lost += len(before.keys()-after.keys())
-    plan = Plan(digest.hexdigest(), actor, target, len(ids), eligible, len(rows)-eligible,
-                len(projected), awards, titles, new, lost, secrets.token_hex(8), time.monotonic()+300)
+        new += len(after.keys() - before.keys())
+        lost += len(before.keys() - after.keys())
+    plan = Plan(
+        digest.hexdigest(),
+        actor,
+        target,
+        len(ids),
+        eligible,
+        len(rows) - eligible,
+        len(projected),
+        awards,
+        titles,
+        new,
+        lost,
+        secrets.token_hex(8),
+        time.monotonic() + 300,
+    )
     return plan, rows, old, projected
 
 
@@ -82,10 +96,18 @@ def confirm(plan, actor, authorize, progress=None):
             store.store_games(db, rows, True)
             # Rows committed after our snapshot remain queued for the live worker.
             db.execute("DELETE FROM ach_jobs")
-            db.execute("UPDATE ach_config SET baseline=true,version=%s,healthy_at=now(),error=NULL", (VERSION,))
+            db.execute(
+                "UPDATE ach_config SET baseline=true,version=%s,healthy_at=now(),error=NULL", (VERSION,)
+            )
         changed = store.apply(db, old, projected, plan.batch, actor)
-        store.audit_event(db, actor, plan.target, "backfill" if plan.target is None else "repair",
-                          dict(changed=changed, added=actual.added, lost=actual.lost, digest=plan.token), plan.batch)
+        store.audit_event(
+            db,
+            actor,
+            plan.target,
+            "backfill" if plan.target is None else "repair",
+            dict(changed=changed, added=actual.added, lost=actual.lost, digest=plan.token),
+            plan.batch,
+        )
         if not authorize():
             raise store.Changed("Access changed. Batch canceled.")
     return changed
@@ -95,15 +117,18 @@ def status():
     with database.connect() as db:
         return db.execute("""SELECT baseline,version,healthy_at,error,channel,
             (SELECT count(*) FROM ach_jobs), (SELECT count(*) FROM ach_profiles),
-            (SELECT count(*) FROM ach_outbox WHERE state='failed'),
+            (SELECT count(*) FROM ach_outbox WHERE state='failed' OR (state='claimed' AND attempted < now()-interval '5 minutes')),
             (SELECT count(*) FROM ach_outbox WHERE state='pending') FROM ach_config""").fetchone()
 
 
 def history(target, page):
     with database.connect() as db:
-        return db.execute("""SELECT at,action,actor,batch,detail->'added',detail->'lost',version
+        return db.execute(
+            """SELECT at,action,actor,batch,detail->'added',detail->'lost',version,detail->'removed',detail->>'channel',detail->>'changed'
             FROM ach_events WHERE uid IS NOT DISTINCT FROM %s::bigint
-            ORDER BY seq DESC LIMIT 7 OFFSET %s""", (target, page*6)).fetchall()
+            ORDER BY seq DESC LIMIT 7 OFFSET %s""",
+            (target, page * 6),
+        ).fetchall()
 
 
 def configure(actor, channel, authorize):

@@ -35,6 +35,7 @@ from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
 import achievement_discord
+import achievement_admin
 import achievement_notifications
 from history_recovery_discord import register_history
 from relationship_discord import PlayerView, register_relationships
@@ -7266,6 +7267,7 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
 register_relationships(bot)
 register_history(bot)
 achievement_discord.register(bot)
+achievement_admin.register(bot)
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)

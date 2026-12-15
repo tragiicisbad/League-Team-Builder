@@ -15,18 +15,23 @@ def scope(season):
 
 def timeline(rows):
     """Rows are (season, number, played, Game or None). Break runs at uncertain boundaries."""
-    dated, unknown = [], False
+    dated, unknown = [], set()
     for season, number, played, game in rows:
         try:
             date = datetime.strptime(played, "%Y-%m-%d %H:%M")
         except (TypeError, ValueError):
-            date, unknown = datetime.min, True
+            date = datetime.min
+            unknown.add(season)
         dated.append((date, season, number, game))
     epoch, previous = 0, None
     reliable = not unknown
     for _, minute in groupby(sorted(dated, key=lambda x: x[:3]), key=lambda x: x[0]):
         block = list(minute)
-        uncertain = unknown or len({x[1] for x in block}) > 1 or any(not x[3] for x in block)
+        uncertain = (
+            any(x[1] in unknown for x in block)
+            or len({x[1] for x in block}) > 1
+            or any(not x[3] for x in block)
+        )
         if uncertain:
             reliable = False
         for _, season, _, game in block:
@@ -62,7 +67,7 @@ def evaluate(uid, games):
         won = blue == (game.winner == "blue")
         role = game.roles[i]
         season = scope(game.season)
-        sources.append((season, game.number, game.provenance[i]))
+        sources.append([season, game.number, game.provenance[i]])
         s = seasons[season]
         allies = set(game.ids[:5] if blue else game.ids[5:]) - {uid}
         enemies = set(game.ids[5:] if blue else game.ids[:5])
@@ -111,7 +116,11 @@ def evaluate(uid, games):
         best["circle"] = max(best["circle"], unique)
         if run:
             best["five"] = max(best["five"], len({r for r, _ in past[-run:] if r}))
-        if run >= 3 and len({r for r, _ in past[-3:] if r}) == 3 and set.intersection(*(v for _, v in past[-3:])):
+        if (
+            run >= 3
+            and len({r for r, _ in past[-3:] if r}) == 3
+            and set.intersection(*(v for _, v in past[-3:]))
+        ):
             best["trio"] = 3
         best["chosen"] = max(best["chosen"], len(chosen))
         best["run"] = max(best["run"], run)
@@ -128,9 +137,9 @@ def evaluate(uid, games):
                 shared[p] += 1
                 seasonal_duos[season, p] += 1
                 s["season_duo"] = max(s["season_duo"], seasonal_duos[season, p])
-            streaks[p] = streaks[p]+1 if won else 0
+            streaks[p] = streaks[p] + 1 if won else 0
             best["shared_run"] = max(best["shared_run"], streaks[p])
-            if reliable and shared[p]*4 >= friends[p]*3:
+            if reliable and shared[p] * 4 >= friends[p] * 3:
                 best["power"] = max(best["power"], friends[p])
         for p in enemies:
             foes[p] += 1
@@ -139,24 +148,37 @@ def evaluate(uid, games):
                 defeated[season].add(p)
                 if meetings[p] <= -5:
                     best["revenge"] = 1
-                meetings[p] = max(0, meetings[p])+1
+                meetings[p] = max(0, meetings[p]) + 1
             else:
-                meetings[p] = min(0, meetings[p])-1
+                meetings[p] = min(0, meetings[p]) - 1
             if reliable and foes[p] == 20 and beaten[p] == 10:
                 best["even"] = 1
             best["rival_run"] = max(best["rival_run"], meetings[p])
     counts.update(best)
     counts.update(wins)
-    counts.update(roles=min(roles[r] for r in ROLES), role_wins=min(wins[r] for r in ROLES),
-                  all_sides=len(side_roles), both=min(counts["blue"], counts["red"]),
-                  friends=len(friends), winning_friends=len(shared), foes=len(foes), beaten=len(beaten),
-                  shared=max(friends.values(), default=0), duo=max(shared.values(), default=0),
-                  meet=max(foes.values(), default=0), beat=max(beaten.values(), default=0),
-                  frenemies=max((min(shared[p], beaten[p]) for p in shared), default=0),
-                  seasons=len(seasons), consistent=sum(s["season_games"] >= 50 for s in seasons.values()))
+    counts.update(
+        roles=min(roles[r] for r in ROLES),
+        role_wins=min(wins[r] for r in ROLES),
+        all_sides=len(side_roles),
+        both=min(counts["blue"], counts["red"]),
+        friends=len(friends),
+        winning_friends=len(shared),
+        foes=len(foes),
+        beaten=len(beaten),
+        shared=max(friends.values(), default=0),
+        duo=max(shared.values(), default=0),
+        meet=max(foes.values(), default=0),
+        beat=max(beaten.values(), default=0),
+        frenemies=max((min(shared[p], beaten[p]) for p in shared), default=0),
+        seasons=len(seasons),
+        consistent=sum(s["season_games"] >= 50 for s in seasons.values()),
+    )
     for key, s in seasons.items():
-        s.update(season_friends=len(distinct[key]), season_foes=len(defeated[key]),
-                 season_roles=sum(s[r] > 0 for r in ROLES))
+        s.update(
+            season_friends=len(distinct[key]),
+            season_foes=len(defeated[key]),
+            season_roles=sum(s[r] > 0 for r in ROLES),
+        )
     progress, unlocked = {}, {}
     for key, a in CATALOG.items():
         values = seasons if a.seasonal else {"career": counts}
@@ -167,10 +189,10 @@ def evaluate(uid, games):
     return dict(progress=progress, unlocked=unlocked, sources=sources)
 
 
-def project(rows, ids):
+def project(rows, ids, baseline=True):
     personal = defaultdict(list)
     for game, epoch, reliable in timeline(rows):
         for uid in game.ids:
             if uid in ids:
-                personal[uid].append((game, epoch, reliable))
+                personal[uid].append((game, epoch, reliable and baseline))
     return {uid: evaluate(uid, games) for uid, games in personal.items()}

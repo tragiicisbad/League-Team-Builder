@@ -12,12 +12,15 @@ import database
 from player_analytics import NO_MENTIONS
 
 
-def claim(guild_id, active):
+def claim(guild_id, active, limit=40):
     with database.connect() as db:
-        rows = db.execute("""WITH todo AS (SELECT seq FROM ach_outbox WHERE state='pending'
-                ORDER BY seq LIMIT 40 FOR UPDATE SKIP LOCKED)
+        rows = db.execute(
+            """WITH todo AS (SELECT seq FROM ach_outbox WHERE state='pending'
+                ORDER BY seq LIMIT %s FOR UPDATE SKIP LOCKED)
             UPDATE ach_outbox SET state='claimed',attempted=now() WHERE seq IN (SELECT seq FROM todo)
-            RETURNING seq,uid,awards,channel,batch""").fetchall()
+            RETURNING seq,uid,awards,channel,batch""",
+            (limit,),
+        ).fetchall()
         if not rows:
             return []
         allowed = store.eligible(db, guild_id, active)
@@ -25,8 +28,11 @@ def claim(guild_id, active):
         messages = []
         for seq, uid, keys, channel, batch in rows:
             if channel:
-                owners = db.execute("""SELECT owners FROM ach_firsts
-                    WHERE award=%s AND batch=%s AND NOT historical""", (keys[0], batch)).fetchone()
+                owners = db.execute(
+                    """SELECT owners FROM ach_firsts
+                    WHERE award=%s AND batch=%s AND NOT historical""",
+                    (keys[0], batch),
+                ).fetchone()
                 owners = owners[0] if owners and configured == channel else []
             else:
                 owners = [uid]
@@ -36,8 +42,11 @@ def claim(guild_id, active):
                 if player not in allowed or player not in profiles:
                     continue
                 data, _, threshold, public = profiles[player]
-                valid = [key for key in keys if key in data.get("unlocked", {}) and key in CATALOG
-                         and CATALOG[key].rarity >= threshold]
+                valid = [
+                    key
+                    for key in keys
+                    if key in data.get("unlocked", {}) and key in CATALOG and CATALOG[key].rarity >= threshold
+                ]
                 if valid and (not channel or public):
                     recipients[player] = valid
             # Do not imply a sole first if a tied player is private.
@@ -45,6 +54,8 @@ def claim(guild_id, active):
                 messages.append((seq, channel, recipients))
             else:
                 db.execute("UPDATE ach_outbox SET state='suppressed' WHERE seq=%s", (seq,))
+                if limit == 1:
+                    messages.append((seq, None, {}))
         return messages
 
 
@@ -55,9 +66,12 @@ def finish(seq, state):
 
 def private_message(member, keys):
     from relationship_discord import PlayerView
+
     items = sorted((CATALOG[k] for k in keys), key=lambda a: -a.rarity)
-    embed = discord.Embed(title="🏆 Achievement Unlocked!" if len(items)==1 else f"🏆 {len(items)} achievements unlocked!",
-                          color=discord.Color.gold())
+    embed = discord.Embed(
+        title="🏆 Achievement Unlocked!" if len(items) == 1 else f"🏆 {len(items)} achievements unlocked!",
+        color=discord.Color.gold(),
+    )
     embed.description = "\n".join(f"{ICONS[a.rarity]} **{a.name}** · {a.description}" for a in items[:10])
     rewards = list(dict.fromkeys(a.title for a in items if a.title))
     if rewards:
@@ -79,8 +93,14 @@ def private_message(member, keys):
 
 
 async def deliver(guild):
-    active = members(guild)
-    for seq, channel, recipients in await asyncio.to_thread(claim, guild.id, list(active)):
+    for _ in range(40):
+        active = members(guild)
+        messages = await asyncio.to_thread(claim, guild.id, list(active), 1)
+        if not messages:
+            break
+        seq, channel, recipients = messages[0]
+        if not recipients:
+            continue
         try:
             uid = next(iter(recipients))
             if channel:
@@ -89,8 +109,11 @@ async def deliver(guild):
                     raise LookupError()
                 award = CATALOG[recipients[uid][0]]
                 names = " · ".join(f"<@{i}>" for i in recipients)
-                embed = discord.Embed(title="🌟 PCL SERVER FIRST", color=discord.Color.gold(),
-                    description=f"{names}\n{ICONS[award.rarity]} **{award.name}**\n{award.description}\n{badge(award.title)}")
+                embed = discord.Embed(
+                    title="🌟 PCL SERVER FIRST",
+                    color=discord.Color.gold(),
+                    description=f"{names}\n{ICONS[award.rarity]} **{award.name}**\n{award.description}\n{badge(award.title)}",
+                )
                 await destination.send(embed=embed, allowed_mentions=NO_MENTIONS)
             else:
                 embed, view = private_message(active[uid], recipients[uid])
