@@ -109,13 +109,13 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(require.disabled)
         start = click()
         await require.callback(start)
-        confirm = start.response.send_message.call_args.kwargs["view"]
+        confirm = start.followup.send.call_args.kwargs["view"]
         await confirm.cancel.callback(click())
         await confirm.confirm.callback(click())
         self.assertFalse(self.session().state["verified"])
         start = click()
         await require.callback(start)
-        confirm = start.response.send_message.call_args.kwargs["view"]
+        confirm = start.followup.send.call_args.kwargs["view"]
         await confirm.confirm.callback(self.interaction(channel, actor=self.guild.owner))
         self.assertFalse(self.session().state["verified"])
         await confirm.confirm.callback(click())
@@ -128,7 +128,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         view = await preview()
         start = click()
         await button(view, "Apply & Verify").callback(start)
-        obsolete = start.response.send_message.call_args.kwargs["view"]
+        obsolete = start.followup.send.call_args.kwargs["view"]
         start = click()
         await button(view, "Submit OP.GG").callback(start)
         modal = start.response.send_modal.call_args.args[0]
