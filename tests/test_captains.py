@@ -51,7 +51,8 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'QUEUE_THEMES':{'captains':('',0xFACC15)}, 'COLOR_WARNING':0xFACC15,
                      'queue_locked':False,'queue_test_mode':False,'is_admin_member':lambda user:False,
                      'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
-                     'stop_queue_expire_task':Mock(), 'logging':Mock(),
+                     'stop_queue_expire_task':Mock(), 'logging':Mock(), 'queue_message_id':123,
+                     'save_queue_snapshot': Mock(),
                      'bot':SimpleNamespace(get_emoji=Mock(return_value=None)),
                      'approved_profile_urls':Mock(return_value={}),
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
@@ -62,7 +63,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         return namespace
 
     def draft_channel(self):
-        return SimpleNamespace(send=AsyncMock(),
+        return SimpleNamespace(id=33, send=AsyncMock(),
                                guild=SimpleNamespace(id=10, me=object(), get_member=Mock(return_value=None)),
                                permissions_for=Mock(return_value=SimpleNamespace(external_emojis=True)))
 
@@ -618,7 +619,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_requires_confirmed_roster_and_posts_only_one_paused_draft(self):
         namespace = self.draft_namespace()
         namespace['player_queue'][6]['rating'] = None
-        channel = SimpleNamespace(send=AsyncMock())
+        channel = self.draft_channel()
         start = namespace['start_captain_draft']
         await start(channel, confirmed_ids=set(range(1, 11)))
         channel.send.assert_not_awaited()
@@ -702,6 +703,78 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         stale = self.interaction(99)
         await retry.callback(stale)
         stale.followup.send.assert_awaited_once()
+
+    async def test_recover_published_draft_controls_and_confirm_once(self):
+        import json
+        import time
+        from draft_recovery import restore
+
+        ns = self.draft_namespace()
+        tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
+        funcs = [n for n in tree.body if getattr(n, "name", "") == "resume_captain_draft"]
+        exec(compile(ast.Module(body=funcs, type_ignores=[]), "bot.py", "exec"), ns)
+        channel = self.draft_channel()
+        view = await self.make_draft(ns, channel)
+        ns.update(captain_draft=view, queue_channel_id=channel.id, time=time,
+                  generate_teams=AsyncMock(), team_generation_lock=asyncio.Lock(), SimpleNamespace=SimpleNamespace)
+        ns["bot"].get_channel = lambda _: channel
+        ns["bot"].user = SimpleNamespace(id=77)
+        view.message.author = ns["bot"].user
+        channel.fetch_message = AsyncMock(return_value=view.message)
+        view.checkpoint()
+
+        async def restart(previous):
+            saved = json.loads(json.dumps(previous.saved))
+            previous.stop()
+            ns["captain_draft"] = None
+            self.assertTrue(await ns["resume_captain_draft"](saved))
+            current = ns["captain_draft"]
+            self.addCleanup(current.stop)
+            self.assertEqual(current.saved, saved)
+            self.assertEqual(current.teams, previous.teams)
+            self.assertEqual(current.assignments, previous.assignments)
+            self.assertEqual(current.confirmed, previous.confirmed)
+            self.assertEqual(current.order, previous.order)
+            self.assertEqual(current.turn, previous.turn)
+            channel.fetch_message.assert_awaited_with(44)
+            self.assertIs(current.message.edit.await_args.kwargs["view"], current)
+            channel.send.assert_not_awaited()
+            return current
+
+        view = await restart(view)
+        await view.children[-1].callback(self.interaction(view.captains[0]))
+        winner = view.priority_captain
+        view = await restart(view)
+        self.assertEqual(view.priority_captain, winner)
+        await view.children[0].callback(self.interaction(winner))
+        other = next(uid for uid in view.captains if uid != winner)
+        await view.children[0].callback(self.interaction(other))
+        for turn in range(8):
+            click = self.interaction(view.captains[view.order[turn]])
+            click.data["values"] = [str(view.remaining_players()[0])]
+            await view.children[0].callback(click)
+            if turn == 3:
+                view = await restart(view)
+        for side in (0, 1):
+            for index in range(5):
+                private = ns["CaptainRoleView"](view, side)
+                self.addCleanup(private.stop)
+                click = self.interaction(view.captains[side])
+                click.data["values"] = [str(view.teams[side][index])]
+                await private.children[index].callback(click)
+                if index == 2:
+                    view = await restart(view)
+        await view.children[1].callback(self.interaction(view.captains[0]))
+        view = await restart(view)
+        self.assertEqual(view.confirmed, [True, False])
+        self.assertTrue(view.children[1].disabled)
+        ns["generate_teams"].assert_not_awaited()
+        for changes in (dict(panel=999), dict(roster=list(range(1, 11))), dict(expires=0),
+                        dict(confirmed=[True, True]), dict(turn=7), dict(test=True),
+                        dict(assignments=[view.assignments[1], view.assignments[0]])):
+            self.assertFalse(restore(view, dict(view.saved, **changes), 123, False, ns["ROLES"]))
+        await view.children[3].callback(self.interaction(view.captains[1]))
+        ns["generate_teams"].assert_awaited_once()
 
     async def test_blue_snake_through_match_confirmation(self):
         await self.check_draft_through_match_confirmation(first_side=0)
