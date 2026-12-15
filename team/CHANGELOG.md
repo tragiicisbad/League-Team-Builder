@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-captains-05 — Show overall ratings during Captains Draft
+- By — @70xrightt • 20ef531
+- Changed — The available-player embed and pick menu show overall PCL rank and rating from the draft snapshot. Player order and draft controls are unchanged.
+- Verified — 158 Python tests, including 18 Captains Draft tests, frontend regression, compilation and Git diff checks passed.
+- Follow-up — Verify the embed and menu on desktop and mobile Discord in an isolated guild.
+
 ## 2026-12-14 — 70xrightt-stats-profile-01 / 70xrightt-stats-roles-01 / 70xrightt-stats-history-01 — Discord player analytics
 - By — @70xrightt
 - Changed — Added season and recent form to profiles, assigned-role statistics and paginated match history with season and role filters. Existing records are read without a database migration.
