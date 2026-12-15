@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-directory-layout-01 — Compact command reference
-- Owner and branch — @70xrightt • 70xrightt-directory-layout-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Command directory rendering, preview, managed message migration, tests and documentation.
-- Handoff — Preserve administrator self-management work and all command authorization and permission settings.

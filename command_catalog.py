@@ -1,6 +1,6 @@
 """Directory metadata. Existence, syntax, aliases and enablement belong to discord.py."""
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 
 import discord
@@ -49,57 +49,60 @@ def bind(bot):
                 cmd.app_command.extras["directory"] = ref
 
     group("bot", "Profiles & Statistics", PLAYER, """
-profile|View your profile or another player's ratings and statistics.||@player
-history|Browse recent games or one player's match history.||@player
-myhistory|Page through your matches.|2
-playerhistory|View a player's matches by page.|@player 2
+profile|View player statistics.||@player
+history|Browse recent or player matches.||@player
+myhistory|Your match history.|2
+playerhistory|A player's match history.|@player 2
 """)
     group("relationship_discord", "Synergy & Rivals", PLAYER, """
-synergy|Explore best teammates for yourself or a player.||@player
-rivals|Explore rivals for yourself or a player.||@player
-duo|Mention one teammate or two players to see games together.|@player|@blue @red
-versus|Mention one opponent or two players to see opposing games.|@player|@blue @red
+synergy|Find frequent and winning teammates.||@player
+rivals|See head-to-head records.||@player
+duo|Games won and lost together.|@player|@blue @red
+versus|Results on opposing teams.|@player|@blue @red
 """)
     group("bot", "Queue & Games", PLAYER, """
-queue|Check the active signup and its roster.
-waitlist|See players waiting in order.
+queue|View current signup.
+waitlist|View waiting players.
 """)
-    group("queue_commands", "Queue & Games", PLAYER, "cooldown|Check queue eligibility, cooldown and strikes privately.")
+    group("queue_commands", "Queue & Games", PLAYER, "cooldown|Check eligibility and strikes privately.")
     group("bot", "Rankings & Standings", PLAYER, """
-leaderboard|Browse rating standings by page.|2
-leaderboard2|Open page two of rating standings.
-leaderboard3|Open page three of rating standings.
-winrate|Browse win rates for eligible players.|2
+leaderboard|View player rankings.|2
+winrate|View win-rate standings.|2
 """)
     group("seasonal_title_discord", "Seasonal Titles", PLAYER, """
-titles|View seasonal titles for yourself or another player.||@player
-halloffame|Browse past seasonal title holders.
+titles|Season leaders or a player's titles.||@player
+halloffame|Past title winners.
 """)
     group("bot", "Account Management", PLAYER, """
-signup|Use the slash version to open private registration. The prefix points to it.
-changeroles|Update preferred roles after registration.
-/linkriot|Link a registered player's NA Riot ID outside tournament games.|riot_id:Example#NA1
-/sharehistory|Choose public website visibility after registration.|share:false
+changeroles|Change preferred roles.
+/linkriot|Link your NA account outside tournament games.|Example#NA1 [share history]
+/sharehistory|Set public match visibility to true or false.|false
 """)
     group("opgg_management", "Account Management", PLAYER,
-          "opgg|Open an approved public account link.||@player")
-    group("bot", "Utilities", PLAYER, "ping|Check bot responsiveness.")
-    group("discord.ext.commands.help", "Utilities", PLAYER, "help|Look up command help.|profile")
+          "opgg|View approved profile links.||@player")
+    # Keep shortcuts and ticket entry points registered and classified for audits.
+    group("bot", "Directory exclusions", OMIT, """
+signup|Registration uses the integrated ticket controls.
+ping|Connectivity check omitted from the public reference.
+leaderboard2|Covered by the paged leaderboard.
+leaderboard3|Covered by the paged leaderboard.
+""")
+    group("discord.ext.commands.help", "Directory exclusions", OMIT, "help|Separate built-in help system.")
     group("bot", "Queue & Match Management", STAFF, """
-queuepost|Replace the signup post with an optional duration. No staff check.|30m
+queuepost|Replace signup post. No staff check.|30m
 setqueuetime|Set the active queue duration.|90m
 lockqueue|Lock the active queue.
 unlockqueue|Unlock the queue.
-teams|Start the ready check for a full roster or generate eligible teams. No staff check.
+teams|Ready check or generate teams. No staff check.
 swap|Swap two current players.|@blue @red
-result|Report the current winner. Tournament checks still apply.|blue|red
+result|Record Blue or Red victory. Tournament checks apply.|blue|red
 """)
     group("bot", "Player Management", STAFF, """
 edit|Open the player editor.|@player
 setrank|Apply a rank to a registered player.|@player Gold II
-setrating|Set a player's rating.|@player 2100
+setrating|Set overall rating.|@player 2100
 setrolerating|Set a lane rating.|@player Mid 2100
-setavoidrole|Set or clear an avoided role.|@player Top|@player clear
+setavoidrole|Set avoided role or use clear.|@player Top|@player clear
 """)
     group("bot", "Roles & Standings", STAFF, """
 syncrankroles|Reconcile saved player ranks with Discord roles.
@@ -107,21 +110,21 @@ syncqueueroles|Synchronize queue roles for registered players.
 standingspost|Publish or update season standings.
 """)
     group("bot", "Riot Integration", STAFF, """
-riotsetup|Register tournament integration with a configured Riot callback and key.
+riotsetup|Register tournament callback with configured key.
 riotstatus|Inspect tournament configuration and game status.
 """)
     group("opgg_management", "OP.GG Management", STAFF, """
-missingopgg|Review verified players missing approved accounts.
-setopgg|Link a profile or preview a replacement.|@player https://op.gg/lol/summoners/na/Example-NA1
+missingopgg|Find missing approved accounts.
+setopgg|Link a profile or preview a replacement.|@player <OP.GG link>
 removeopgg|Preview removal of an approved link.|@player
 """)
     group("opgg_submissions", "OP.GG Management", STAFF, """
-syncopggroles|Reconcile the missing-account role after setup.
+syncopggroles|Sync missing-account roles.
 pendingopgg|Open pending submissions privately after setup.
 """)
     group("opgg_submissions", "OP.GG Management", ADMIN,
-          "opggpanel|Manage submissions. Actions include setup, publish, status, diagnose and disable.|setup|status")
-    group("bot", "Native Tickets", ADMIN, "ticketpanel|Publish or disable native signup intake.|publish|disable")
+          "opggpanel|Setup, publish, status, diagnose or disable.|setup|diagnose")
+    group("bot", "Native Tickets", ADMIN, "ticketpanel|Publish or disable signup intake.|publish|disable")
     group("queue_commands", "Queue Moderation", STAFF, """
 queuestatus|Check a player's eligibility privately.|@player
 queuepenalties|Review queue penalties and cases privately.
@@ -137,17 +140,17 @@ seasonalrefresh|Refresh standings and title data.
 seasonalannounce|Preview a past award announcement in this channel.
 """)
     group("voice_controls", "Voice Management", STAFF, """
-vcstatus|Check voice configuration and health.
+vcstatus|Check voice health.
 vclobby|Inspect team rooms and timers after setup.
 move|Move assigned players from General for the active game.
 recall|Return occupants to General without closing rooms.
 repairvc|Reconcile managed rooms and access.
 """)
-    group("voice_controls", "Voice Management", ADMIN, "vcsetup|Configure automatic team voice lobbies.")
+    group("voice_controls", "Voice Management", ADMIN, "vcsetup|Configure voice lobbies.")
     group("staff_dashboard", "Administration", STAFF,
-          "staffpanel|Open privately. Administrator Only for setup, publish, status, refresh, diagnose and disable.||status")
+          "staffpanel|Open privately. 🔒 setup, publish, status, refresh, diagnose or disable.|status|refresh")
     group("command_directory", "Administration", ADMIN, """
-commandsetup|Preview permissions and publish the command directories.
+commandsetup|Review access and publish directories.
 commandrefresh|Synchronize both command channels now.
 commandstatus|Review configuration, permissions and health.
 commandrepair|Reconcile managed cards and identify missing channels.
@@ -175,7 +178,7 @@ clearqueue|Remove active and waiting players and the signup post.|Staff · immed
     group("opgg_management", "Restricted Administration", PRIVATE,
           "bulkopgg|Import multiple account associations from pasted rows or CSV.|Staff · review and apply preview")
     group("history_recovery_discord", "Restricted Administration", PRIVATE,
-          "historyaudit|Audit historical identity mappings. Aliases preview recovery, log or undo.||"
+          "historyaudit|Audit mappings. Undo requires a batch ID.||"
           "Admin role or Discord Administrator · private review and confirmation for writes · guarded batch undo available")
 
 
@@ -184,6 +187,9 @@ class Inventory:
     entries: dict
     unknown: list
     excluded: dict
+    guides: dict = field(default_factory=dict)
+    presentation_only: set = field(default_factory=set)
+    paths: set = field(default_factory=set)
 
     def count(self, audience):
         return sum(map(len, self.entries[audience].values()))
@@ -191,6 +197,25 @@ class Inventory:
     @property
     def total(self):
         return len(self.unknown) + len(self.excluded) + sum(self.count(a) for a in self.entries)
+
+
+def usage(cmd, doc, prefix):
+    """Prefer reviewed arguments. Keep variable mentions and optional pages legible."""
+    example = next((arg for arg in doc.examples if arg), "")
+    if prefix == "/":
+        return example
+    signature = cmd.signature
+    if cmd.callback.__module__ == "relationship_discord" and signature == "[targets...]":
+        return "@player [@player]" if doc.examples[0] else "[@player]"
+    if signature.endswith("[page=1]"):
+        leading = signature.removesuffix("[page=1]").strip()
+        if leading in ("", "<member>", "<player>"):
+            return ("@player " if leading else "") + "[page]"
+    if signature.startswith("[action"):
+        return "[action]"
+    if signature.startswith("[") and example and example != "CONFIRM":
+        return f"[{example}]"
+    return example
 
 
 def discover(bot, *, guild=None, tickets=False, riot=None):
@@ -202,9 +227,19 @@ def discover(bot, *, guild=None, tickets=False, riot=None):
         slash.update({c.qualified_name: c for c in bot.tree.walk_commands(guild=guild)})
     commands = [("!", c) for c in bot.walk_commands()] + [("/", c) for c in slash.values()
                                                             if not isinstance(c, app_commands.Group)]
-    for prefix, cmd in sorted(commands, key=lambda pair: pair[1].qualified_name):
+    published_hybrids = {}
+    guides, presentation_only, paths = {}, set(), set()
+    for prefix, cmd in sorted(commands, key=lambda pair: (pair[1].qualified_name, pair[0])):
         name = prefix + cmd.qualified_name
+        paths.add(name)
         doc = cmd.extras.get("directory")
+        # Match the actual registered hybrid object, never an unrelated slash
+        # command with the same spelling. Different metadata stays independent.
+        paired = published_hybrids.get(cmd) if prefix == "/" else None
+        if paired and (doc is None or doc == paired):
+            presentation_only.add(name)
+            excluded[name] = "Represented by the equivalent prefix command"
+            continue
         chain = [cmd, *getattr(cmd, "parents", [])]
         if not (isinstance(doc, Reference) and doc.access in (PLAYER, STAFF, ADMIN, NAMED_ADMIN, PRIVATE, OMIT)
                 and isinstance(doc.category, str) and doc.category.strip()
@@ -224,70 +259,140 @@ def discover(bot, *, guild=None, tickets=False, riot=None):
             unknown.append(name)
             continue
         if doc.access == OMIT or any(getattr(c, "hidden", False) or not getattr(c, "enabled", True) for c in chain):
+            if doc.category == "Directory exclusions" and doc.access == OMIT:
+                presentation_only.add(name)
             excluded[name] = doc.description
             continue
         if doc.condition and not features[doc.condition]:
             excluded[name] = doc.condition + " unavailable"
             continue
-        if prefix == "/":
-            signature = " ".join(("<%s>" if p.required else "[%s]") % p.display_name for p in cmd.parameters)
-        else:
-            signature = cmd.signature
-            if (cmd.callback.__module__ == "relationship_discord"
-                    and cmd.callback.__name__ in ("duo", "versus") and signature == "[targets...]"):
-                signature = "<player> [second_player]"
+        signature = cmd.parameters if prefix == "/" else cmd.signature
         if signature and not doc.examples:
             unknown.append(name)
             continue
-        invocation = (name + " " + signature).strip()
-        label = {ADMIN: " · **Administrator Only**", NAMED_ADMIN: " · **Admin role or Discord Administrator**"}.get(doc.access, "")
-        lines = [f"`{invocation}`{label}", doc.description]
+        args = usage(cmd, doc, prefix) if signature else ""
+        invocation = (name + " " + args).strip()
         parent = cmd.qualified_name[:-len(cmd.name)]
-        aliases = [alias for alias in getattr(cmd, "aliases", ()) if bot.get_command(parent + alias) is cmd]
-        if aliases:
-            lines.append("Aliases  " + "  ".join(f"`{prefix}{parent}{a}`" for a in aliases))
-        if signature and doc.examples:
-            lines.append("Examples  " + "  ".join(f"`{(name+' '+args).strip()}`" for args in doc.examples))
+        aliases = [f"{prefix}{parent}{alias}" for alias in getattr(cmd, "aliases", ())
+                   if bot.get_command(parent + alias) is cmd]
+        calls = " · ".join(f"`{call}`" for call in [invocation, *aliases])
+        flag = {ADMIN: "🔒 ", NAMED_ADMIN: "◆ "}.get(doc.access, "")
+        entry = f"{flag}{calls} — {doc.description.rstrip('.')}"
         if doc.impact:
-            lines.append("-# " + doc.impact + ("" if "undo available" in doc.impact else " · no built-in undo"))
+            entry += " · " + doc.impact
         dest = doc.access if doc.access in (PLAYER, PRIVATE) else STAFF
-        entry = "\n".join(lines)
         if len(entry) > 3500 or len(doc.category) > 80:
             unknown.append(name)
             continue
+        paths.update(aliases)
         entries[dest][doc.category].append(entry)
-    return Inventory(entries, unknown, excluded)
+        examples = [f"`{name} {arg}`" for arg in doc.examples if arg]
+        if dest != PRIVATE and len(examples) > 1:
+            guides.setdefault(dest, []).append(f"{flag}{' · '.join(examples)} — {doc.description}")
+        if prefix == "!" and getattr(cmd, "app_command", None) is not None:
+            published_hybrids[cmd.app_command] = doc
+    return Inventory(entries, unknown, excluded, guides, presentation_only, paths)
+
+
+# Only category placement is curated. Entries always come from the live inventory.
+PLAYER_ORDER = ("Profiles & Statistics", "Queue & Games", "Rankings & Standings",
+                "Synergy & Rivals", "Account Management", "Seasonal Titles", "Utilities")
+STAFF_ORDER = {
+    "Game Operations": ("Queue & Match Management", "Captains Draft", "Voice Management",
+                        "Queue Moderation", "Games"),
+    "Player Management": ("Player Management", "Rating Management", "Verification", "Native Tickets",
+                          "OP.GG Management", "Player Moderation", "Historical Recovery"),
+    "Administration": ("Roles & Standings", "Season Administration", "Season Management",
+                       "Riot Integration", "Administration"),
+}
+HEADINGS = {"Profiles & Statistics": "👤 Profiles & Statistics", "Queue & Games": "🎮 Queue & Games",
+            "Rankings & Standings": "📊 Rankings & Standings", "Synergy & Rivals": "⚔️ Synergy & Rivals",
+            "Account Management": "🔗 Account Management", "Seasonal Titles": "🏆 Seasonal Features",
+            "Utilities": "⚙️ Utilities", "Player Management": "Player Editing & Ratings",
+            "Administration": "Dashboard & Directories", "Season Management": "Season Management & Wrapped"}
+
+
+def units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def sections(categories):
+    """Minimize message count, then category splits, then uneven page lengths."""
+    entries = [(title, entry) for title, group in categories for entry in group]
+    size = len(entries)
+    # Reserve space for the branded header, access key, viewer and private preview controls.
+    limit = 3760
+    costs = [(0, 0, 0)] * (size + 1)
+    stops = [size] * size
+    lengths = [units(entry) + 1 for _, entry in entries]
+    headings = {key: f"**{HEADINGS.get(key, key)}**" for key, _ in categories}
+    costs_per_heading = {key: units(heading) + 1 for key, heading in headings.items()}
+    for start in reversed(range(size)):
+        best, length = None, 0
+        for end in range(start, size):
+            key = entries[end][0]
+            if end == start or key != entries[end - 1][0]:
+                length += costs_per_heading[key]
+            length += lengths[end]
+            if length > limit:
+                break
+            pages, splits, slack = costs[end + 1]
+            split = end + 1 < size and key == entries[end + 1][0]
+            score = pages + 1, splits + int(split), slack + (limit - length) ** 2
+            if best is None or score < best:
+                best, stops[start] = score, end + 1
+        if best is None:
+            raise ValueError("A directory entry exceeds the Discord message budget")
+        costs[start] = best
+
+    start = 0
+    while start < size:
+        page, previous = [], None
+        for key, entry in entries[start:stops[start]]:
+            if previous != key:
+                page.append(headings[key])
+                previous = key
+            page.append(entry)
+        yield page
+        start = stops[start]
 
 
 def cards(inventory, audience):
-    """One ordered message per category, splitting before Discord's limits."""
+    groups = inventory.entries[audience]
+    layout = {PLAYER: {"Player Commands": PLAYER_ORDER}, STAFF: STAFF_ORDER,
+              PRIVATE: {"Restricted Commands": ("Restricted Administration",)}}[audience]
+    extra = sorted(set(groups).difference(*layout.values()))
     output = {}
-    for category, entries in sorted(inventory.entries[audience].items()):
-        pages = [[]]
-        for entry in entries:
-            if len(entry) > 3500 or len(category) > 80:
-                raise ValueError("Invalid directory metadata length")
-            if len(pages[-1]) >= 16 or sum(map(len, pages[-1])) + len(entry) > 3600:
-                pages.append([])
-            pages[-1].append(entry)
+    for title, keys in layout.items():
+        if title == next(reversed(layout)):
+            keys = (*keys, *extra)
+        pages = list(sections([(key, groups[key]) for key in keys if groups.get(key)]))
         for n, page in enumerate(pages, 1):
-            title = {PLAYER: "PLAYER COMMANDS", STAFF: "STAFF COMMANDS", PRIVATE: "RESTRICTED ADMINISTRATION"}[audience]
             suffix = f" • {n}/{len(pages)}" if len(pages) > 1 else ""
-            output[f"{category}/{n}"] = [f"## PCL | {title}\n### {category}{suffix}", *page]
+            header = f"## PCL | {title}{suffix}"
+            legend = []
+            if audience == STAFF and any("🔒" in line for line in page):
+                legend.append("🔒 = Administrator only")
+            if any(line.startswith("◆ ") for line in page):
+                legend.append("◆ = Admin role or Administrator")
+            if audience == PRIVATE:
+                legend.append("Private reference · Check impact first. No built-in undo unless noted.")
+            if legend:
+                header += "\n-# " + " · ".join(legend)
+            output[f"{title}/{n}"] = [header, "\n".join(page)]
     return output
 
 
-def render(lines, marker="", viewer=None):
+def render(lines, marker="", viewer=None, examples=None):
     root, header = pcl_ui.identity(marker)
     view = discord.ui.LayoutView(timeout=None)
-    box = discord.ui.Container(discord.ui.TextDisplay(lines[0], id=header), id=root, accent_colour=pcl_ui.TEAL)
-    for line in lines[1:]:
-        box.add_item(discord.ui.Separator(visible=False))
-        box.add_item(discord.ui.TextDisplay(line))
-    if viewer:
+    text = "\n".join(lines)
+    box = discord.ui.Container(discord.ui.TextDisplay(text, id=header), id=root, accent_colour=pcl_ui.TEAL)
+    if examples or viewer:
         box.add_item(discord.ui.Separator())
-        box.add_item(discord.ui.Section("**Restricted Administration**\nPrivate reference for Discord Administrators.",
-                                       accessory=viewer))
+        box.add_item(discord.ui.ActionRow(*(button for button in (examples, viewer) if button)))
     view.add_item(box)
+    if units(text) > 4000 or view.total_children_count > 40:
+        raise ValueError("Directory exceeds Discord layout limits")
     view.stop()
     return view
