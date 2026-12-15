@@ -46,8 +46,14 @@ async def exercise():
     assert submit(11) == 2
     assert len(db.browse(1, search="fictional")) == 2
     assert db.browse(1, search="PCL-001")[0]["num"] == 1
-    await process(guild, 1)
+    await asyncio.gather(process(guild, 1), process(guild, 1))
     assert len(staff.messages) == 1
+    assert staff.sent_mentions == [{"parse": [], "roles": [21, 22]}]
+    assert not db.take_notification(1, 1, 1)
+    # A restart before the first attempt must still deliver quietly.
+    db.SESSION = uuid4().hex
+    await process(guild, 2)
+    assert staff.sent_mentions[-1] == {"parse": []}
 
     def vote(n, actor, action, note=""):
         db.act(1, n, actor, action, 1, next(ids), note)
@@ -121,9 +127,11 @@ async def exercise():
     ]:
         n = submit(next(ids))
         await process(guild, n)
+        assert staff.sent_mentions[-1] == {"parse": [], "roles": [21, 22]}
         del staff.messages[db.read(1, n)["delivery"]["review"]]
         await process(guild, n)
         assert db.read(1, n)["delivery"]["review"] in staff.messages
+        assert staff.sent_mentions[-1] == {"parse": []}
         for a in range(3):
             vote(n, a, "approve")
         await process(guild, n)
