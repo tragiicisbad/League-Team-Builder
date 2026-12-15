@@ -128,18 +128,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
-#### 70xrightt-stats-profile-01 — Add season and recent activity to player profiles
-- Status — Proposed.
-- Goal — Extend `!profile` with a season summary and recent-match navigation using existing records. Keep current rank, overall, lane ratings, role preferences, record, and streak displays.
-- Done when — Readers can see approved season wins, losses, win rate and rating gain, and reach recent matches from a profile. Missing or opted-out data is handled clearly where public views apply.
-- Notes — Review `bot.py`, `database.py` and website consent. Rating trends belong to `70xrightt-stats-progression-01`. Decide what is visible in Discord versus the website.
-
-#### 70xrightt-stats-roles-01 — Add role-specific player statistics
-- Status — Proposed.
-- Goal — Show games, wins, losses, win rate, most-played roles, and available rating changes by assigned role.
-- Done when — Role assignments and outcomes aggregate correctly for the selected season and queue, with reliable identity matching and a clear treatment of older records.
-- Notes — Review match and season data in `database.py`; role ratings already exist independently of per-role records. Decide season filters and what to display when per-player rating deltas cannot be reconstructed.
-
 #### 70xrightt-stats-progression-01 — Chart rating progression
 - Status — Proposed.
 - Goal — Visualize available overall, lane and seasonal rating changes over time or per match.
@@ -151,12 +139,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Offer a side-by-side comparison of approved ratings, preferences, season statistics, and historical performance.
 - Done when — Players can select two profiles, understand shared filters, and compare available data without exposing private records or implying confidence from too few games.
 - Notes — Depends on stable profile and statistic definitions; optional role statistics depend on `70xrightt-stats-roles-01`. Decide surfaces, visibility, and minimum sample guidance.
-
-#### 70xrightt-stats-history-01 — Extend match history with filters and detail
-- Status — Proposed.
-- Goal — Extend existing recent-match and player-history views with season/queue filters and supported rating-change details. Keep existing teams, assigned roles, results and dates.
-- Done when — Users can browse or filter match records and distinguish team-level rating changes from verified individual deltas, including archived seasons where available.
-- Notes — Review `!history`, `send_player_match_history`, and current and seasonal records in `database.py`. Decide how to surface legacy records and respect website consent.
 
 #### 70xrightt-stats-season-01 — Produce end-of-season summaries
 - Status — Proposed.
