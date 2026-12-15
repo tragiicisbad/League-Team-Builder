@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-lane-rivals-01 — Profile lane rivals
+- By — @cxal-dev
+- Changed — Selecting a role in Synergy & Rivals limits opponent lists and highlights to unique matching assignments on opposite teams. Lane Rival follows the Rivals list with provisional progress below ten meetings. All Roles, teammates and separate pair commands retain their filters.
+- Verified — All 552 unit tests passed, including 23 relationship and 25 command directory tests. Live Discord and PostgreSQL checks pending. DevHub tools unavailable.
+- Follow-up — Check a known mixed-role matchup in !profile on desktop and mobile.
+
 ## 2026-12-15 — cxal-role-records-01 — Role records on the Discord leaderboard
 - By — @cxal-dev
 - Changed — Role boards use confirmed current-season assignments for wins, losses, game counts, win rate, minimum games and rank lookup. Overall and the public top ten retain season totals.

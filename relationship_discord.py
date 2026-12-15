@@ -70,18 +70,22 @@ def season_name(season):
     return f"{safe(season[0])} · {safe(season[1])}"[:100]
 
 
-def overview(embed, friends, foes, names):
+def overview(embed, friends, foes, names, role=None):
     partner, best, worst = highlights(friends)
     frequent, dominated, rival = highlights(foes)
+    if role:
+        # Mirror the Rivals list, including its provisional ordering.
+        qualified = ranking(foes, "low")
+        rival = next(iter(qualified or provisional(foes, "low")), None)
     even = next(iter(ranking(foes, "even")), None)
     for title, uid, board in (
         ("🤝 Partner in Crime", partner, friends),
         ("💎 Dream Duo", best, friends),
         ("🍀 Bad Luck Charm", worst, friends),
-        ("⚔️ Arch Nemesis", rival, foes),
+        (f"⚔️ Lane Rival · {role}" if role else "⚔️ Arch Nemesis", rival, foes),
         ("👑 Most Dominated Opponent", dominated, foes),
         ("⚖️ Evenly Matched · closest to 50%", even, foes),
-        ("🔁 Most Frequent Opponent", frequent, foes),
+        ("🔁 Most Frequent Lane Opponent" if role else "🔁 Most Frequent Opponent", frequent, foes),
     ):
         if uid is not None:
             side = "Together" if board is friends else "Against"
@@ -292,8 +296,11 @@ class PlayerView(AnalyticsView):
             embed.description = f"{scope}\n{empty(report, filtered)}"
             embed.set_footer(text=f"Rate rankings unlock after {MIN_GAMES} games with the same player.")
             return embed
+        if self.role and (self.board == "Overview" or not BOARDS[self.board][0]):
+            embed.description += (f"\nOpponents count only in {self.role} vs {self.role} games."
+                                  if foes else f"\nNo visible {self.role} vs {self.role} matchups.")
         if self.board == "Overview":
-            overview(embed, friends, foes, names)
+            overview(embed, friends, foes, names, self.role)
             return embed
         same_side, order = BOARDS[self.board]
         board = friends if same_side else foes

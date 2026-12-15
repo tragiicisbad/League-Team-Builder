@@ -13,6 +13,12 @@ Use guild mentions or numeric Discord IDs. One mention in a pair command makes y
 
 Choose **Overview**, **Best Teammates**, **Worst Synergy**, **Rivals**, **Dominated Opponents** or **Frequent Opponents** in the relationship menu. Lists show six rows per page. Filters apply to the selected player's recorded assignment and season. Pair filters apply to player A. All Time combines current and eligible archived history. Browse older archives with the season menu arrows. Bot counts as ADC. Unknown assignments count only under All Roles, and combinations require both roles. Changing a filter or list returns to page one.
 
+## Lane matchups
+
+Select a role to limit opponent highlights and lists to direct matchups in the selected season range. Top requires one assigned Top on each team. ADC and Support count separately. Missing or duplicate lane assignments contribute no opponent. Records show team wins and losses in those games. Teammates, All Roles and the separate pair commands keep their existing filters.
+
+**Most Frequent Lane Opponent** uses the most direct meetings. **Lane Rival** follows the Rivals list, using the lowest win rate among opponents with ten or more meetings. Until anyone qualifies, the provisional rival has the most meetings, then the lowest win rate. The same opponent can earn both labels.
+
 ## Provisional records
 
 One through nine shared games display an unnumbered provisional record with progress toward ten. Use **Show · All** to cycle through Qualified, Provisional and All on lists. Qualified records appear first. Provisional rows sort by games, then the selected rate where applicable, then Discord ID. Frequency awards still start at one game. Pair details and the overview show low-sample progress. Season and assigned-role filters apply before qualification. Zero-game views distinguish recorded standings without eligible history from empty records and filters.
