@@ -7,7 +7,7 @@ This opt-in workflow lets registered, verified players submit one main account f
 1. Use an isolated guild and database first. The bot needs **Manage Channels**, **Manage Roles**, and **Manage Messages** for setup. Its highest role must be above **Missing OP.GG**. The existing **Verified** role and **Server Members** privileged intent are required. [Discord role hierarchy and channel permissions](https://docs.discord.com/developers/topics/permissions) · [Privileged intents](https://docs.discord.com/developers/events/gateway#privileged-intents)
 2. In the target guild, run `!opggpanel setup` as an Administrator and select **Confirm Setup**. The bot creates missing resources, enables the panel, and reconciles roles. It reuses uniquely named resources only if they already pass privacy and hierarchy checks. For an incompatible existing channel or role, review it with the server administrator before renaming or correcting it. Setup leaves unrelated permissions intact.
 3. Verify the response identifies `#opgg-submissions` and `#opgg-review`. The default channels are uncategorized. If you move them into a category, retain their channel-specific overwrites and rerun `!opggpanel status`. Category synchronization can replace the privacy settings.
-4. Grant channel staff access via the bot's established **Customs Admin** or **Moderator** roles. Discord Administrators bypass channel overwrites, but every review still checks current staff authority and forbids self-approval.
+4. Grant channel staff access via the bot's established **Admin** or **Moderator** roles. Discord Administrators bypass channel overwrites, but every review still checks current staff authority and forbids self-approval.
 
 | Channel or role | Permission requirements |
 | --- | --- |
@@ -48,8 +48,8 @@ Leave **Verified** without an explicit view grant. Unrelated role and member all
 - `!opggpanel publish` — Administrator refresh of the tracked panel. Also queues pending review messages for repair.
 - `!opggpanel disable` — Administrator pause for new submissions. The worker removes managed Missing OP.GG access while disabled. Pending reviews and saved approvals remain available.
 - `!opggpanel status` — Administrator DM with channel and role IDs, permission checks, aggregate progress, last successful sync, and sync errors.
-- `!syncopggroles` — Customs Admin, Moderator, or Administrator reconciliation with checked, assigned, removed, correct, and failed counts.
-- `!pendingopgg` — Customs Admin, Moderator, or Administrator paginated DM with links to private review messages. Staff with closed DMs can use the review channel directly.
+- `!syncopggroles` — Admin, Moderator, or Administrator reconciliation with checked, assigned, removed, correct, and failed counts.
+- `!pendingopgg` — Admin, Moderator, or Administrator paginated DM with links to private review messages. Staff with closed DMs can use the review channel directly.
 
 `!setopgg`, `!bulkopgg`, `!missingopgg`, `!removeopgg`, and `!opgg` keep their existing behavior. The missing tracker indicates whether private evidence or an outstanding self-service submission exists without exposing the URL. Account changes through existing workflows are detected from the public approval audit, normally on the next 15-second poll. Member events also trigger reconciliation, and a full check runs periodically to recover from missed events. Discord operation failures are retried or logged rather than treated as an absent account.
 

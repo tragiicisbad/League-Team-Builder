@@ -105,12 +105,12 @@ class Discovery(unittest.IsolatedAsyncioTestCase):
 class Fixture(Server):
     def __init__(self):
         super().__init__()
-        self.guild._add_role(discord.Role(guild=self.guild, state=self.bot._connection,
-                                          data=self.role(46, "Customs Admin", 4)))
+        self.roles.append(self.role(46, "Admin", 4))
+        self.guild._add_role(discord.Role(guild=self.guild, state=self.bot._connection, data=self.roles[-1]))
         self.channels.append(dict(id=51, type=4, name="PCL", position=0))
-        self.app = NS(STAFF_ROLE_NAMES=["Moderator", "Customs Admin"], VERIFIED_ROLE_NAME="Verified",
+        self.app = NS(STAFF_ROLE_NAMES=["Moderator", "Admin"], VERIFIED_ROLE_NAME="Verified",
                       membership_guild_id=lambda: 42, native_tickets=None)
-        self.plan = dict(roles=pub.roles(self.guild, self.app), category=51, token="fixture")
+        self.plan = dict(mode="create", roles=pub.roles(self.guild, self.app), category=51, token="fixture")
         self.state = {}
         self.save = AsyncMock()
         self.http.edit_channel = AsyncMock(side_effect=self.edit_channel)
@@ -292,12 +292,12 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         await service.screen(i, dashboard=True)
         panel = i.edit_original_response.await_args.kwargs["view"]
         controls = {b.label: b for b in panel.walk_children() if isinstance(b, discord.ui.Button)}
-        self.assertTrue({"Back to Settings", "Verify permissions", "Preview changes", "Repair"} <= controls.keys())
+        self.assertTrue({"Back to Settings", "Fix permissions", "Preview changes", "Repair"} <= controls.keys())
         await controls["Setup / destinations"].callback(i)
         wizard = i.edit_original_response.await_args.kwargs["view"]
-        self.assertEqual(sum(isinstance(x, discord.ui.ChannelSelect) for x in wizard.walk_children()), 3)
+        self.assertEqual(sum(isinstance(x, discord.ui.ChannelSelect) for x in wizard.walk_children()), 2)
         self.assertLessEqual(wizard.total_children_count, 40)
-        confirm = next(b for b in wizard.walk_children() if getattr(b, "label", "") == "Confirm roles & publish")
+        confirm = next(b for b in wizard.walk_children() if getattr(b, "label", "") == "Publish Directory")
         f.state["revision"] += 1
         await confirm.callback(i)
         self.assertIn("Settings changed", i.followup.send.await_args.args[0])
@@ -363,6 +363,8 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         await service.screen(i, "setup", new=True)
         self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
         wizard = i.followup.send.await_args.kwargs["view"]
+        await wizard.run(i, "create")
+        wizard = i.edit_original_response.await_args.kwargs["view"]
         await wizard.run(i, "category", 51)
         wizard = i.edit_original_response.await_args.kwargs["view"]
         self.assertFalse(f.messages)
@@ -378,3 +380,189 @@ class Publication(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(service.wake.is_set())
         await service.deleted(NS(message_id=f.messages[0].id))
         self.assertTrue(service.wake.is_set())
+
+
+class Adoption(Fixture):
+    """Two independently selected, initially public channels with different parents."""
+    def __init__(self):
+        super().__init__()
+        self.plan.update(mode="existing", player=70, staff=71)
+        self.plan.pop("category")
+        self.roles[0]["permissions"] = str(discord.Permissions(
+            view_channel=True, read_message_history=True, send_messages=True, add_reactions=True).value)
+        self.guild.default_role._permissions = int(self.roles[0]["permissions"])
+        self.channels.append(dict(id=52, type=4, name="Other", position=1))
+        self.dest = []
+        for n in range(2):
+            row = dict(id=70+n, type=0, name=f"test-{n}", parent_id=51+n,
+                       position=0, permission_overwrites=[])
+            self.channels.append(row)
+            self.dest.append(row)
+        self.http.edit_channel_permissions = AsyncMock(side_effect=self.change)
+        self.http.delete_channel_permissions = AsyncMock(side_effect=self.remove)
+
+    def remove(self, cid, uid, **kw):
+        rows = self.dest[cid-70]["permission_overwrites"]
+        rows[:] = [r for r in rows if r["id"] != uid]
+
+    def change(self, cid, uid, allow, deny, kind, **kw):
+        self.remove(cid, uid)
+        self.dest[cid-70]["permission_overwrites"].append(dict(id=uid, type=kind, allow=allow, deny=deny))
+
+    async def preview(self):
+        self.plan["review"] = await pub.review(self.guild, self.plan)
+
+
+class ExistingChannels(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.f = Adoption()
+        self.enterContext(self.f.transport())
+
+    async def test_wizard_existing_only_different_categories_permission_preview(self):
+        f = self.f
+        service = directory.Directory(f.bot, f.app)
+        service.inventory = lambda guild: f.inv
+
+        @asynccontextmanager
+        async def session(gid):
+            yield f.state, f.save
+
+        self.enterContext(patch.object(directory, "journal", session))
+        i = NS(guild=f.guild, guild_id=42, user=NS(id=10), response=NS(defer=AsyncMock()),
+               followup=NS(send=AsyncMock()), edit_original_response=AsyncMock())
+        await service.screen(i, "setup")
+
+        def current():
+            return i.edit_original_response.await_args.kwargs["view"]
+
+        for name, cid in [("player", 70), ("staff", 71)]:
+            picker = next(n for n in current().walk_children()
+                          if isinstance(n, discord.ui.ChannelSelect) and name in n.placeholder)
+            self.assertEqual(picker.channel_types, [discord.ChannelType.text])
+            await current().run(i, name, cid)
+        wizard = current()
+        controls = {b.label: b for b in wizard.walk_children() if isinstance(b, discord.ui.Button)}
+        await controls["Review Changes"].callback(i)
+        details = i.followup.send.await_args.kwargs
+        self.assertTrue(details["ephemeral"])
+        self.assertIn("Neutral → Deny", str(details["view"].to_components()))
+        self.assertIn("category sync", str(details["view"].to_components()))
+        f.http.edit_channel_permissions.assert_not_awaited()
+        await controls["Fix Permissions & Publish"].callback(i)
+        self.assertEqual(len(f.messages), 3)
+        self.assertEqual([d["parent_id"] for d in f.dest], [51, 52])
+        self.assertEqual([d["name"] for d in f.dest], ["test-0", "test-1"])
+        f.http.create_channel.assert_not_awaited()
+        f.http.edit_channel.assert_not_awaited()
+        await service.screen(i, "setup")
+        self.assertIn("Publish Directory", str(current().to_components()))
+        f.http.edit_channel_permissions.reset_mock()
+        await current().run(i, "publish")
+        f.http.edit_channel_permissions.assert_not_awaited()
+        self.assertEqual(len(f.messages), 3)
+
+    async def test_effective_access_overlaps_member_allow_and_unrelated_bits(self):
+        f = self.f
+        retained = discord.Permissions(use_external_emojis=True).value
+        f.change(71, 43, str(1024 | retained), "0", 0)
+        f.change(71, 123, str(1024 | 2048 | retained), "0", 1)
+        f.change(70, 45, "2048", "65536", 0)
+        await f.preview()
+        await f.setup()
+        for cid in (70, 71):
+            channel = await f.guild.fetch_channel(cid)
+            for ids in ([], [43], [45], [46], [43, 45], [45, 46], [43, 46]):
+                member = discord.Member(data=f.member(123, ids), guild=f.guild, state=f.bot._connection)
+                access = channel.permissions_for(member)
+                visible = bool(ids and (cid == 70 or set(ids) & {45, 46}))
+                self.assertEqual(access.view_channel, visible)
+                self.assertEqual(access.read_message_history, visible)
+                self.assertFalse(any(getattr(access, k) for k in pub.DENY))
+        raw = pub.permissions.snapshot(channel)
+        self.assertEqual(raw["1:123"], [retained, 0])
+        self.assertEqual(raw["0:43"], [retained, 0])
+        # No explicit denial needed for absent permissions.
+        self.assertFalse(raw["0:42"][1] & discord.Permissions.send_polls.flag)
+        self.assertEqual(f.state["permission_attempt"]["status"], "verified")
+
+    async def test_bot_without_administrator_keeps_publish_access(self):
+        f = self.f
+        mask = discord.Permissions(manage_roles=True, embed_links=True).value
+        f.guild.get_role(44)._permissions = mask
+        f.roles[2]["permissions"] = str(mask)
+        await f.preview()
+        await f.setup()
+        await f.sync()
+        for row in f.dest:
+            channel = await f.guild.fetch_channel(row["id"])
+            access = channel.permissions_for(f.guild.me)
+            self.assertFalse(access.administrator)
+            self.assertTrue(access.manage_roles and access.send_messages and access.read_message_history)
+            self.assertFalse(access.manage_channels)
+
+    async def test_stale_review_and_missing_channel_never_create(self):
+        f = self.f
+        await f.preview()
+        f.change(71, 43, "1024", "0", 0)
+        with self.assertRaisesRegex(pub.Unsafe, "changed"):
+            await f.setup()
+        f.http.edit_channel_permissions.assert_not_awaited()
+        with patch.object(pub, "fetch", return_value=None), self.assertRaisesRegex(pub.Unsafe, "missing"):
+            await f.setup()
+        f.http.create_channel.assert_not_awaited()
+
+    async def test_partial_failure_and_safe_retry(self):
+        f = self.f
+        await f.preview()
+        def fail(cid, *args, **kw):
+            if cid == 71:
+                raise OSError()
+            f.change(cid, *args, **kw)
+        f.http.edit_channel_permissions.side_effect = fail
+        with self.assertRaisesRegex(pub.Unsafe, "rolled back"):
+            await f.setup()
+        self.assertFalse(any(d["permission_overwrites"] for d in f.dest))
+        self.assertFalse(f.messages)
+        f.http.edit_channel_permissions.side_effect = f.change
+        await f.preview()
+        await f.setup()
+        await f.sync()
+        self.assertEqual(len(f.messages), 3)
+        f.http.create_channel.assert_not_awaited()
+
+    async def test_preserves_concurrent_human_edit_and_stops_publication(self):
+        f = self.f
+        await f.preview()
+        def interrupted(cid, *args, **kw):
+            f.change(cid, *args, **kw)
+            if cid == 71:
+                f.change(70, 43, "0", "1024", 0)
+                raise OSError()
+        f.http.edit_channel_permissions.side_effect = interrupted
+        with self.assertRaisesRegex(pub.Unsafe, "partial"):
+            await f.setup()
+        self.assertEqual(f.state["permission_attempt"]["skipped"], [["player", "0:43"]])
+        self.assertEqual(pub.permissions.snapshot(await f.guild.fetch_channel(70))["0:43"], [0, 1024])
+        self.assertFalse(f.messages)
+
+    async def test_role_boundaries_and_ambiguity(self):
+        inventory()
+        import bot
+        f = self.f
+        for name, ok in (("Admin", True), ("Moderator", True), ("Verified", False), ("Customs Admin", False)):
+            member = NS(roles=[NS(name=name)], guild_permissions=NS(administrator=False))
+            self.assertEqual(bot.is_admin_member(member), ok)
+            self.assertEqual(bot.is_admin(NS(author=member)), ok)
+        for rid in (43, 45, 46):
+            f.http.get_member.return_value = f.member(18, [rid])
+            with self.assertRaises(pub.Unsafe):
+                await directory.admin(f.guild, f.app, 18)
+        f.guild._add_role(discord.Role(guild=f.guild, state=f.bot._connection, data=f.role(47, "Admin", 6)))
+        with self.assertRaisesRegex(pub.Unsafe, "Multiple roles named Admin"):
+            pub.roles(f.guild, f.app)
+        self.assertIn(47, pub.roles(f.guild, f.app, {"Admin": 47}))
+        with self.assertRaises(pub.Unsafe):
+            pub.roles(f.guild, f.app, {"Admin": 43})
+        f.guild.get_role(45).name = "Former Moderator"
+        with self.assertRaisesRegex(pub.Unsafe, "Moderator role could not be found"):
+            pub.roles(f.guild, f.app, {"Admin": 47})

@@ -4,7 +4,7 @@ Two read-only channels provide scrollable native Components V2 references. Each 
 
 ## First setup
 
-1. Deploy the reviewed bot with the existing PCL membership guild, member and message content intents, PostgreSQL and discord.py configuration. No new environment variables or packages are needed. Use an existing category. Verify that the server has one Verified role, one Customs Admin role and one Moderator role. Duplicate or missing roles block setup.
+1. Deploy the reviewed bot with the existing PCL membership guild, member and message content intents, PostgreSQL and discord.py configuration. No new environment variables or packages are needed. Use an existing category. Verify that the server has one Verified role, one Admin role and one Moderator role. Duplicate or missing roles block setup.
 2. Give the bot View Channel, Read Message History, Send Messages, Embed Links, Manage Channels and Manage Roles. It needs the permissions it sets in overrides, including those it denies. Check bot role hierarchy and category permissions if Discord refuses channel creation. Do not grant Administrator.
 3. As a Discord Administrator, run **!commandsetup** in a writable server channel. Click **Open privately** within two minutes. The transient launcher contains no directory details. Discord prefix commands need a component interaction before they can open an ephemeral wizard.
 4. Select the category. Leave both optional destinations blank to create **📘・player-commands** and **🔒・staff-commands**. To adopt channels, explicitly select two separate compatible text channels in the chosen category, or select one and create the other. A name match alone blocks creation. Setup never edits existing channel permissions. Use the existing selections on repeated setup. Changing the category clears destination picks.
@@ -17,7 +17,7 @@ Two read-only channels provide scrollable native Components V2 references. Each 
 |---|---|---|---|
 | Ordinary member | No | No | No |
 | Verified | Read | No | No |
-| Moderator or Customs Admin | Read | Read | No |
+| Moderator or Admin | Read | Read | No |
 | Discord Administrator or owner | Yes | Yes | Private |
 
 For adoption, deny View Channel, sending, sending in threads, creating public and private threads, adding reactions, polls, file attachments, application commands and management of channels, messages, roles, webhooks and threads on @everyone. Grant View Channel and Read Message History to both staff roles in both channels, and to Verified in the player channel only. Allow the bot separately. Use no extra role or member overwrites. The validator checks resolved channel overrides including category-synced permissions and rejects conflicting grants even on an overlapping role. Discord Administrators bypass channel denies. Discord can allow reuse of existing reactions despite Add Reactions denial, so the bot does not seed reactions.
@@ -42,7 +42,7 @@ The offline audit at introduction counted 86 prefix registrations plus five slas
 | Staff | Administration, Native Tickets, OP.GG Management, Player Management, Queue & Match Management, Queue Moderation, Riot Integration, Roles & Standings, Season Administration, Voice Management |
 | Private | Restricted Administration |
 
-Normal administrative operations carry **Administrator Only** where appropriate. Seasonal tools use the narrower Customs Admin or Administrator label. Queue posting and team generation are grouped with staff operations and explicitly disclose the absence of a staff check. They keep their existing runtime checks. Bulk account changes, identity recovery with apply or undo aliases, destructive cleanup, rollback, reset, deletion and migration references are private by design. Some existing commands allow named staff to execute them independently of this viewer. This feature makes no change to that policy.
+Normal administrative operations carry **Administrator Only** where appropriate. Seasonal tools use the narrower Admin role or Discord Administrator label. Queue posting and team generation are grouped with staff operations and explicitly disclose the absence of a staff check. They keep their existing runtime checks. Bulk account changes, identity recovery with apply or undo aliases, destructive cleanup, rollback, reset, deletion and migration references are private by design. Some existing commands allow named staff to execute them independently of this viewer. This feature makes no change to that policy.
 
 Testing-only signup and queue population stay excluded. Retired coin and betting commands are removed before discovery. Ordinary prerequisites such as a full queue, current game, voice setup or pending submission do not delete documentation.
 
@@ -59,7 +59,7 @@ Testing-only signup and queue population stay excluded. Retired coin and betting
     Administration
 
     !commandsetup · Administrator Only
-    Choose or change directory destinations.
+    Preview permissions and publish the command directories.
 
     Restricted Administration       [View Restricted Commands]
     Private reference for Discord Administrators.
@@ -91,7 +91,7 @@ async def example(ctx, member: discord.Member = None):
     ...
 ```
 
-Supply example arguments only. The directory adds the canonical invocation. Use PLAYER, STAFF, CUSTOMS, ADMIN, PRIVATE or OMIT. PRIVATE requires an impact note with actual execution scope, prerequisites, reversibility and confirmations. Mark disabled, development and deprecated features explicitly. Add and test a feature predicate for new optional integrations. Unclassified references and ambiguous public checks stay hidden and appear in administrator diagnostics. Register before directory binding or attach extras on dynamic registration. Test both variants of a hybrid command.
+Supply example arguments only. The directory adds the canonical invocation. Use PLAYER, STAFF, NAMED_ADMIN, ADMIN, PRIVATE or OMIT. PRIVATE requires an impact note with actual execution scope, prerequisites, reversibility and confirmations. Mark disabled, development and deprecated features explicitly. Add and test a feature predicate for new optional integrations. Unclassified references and ambiguous public checks stay hidden and appear in administrator diagnostics. Register before directory binding or attach extras on dynamic registration. Test both variants of a hybrid command.
 
 Run `python -m unittest discover -s tests -p test_command_directory.py` for the registration coverage report. It loads the actual bot with gateway startup patched. Run the full repository checks before merging. The isolated journal integration script expects a disposable local PostgreSQL server on port 55479 with user opgg.
 

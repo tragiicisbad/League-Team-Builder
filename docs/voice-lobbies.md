@@ -10,7 +10,7 @@ Use the existing PCL membership guild setting and PostgreSQL connection. The bot
 - Discord restricts which permission bits a bot can set in overrides. Grant the individual permissions reported by the setup preflight at server level, including Speak, Stream, Use Voice Activity, Soundboard, External Sounds and the communication permissions the bot restricts. Check the [permission list](../voice_access.py) when diagnosing a missing bit. Administrator is unnecessary. Grant View Audit Log to support automatic recovery if creation succeeds without a saved receipt.
 - Choose a category with two free slots, room under the server limit and bot access. Each new channel receives a complete explicit override set at creation. Do not sync it to the category or move unrelated channels into its place.
 - Choose a private text log. Deny View Channel to everyone except authorized staff and the bot. Allow the bot View, Send Messages, Embed Links and Read Message History. Keep ordinary member grants off. Ensure the bot can read and edit its own game announcements.
-- The current staff roles are Customs Admin and Moderator. At least one must exist. Discord owners and Administrators always bypass channel restrictions. Check for elevated permissions or duplicate staff role names before rollout. The bot cannot provide opponent isolation against administrators.
+- The current staff roles are Admin and Moderator. At least one must exist. Discord owners and Administrators always bypass channel restrictions. Check for elevated permissions or duplicate staff role names before rollout. The bot cannot provide opponent isolation against administrators.
 
 ## Setup
 

@@ -7,7 +7,8 @@ import psycopg
 import database
 from command_directory import Directory
 from command_directory_store import journal, Busy
-from test_command_directory import Fixture
+from test_command_directory import Adoption, Fixture
+from command_publication import Unsafe
 
 
 async def exercise():
@@ -46,6 +47,39 @@ async def exercise():
         assert len(f.messages) == 2
         await restarted.sync(f.guild, "repair", actor=10)
         assert len(f.messages) == 3
+        # Adopt independently selected existing channels with a lost HTTP receipt.
+        prior_staff = (await restarted.read(f.guild))["staff"]
+        adopted = Adoption()
+        adopted.channels.extend(f.channels[1:])
+        adopted.messages = f.messages
+        adopted.seq = f.seq
+        await adopted.preview()
+        directory = Directory(adopted.bot, adopted.app)
+        directory.inventory = lambda guild: adopted.inv
+        def interrupted(cid, *args, **kw):
+            adopted.change(cid, *args, **kw)
+            if cid == 71:
+                raise OSError("lost acknowledgement")
+
+        adopted.http.edit_channel_permissions.side_effect = interrupted
+        with adopted.transport():
+            try:
+                await directory.sync(adopted.guild, "publish", adopted.plan, 2, 10)
+            except Unsafe:
+                pass
+            else:
+                raise AssertionError("Expected a permission failure")
+            restored = Directory(adopted.bot, adopted.app)
+            restored.inventory = directory.inventory
+            state = await restored.read(adopted.guild)
+            assert state["permission_attempt"]["status"] == "rolled back"
+            assert state["staff"] == prior_staff
+            adopted.http.edit_channel_permissions.side_effect = adopted.change
+            await restored.sync(adopted.guild, "publish", state["plan"], 2, 10)
+            state = await restored.read(adopted.guild)
+            assert state["player"] == 70 and state["staff"] == 71
+            assert state["permission_attempt"]["status"] == "verified"
+            adopted.http.create_channel.assert_not_awaited()
         print("Directory journal, lock contention, restart after lost send, pause and repair passed")
 
 

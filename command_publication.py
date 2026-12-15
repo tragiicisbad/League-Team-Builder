@@ -6,28 +6,36 @@ import uuid
 import discord
 
 import command_catalog as catalog
+import command_permissions as permissions
+from command_permissions import DENY, Unsafe, validate
 import pcl_ui
 
 NAMES = {"player": "📘・player-commands", "staff": "🔒・staff-commands"}
-DENY = ("send_messages", "send_messages_in_threads", "create_public_threads", "create_private_threads",
-        "add_reactions", "send_polls", "attach_files", "manage_channels", "manage_messages",
-        "manage_roles", "manage_webhooks", "manage_threads", "use_application_commands")
 BUTTON = "pcl:command-directory:restricted:v1"
 
 
-class Unsafe(Exception):
-    """Only fixed, display-safe messages belong here."""
-
-
-def roles(guild, app):
-    ids = []
+def resolve(guild, app, choices=None):
+    ids, ambiguous = [], []
     for name in (app.VERIFIED_ROLE_NAME, *app.STAFF_ROLE_NAMES):
-        matches = [role for role in guild.roles if role.name == name and role != guild.default_role]
-        if len(matches) != 1 or matches[0].managed:
-            raise Unsafe("Missing or ambiguous Verified or staff role. Check server roles.")
+        matches = [role for role in guild.roles if role.name == name and role != guild.default_role and not role.managed]
+        if not matches:
+            raise Unsafe(f"{name} role could not be found. Check the server's role names.")
+        if len(matches) > 1:
+            ambiguous.append(name)
+            matches = [r for r in matches if r.id == (choices or {}).get(name)]
+            if not matches:
+                ids.append(None)
+                continue
         if name == app.VERIFIED_ROLE_NAME and matches[0].permissions.administrator:
             raise Unsafe("Verified grants Administrator. Secure the role before publication.")
         ids.append(matches[0].id)
+    return ids, ambiguous
+
+
+def roles(guild, app, choices=None):
+    ids, ambiguous = resolve(guild, app, choices)
+    if None in ids:
+        raise Unsafe(f"Multiple roles named {' or '.join(ambiguous)}. Select the intended role in setup.")
     if len(ids) < 2 or len(set(ids)) != len(ids):
         raise Unsafe("Distinct player and staff roles required.")
     return ids
@@ -45,37 +53,6 @@ def overrides(guild, ids, audience):
             raise Unsafe("Directory role missing.")
         mapping[role] = discord.PermissionOverwrite(**read)
     return mapping
-
-
-def validate(channel, guild, ids, audience):
-    if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id or channel.is_news():
-        raise Unsafe("Select a standard text channel in this server.")
-    actual = channel.overwrites
-    base = actual.get(guild.default_role)
-    if not base or base.view_channel is not False or any(getattr(base, k) is not False for k in DENY):
-        raise Unsafe("Deny public visibility, posting and management on @everyone.")
-    allowed = set(ids[1:] if audience == "staff" else ids)
-    for target, overwrite in actual.items():
-        if target.id == guild.me.id:
-            continue
-        if target.id not in allowed and overwrite.view_channel:
-            raise Unsafe("Unexpected role or member visibility.")
-        if any(getattr(overwrite, k) for k in DENY):
-            raise Unsafe("Unexpected posting or management override.")
-        if target.id != guild.id and target.id not in allowed:
-            raise Unsafe("Remove unexpected permission overrides before adoption.")
-    for uid in allowed:
-        role = guild.get_role(uid)
-        if not role or role not in actual or not actual[role].view_channel:
-            raise Unsafe("Required role access is missing.")
-        effective = channel.permissions_for(role)
-        if not effective.read_message_history:
-            raise Unsafe("Required role cannot read history.")
-    bot = channel.permissions_for(guild.me)
-    if not all(getattr(bot, k) for k in ("view_channel", "read_message_history", "send_messages",
-                                         "embed_links", "manage_roles", "manage_channels")):
-        raise Unsafe("Bot needs channel access, history, sending, embeds and channel and role management.")
-    return channel
 
 
 async def fetch(guild, cid):
@@ -130,27 +107,144 @@ async def withdraw(channel, slots):
         raise Unsafe("Redaction incomplete. Secure the channel and check managed message access.")
 
 
-async def configure(guild, app, state, plan, save):
-    """Checkpoint the intent first. Topic tokens recover interrupted channel creation."""
-    if roles(guild, app) != plan["roles"]:
-        raise Unsafe("Roles changed. Reopen setup.")
-    category = await fetch(guild, plan["category"])
-    if not isinstance(category, discord.CategoryChannel):
-        raise Unsafe("Choose an existing category.")
-    destinations = {}
-    for audience in NAMES:
-        cid = plan.get(audience)
-        if cid:
-            channel = validate(await fetch(guild, cid), guild, plan["roles"], audience)
-            if channel.category_id != category.id:
-                raise Unsafe("Choose destinations in the selected category.")
-            destinations[audience] = channel
-    if len({ch.id for ch in destinations.values()}) != len(destinations):
+async def check_cache(guild):
+    """Never plan against a gateway cache that disagrees with Discord."""
+    def signature(roles):
+        return {(r.id, r.name, r.permissions.value, r.managed) for r in roles}
+
+    if signature(await guild.fetch_roles()) != signature(guild.roles):
+        raise Unsafe("Server roles changed. Wait for Discord to update and reopen setup.")
+    me = guild.me
+    if not me or (await guild.fetch_member(me.id)).roles != me.roles:
+        raise Unsafe("Bot membership changed. Wait for Discord to update and retry.")
+
+
+async def review(guild, plan):
+    await check_cache(guild)
+    result = {}
+    if plan.get("player") == plan.get("staff"):
         raise Unsafe("Select two different channels.")
+    for audience in NAMES:
+        try:
+            channel = await fetch(guild, plan[audience])
+        except discord.Forbidden as exc:
+            raise Unsafe(f"The bot cannot read <#{plan[audience]}>. Grant View Channel there.") from exc
+        if channel is None or channel.id != plan[audience]:
+            raise Unsafe(f"Selected {audience} channel is missing. Choose another existing destination.")
+        item = permissions.inspect(channel, guild, plan["roles"], audience)
+        item["synced"] = False
+        parent = None
+        if item["parent"]:
+            try:
+                parent = await fetch(guild, item["parent"])
+            except discord.Forbidden:
+                # A child can be accessible without access to its category.
+                item["synced"] = None
+            item["synced"] = permissions.snapshot(parent) == item["before"] if parent else None
+        if item["changes"] and not item["problem"]:
+            me = guild.me
+            available = me.guild_permissions.value
+            if parent:
+                available |= parent.permissions_for(me).value
+            direct = [me, *me.roles]
+            if not any(channel.overwrites_for(role).manage_roles for role in direct):
+                required = 0
+                for key, pair in item["changes"].items():
+                    old = item["before"].get(key, [0, 0])
+                    required |= (pair[0] ^ old[0]) | (pair[1] ^ old[1])
+                missing = [k.replace("_", " ") for k, bit in permissions.BITS.items() if bit & required & ~available]
+                if missing:
+                    item["problem"] = (f"Grant the bot a Manage Roles override in <#{channel.id}> "
+                                       f"to change {', '.join(sorted(missing))}.")
+        result[audience] = item
+    return result
+
+
+async def rollback(guild, attempt):
+    """Undo only writes whose targets still match this operation's proposed values."""
+    skipped = []
+    for audience, key in reversed(attempt["attempted"]):
+        item = attempt["review"][audience]
+        try:
+            channel = await fetch(guild, item["id"])
+            permissions.check_channel(channel, guild)
+            active = permissions.snapshot(channel).get(key)
+            original = item["before"].get(key)
+            if active == original:
+                continue
+            if active != item["changes"][key] or channel.category_id != item["parent"]:
+                skipped.append([audience, key])
+                continue
+            await permissions.write(guild, channel.id, key, original)
+        except (discord.HTTPException, Unsafe, OSError):
+            skipped.append([audience, key])
+    attempt.update(status="partial" if skipped else "rolled back", skipped=skipped)
+
+
+async def adopt(guild, app, state, plan, save):
+    items = await review(guild, plan)
+    if items != plan.get("review"):
+        raise Unsafe("Permissions or channel settings changed. Reopen setup to review the new changes.")
+    for item in items.values():
+        if item["problem"]:
+            raise Unsafe(item["problem"])
+    # A former staff destination must never become readable by players while
+    # it still contains staff cards, even during a failed destination swap.
+    if state.get("staff") == plan["player"]:
+        await withdraw(await fetch(guild, state["staff"]), state["slots"]["staff"])
+    attempt = dict(review=items, attempted=[], status="applying")
+    state["permission_attempt"] = attempt
+    await save()
+    try:
+        for audience, item in items.items():
+            expected = dict(item["before"])
+            for key, pair in item["changes"].items():
+                channel = await fetch(guild, item["id"])
+                current = permissions.inspect(channel, guild, plan["roles"], audience)
+                if (current["before"] != expected or current["parent"] != item["parent"]
+                        or current["roles"] != item["roles"]):
+                    raise Unsafe("Permissions changed during setup. Review the updated destinations.")
+                attempt["attempted"].append([audience, key])
+                await save()
+                await permissions.write(guild, channel.id, key, pair)
+                expected[key] = pair
+        if roles(guild, app, plan.get("choices")) != plan["roles"]:
+            raise Unsafe("Directory roles changed during setup.")
+        for audience, item in items.items():
+            channel = validate(await fetch(guild, item["id"]), guild, plan["roles"], audience)
+            if channel.category_id != item["parent"] or permissions.snapshot(channel) != {
+                    **item["before"], **item["changes"]}:
+                raise Unsafe("Channel settings changed. Reopen setup and review permissions.")
+        attempt["status"] = "verified"
+        await save()
+    except Exception as exc:
+        await rollback(guild, attempt)
+        await save()
+        reason = str(exc) if isinstance(exc, Unsafe) else (
+            f"Check Manage Roles and the bot's permissions in <#{item['id']}>.")
+        raise Unsafe(f"{reason} Permission rollback {attempt['status']}. Reopen setup.") from exc
+
+
+async def configure(guild, app, state, plan, save):
+    """Channel creation is opt-in. An adoption never enters the creation loop."""
+    if roles(guild, app, plan.get("choices")) != plan["roles"]:
+        raise Unsafe("Roles changed. Reopen setup.")
+    creating = plan.get("mode") == "create"
+    if creating:
+        await check_cache(guild)
+        category = await fetch(guild, plan["category"])
+        if not isinstance(category, discord.CategoryChannel) or category.guild.id != guild.id:
+            raise Unsafe("Choose an existing category.")
+    elif not all(plan.get(a) for a in NAMES):
+        raise Unsafe("Select both existing text channels first.")
     state["plan"] = plan
     await save()
+    if not creating:
+        await adopt(guild, app, state, plan, save)
     for audience, name in NAMES.items():
-        if audience in destinations:
+        if plan.get(audience):
+            if creating:
+                validate(await fetch(guild, plan[audience]), guild, plan["roles"], audience)
             continue
         token = f"PCL command reference • {plan['token']}-{audience}"
         try:
@@ -172,7 +266,7 @@ async def configure(guild, app, state, plan, save):
                 overwrites=overrides(guild, plan["roles"], audience), reason="Confirmed PCL command directory")
         if channel.category_id != category.id:
             raise Unsafe("Unexpected channel category.")
-        destinations[audience] = validate(channel, guild, plan["roles"], audience)
+        validate(channel, guild, plan["roles"], audience)
         plan[audience] = channel.id
         await save()
         if channel.topic == token:
@@ -184,7 +278,8 @@ async def configure(guild, app, state, plan, save):
             if channel:
                 await withdraw(channel, state["slots"][audience])
             state["slots"][audience] = []
-    state.update(plan, enabled=True, revision=state.get("revision", 0)+1)
+    state.update({k: plan.get(k) for k in ("category", "choices", "roles", *NAMES)},
+                 enabled=True, revision=state.get("revision", 0)+1)
     state.setdefault("slots", {a: [] for a in NAMES})
     state.pop("plan", None)
     await save()
@@ -196,14 +291,20 @@ def viewer():
 
 async def reconcile(guild, app, state, inventory, save, *, audit=False):
     destinations = {}
-    issue = None
+    issue = cache_error = None
+    try:
+        await check_cache(guild)
+    except Unsafe as exc:
+        cache_error = exc
     for audience in ("staff", "player"):
         channel = await fetch(guild, state[audience])
         if channel is None:
             issue = Unsafe("Channel missing. Use setup to select or create its replacement.")
             continue
         try:
-            if roles(guild, app) != state["roles"]:
+            if cache_error:
+                raise cache_error
+            if roles(guild, app, state.get("choices")) != state["roles"]:
                 raise Unsafe("Directory roles changed. Confirm the new roles in setup.")
             destinations[audience] = validate(channel, guild, state["roles"], audience)
         except Unsafe as exc:
@@ -261,7 +362,7 @@ async def reconcile(guild, app, state, inventory, save, *, audit=False):
             slot.update(category=key, viewer=bool(button))
         await save()
     for channel, audience, slot, msg, view, digest in jobs:
-        if roles(guild, app) != state["roles"]:
+        if roles(guild, app, state.get("choices")) != state["roles"]:
             raise Unsafe("Role change interrupted publication.")
         validate(await fetch(guild, channel.id), guild, state["roles"], audience)
         if msg:

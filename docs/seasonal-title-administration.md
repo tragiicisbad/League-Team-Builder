@@ -9,7 +9,7 @@
 
 ## Private controls
 
-The configured guild owner, Discord administrators and Customs Admin members use the same live authorization as historical recovery. Enable DMs. The bot checks the requester again before confirmation. Previews expire after three minutes. Close or let them expire to cancel. A prefix invocation itself is visible in its channel. Detailed records go to DMs.
+The configured guild owner, Discord administrators and Admin members use the same live authorization as historical recovery. Enable DMs. The bot checks the requester again before confirmation. Previews expire after three minutes. Close or let them expire to cancel. A prefix invocation itself is visible in its channel. Detailed records go to DMs.
 
 - `!seasonalstatus` shows the current projection, version, coverage issues, finalized seasons, event count and uncertain ceremony deliveries.
 - `!seasonalaudit` privately shows the current official source, registered and participating counts, minimums, version, last saved calculation time, integrity warnings, streak coverage and all ten leaders. The Grinder includes wins, losses and GP.

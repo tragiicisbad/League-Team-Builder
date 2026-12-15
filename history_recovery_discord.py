@@ -12,6 +12,7 @@ import discord
 from discord.ext import commands
 
 import database
+from pcl_roles import ADMIN_ROLE_NAME
 import historical_identity_recovery as recovery
 from player_analytics import NO_MENTIONS
 from relationship_discord import safe, season_name
@@ -23,7 +24,7 @@ async def authorized(guild, uid):
     try:
         member = await guild.fetch_member(uid)
         return (getattr(guild, "owner_id", None) == uid or member.guild_permissions.administrator or
-                any(role.name == "Customs Admin" for role in getattr(member, "roles", ())))
+                any(role.name == ADMIN_ROLE_NAME for role in getattr(member, "roles", ())))
     except discord.HTTPException:
         return False
 
@@ -552,7 +553,7 @@ def register_history(bot):
     @commands.check(recovery_access)
     async def history(ctx, batch_id: str = ""):
         if not await authorized(ctx.guild, ctx.author.id):
-            return await ctx.send("Private review requires PCL owner, Administrator or Customs Admin access.")
+            return await ctx.send("Private review requires PCL owner, Administrator or Admin role access.")
         try:
             message = await ctx.author.send("Starting private history review…")
         except discord.HTTPException:

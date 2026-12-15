@@ -91,7 +91,7 @@ def exceptions():
 async def solo():
     original = preserved()
     members = [NS(id=UID+i, display_name=f"Fictional{i}", name=f"user{i}", global_name=None, nick=None,
-                  bot=False, roles=[NS(name="Customs Admin")], guild_permissions=NS(administrator=False))
+                  bot=False, roles=[NS(name="Admin")], guild_permissions=NS(administrator=False))
                for i in range(67)]
     guild = NS(id=42, fetch_member=AsyncMock(return_value=members[0]), members=members, owner_id=42)
 
