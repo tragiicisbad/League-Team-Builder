@@ -15,17 +15,19 @@ from opgg_profiles import parse_profile, profiles_from_message
 from pcl_ratings import ROLES
 from rating_review import changes, checklist, missing_evidence, validate_review, validate_verification
 from ticketing import (
-    NO_MENTIONS, TicketError, channels_with_marker, open_peak_rating, profile_links, ticket_overwrites,
+    NO_MENTIONS, TicketError, add_account_links, channels_with_marker, open_peak_rating, profile_links, ticket_overwrites,
 )
 
 DEFAULT_ROLES = ("Mid", "ADC", "Jungle")
 ROLE_KEYS = ("primary_role", "secondary_role", "avoided_role")
 EXAMPLE = "https://op.gg/lol/summoners/na/PCL%20Sandbox%20Fixture-TEST"
 SECOND_EXAMPLE = "https://op.gg/lol/summoners/euw/PCL%20Sandbox%20Alternate-TEST"
+HISTORY_SCENARIOS = ("peak", "partial", "decay", "master", "providerdown")
 USAGE = (
     "`!testsignup` opens the default test. Use `!testsignup <primary> <secondary> <avoid>` "
     "for custom roles (for example `!testsignup top jungle support`). "
     "Scenarios are `fresh`, `fill`, `unranked`, `multiple`, and `noopgg`. "
+    "Ranked history fixtures: `peak`, `partial`, `decay`, `master`, and `providerdown`. "
     "Use `!testsignup clear` to delete your own test session or `!testsignup help` for usage."
 )
 
@@ -34,7 +36,8 @@ def parse_test_scenario(arguments, normalize_role):
     args = tuple(arg.lower() for arg in arguments)
     if args in (("help",), ("clear",)):
         return args[0], None
-    if not args or args in (("fresh",), ("fill",), ("unranked",), ("multiple",), ("noopgg",)):
+    supported = ("fresh", "fill", "unranked", "multiple", "noopgg", *HISTORY_SCENARIOS)
+    if not args or (len(args) == 1 and args[0] in supported):
         name = args[0] if args else "default"
         roles = None if name == "fresh" else (("Mid", "Fill", "Jungle") if name == "fill" else DEFAULT_ROLES)
     elif len(args) == 3:
@@ -285,6 +288,8 @@ class SignupSandbox:
     async def render(self, channel, session):
         message = await self.tickets.find_message(channel, session.welcome_id, session.welcome_marker)
         view = SandboxView(self)
+        rows = session.state["profiles"].values()
+        add_account_links(view, next((row[0] for row in rows), None))
         view.signup.label = "Edit Test Signup" if session.state["roles"] else "Sign Up"
         view.claim.disabled = session.state["claimed"]
         view.signup.disabled = view.peak.disabled = bool(session.state.get("verified"))
@@ -364,6 +369,11 @@ class SignupSandbox:
             preferences.update(role_ratings=state["ratings"], rating=state["overall"])
         if preferences and state.get("staff_profiles"):
             preferences["staff_profiles"] = state["staff_profiles"]
+        # Tied to the original sample account, and discarded for changed or
+        # multiple identities. Live contexts cannot produce fixture evidence.
+        if (preferences and state["name"] in HISTORY_SCENARIOS
+                and list(state["profiles"].values()) == [[EXAMPLE, "na", "PCL Sandbox Fixture", "TEST"]]):
+            preferences["history_fixture"] = state["name"]
         return preferences, tuple(state["profiles"].values()), review_reasons(state), (
             session.token, session.generation, state["signup_revision"])
 

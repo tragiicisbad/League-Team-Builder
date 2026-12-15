@@ -37,6 +37,8 @@ For Railway setup, startup errors, and a source-based decision tree, see the [Ra
 
 ## Staff ratings and verification
 
+Use the **View OP.GG** and **View League of Graphs** links to inspect account evidence. In `!edit`, **Check Ranked History** opens the authorized staff preview. The bot does not retrieve live rank history. See [Ranked history for onboarding](ranked-history.md) for the rolling-window rules, sandbox scenarios, and provider limitations.
+
 Use a second account for staff. A player cannot approve their own real ratings. The ticket uses configured support access and the player editor uses its existing staff rules.
 
 1. From the pinned message select **Set Peak Rank**. Alternatively, run `!edit @player` and select **Set Peak Rank**. The editor works without a ticket or public profile. OP.GG is preferred, and an approved public profile can serve as evidence. Ordinary staff chat links are ignored by intake. Use **Submit OP.GG** on the ticket or in the preview to enter a profile privately on the player's behalf. Evidence stays private until separately approved via **Approve Public OP.GG** or **Manage OP.GG**. Approval retains the editor's existing staff permission check. Staff submissions outside tickets remain private editor evidence. Changing evidence refreshes the preview and requires a new resolution for any flagged cases.

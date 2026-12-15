@@ -10,6 +10,14 @@ REGIONS = frozenset("na euw eune kr br jp lan las oce tr ru me ph sg th tw vn".s
 HOSTS = {"op.gg", "www.op.gg", *(f"{region}.op.gg" for region in REGIONS)}
 LINKS = re.compile(r"(?:https?://)?(?:(?:[a-z0-9-]+\.)?op\.gg)/[^\s<>\[\]()]+", re.IGNORECASE)
 
+# League of Graphs publishes these routes on its region rankings. Riot merged
+# the legacy Philippines and Thailand shards into SEA, which LoG serves at sg.
+LEAGUE_OF_GRAPHS_REGIONS = {
+    **{region: region for region in "na euw eune kr br jp lan las oce tr ru me sg tw vn".split()},
+    "ph": "sg",
+    "th": "sg",
+}
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -19,6 +27,18 @@ class Profile:
     name: str | None
     tag: str | None
     identity: str
+
+
+def league_of_graphs_url(opgg_url):
+    profile = parse_profile(opgg_url)
+    if not profile or not profile.name:
+        return None
+    region = LEAGUE_OF_GRAPHS_REGIONS.get(profile.region)
+    # A literal plus cannot be distinguished from LoG's space separator.
+    if not region or "+" in profile.name:
+        return None
+    slug = quote(f"{profile.name.replace(' ', '+')}-{profile.tag}", safe="")
+    return f"https://www.leagueofgraphs.com/summoner/{region}/{slug}"
 
 
 def parse_profile(url):

@@ -10,6 +10,7 @@ import discord
 import psycopg
 
 import profile_accounts
+from opgg_profiles import league_of_graphs_url
 import riot_integration
 from test_ticketing import SQLiteConnection, SQLiteCursor
 
@@ -98,6 +99,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
                           'get_player': Mock(return_value={'name': 'Player', 'role_ratings': dict.fromkeys(roles, 800),
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),
+                          'league_of_graphs_url': league_of_graphs_url,
                           'COLOR_PROFILE': 1, 'ROLES': roles, 'role_emoji': str, 'role_display_name': str,
                           'calculate_overall_from_selected_roles': lambda player: 800, 'rank_for_rating': lambda rating: 'Silver IV',
                           'rank_emoji': str, 'streak_display': str, 'avoid_role_display': str,
@@ -121,6 +123,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         linked = ctx.send.call_args.kwargs
         self.assertEqual(linked['embed'].to_dict()['fields'], legacy['embed'].to_dict()['fields'][:-1])
         self.assertEqual(linked['view'].children[0].url, url)
+        self.assertEqual(linked['view'].children[1].url, 'https://www.leagueofgraphs.com/summoner/euw/Target-EUW')
 
     async def test_private_peak_without_profile_or_ticket(self):
         view = self.namespace["EditRatingsView"](self.target)

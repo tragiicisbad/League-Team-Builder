@@ -344,7 +344,10 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         view = staff.followup.send.call_args.kwargs['view']
         self.assertIsInstance(view, PeakRatingView)
         self.addCleanup(view.stop)
-        self.assertIn('Player-NA1', view.embed().fields[0].value)
+        evidence = next(field.value for field in view.embed().fields if field.name == "Submitted OP.GG")
+        self.assertIn('Player-NA1', evidence)
+        self.assertIn('https://www.leagueofgraphs.com/summoner/na/Player-NA1', evidence)
+        self.assertIsNone(view.proposal)
         tier = view.children[0]
         tier._values = ['Platinum']
         await tier.callback(staff)

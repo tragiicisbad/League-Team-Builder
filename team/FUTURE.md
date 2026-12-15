@@ -42,7 +42,13 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Confirmed long-term objective. High priority after prerequisites.
 - Goal — When reliable evidence and all eligibility conditions are met, calculate and apply the ratings and assign Verified without staff entry.
 - Done when — Multiple distinct accounts, unranked players, Flex-only history, missing Solo/Duo history, and unreliable evidence always route to manual review. The single highest-rated account policy and competitive integrity warning remain visible. Automatic actions share the guarded apply workflow.
-- Notes — Depends on validated rolling-year history, calculator, preview and safe application. Decide the exact evidence and eligibility gates, including any ownership proof requirement.
+- Notes — Depends on `70xrightt-onboarding-history-provider-01`, calculator, preview and safe application. Decide the exact evidence and eligibility gates, including any ownership proof requirement.
+
+#### 70xrightt-onboarding-history-provider-01 — Qualify an authorized ranked-history feed
+- Status — Blocked pending provider access and coverage evidence.
+- Goal — Establish an approved provider for exact rolling 12-month Solo/Duo peaks with timestamped Master+ LP and account continuity.
+- Done when — Written access, quotas, cost and retention terms, a supported API or export, and tested full-window coverage are documented. Resolve boundary and cross-tier policy before enabling live suggestions. Incomplete snapshots remain observational.
+- Notes — [Provider findings and manual fallback](../docs/ranked-history.md). Ask League of Graphs for a supported interface and written permission. No existing source was verified for the required peak.
 
 #### 70xrightt-onboarding-close-01 — Complete verification tickets after success
 - Status — Planned. High priority.
