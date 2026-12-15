@@ -10,7 +10,104 @@ Add, edit, reorder or remove proposals here. Move an item to [Active work](ACTIV
 - Notes — Priority, dependencies, relevant files and open decisions.
 ```
 
-## Proposed work
+Status applies to each entry. Confirmed means the requirement is agreed. Planned work still has closure or rollout decisions. Proposed work needs approval. Investigation produces evidence and a recommendation. Decision required means policy must be agreed before implementation. Deferred work awaits a later decision or dependency. Live acceptance covers functionality already merged. Claim work through [Active work](ACTIVE.md).
+
+## Development priorities
+
+The eight projects below are in delivery order within each priority group. Claim a project separately before starting work. The live checks and investigations below remain open. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
+
+### High priority — next projects
+
+#### 70xrightt-preseason-01 — Preseason Control Center
+- Status — Confirmed
+- Priority — High • Before the upcoming season rollover
+- Goal — Prepare the entire season transition in **Staff Dashboard → Season Management → Preseason Control Center**. Use the existing dashboard and show 🟢 Ready, 🟡 Attention Required or 🔴 Blocked for each check, with a reason and next step.
+- Season overview — Show the current season name, completed games, registered players, eligible competitors, active participants, current standings and provisional title holders.
+- Rollover readiness — Check active queues, ready checks, matches, drafts and voice lobbies. Flag unresolved results, pending administrative actions, ticket exceptions and recovery operations. Check database readiness, archive integrity, required Discord permissions, membership availability and the Verified role.
+- Wrapped readiness — Show eligible and ineligible counts, historical coverage, available statistics, rating tracking readiness, announcement destination, release status and missing configuration.
+- Read-only previews — Explain the existing reset rules. Let administrators look up current and projected overall and role ratings and inspect changes to the rating distribution. Clearly label projections. Preview final title holders, qualification metrics, unavailable or unclaimed categories and archive readiness under the exclusive title rules.
+- Done when — Administrators can complete a guided checklist with distinct warnings and blockers. **Production rollover requires deliberate confirmation by an authorized administrator.** Revalidate immediately before calling the existing guarded rollover once. Prevent duplicate execution, log the decision and outcome, then verify archives and new-season tracking. Keep existing authorization, recovery, rating formulas and historical records intact. Never roll over automatically or publish Wrapped automatically.
+- Dependencies — Existing season rollover, [seasonal standings and archives](../docs/seasonal-title-administration.md), [Wrapped tracking](../docs/pcl-wrapped.md), membership and operational checks.
+- Open decisions — Agree which unresolved conditions block execution, which allow a warning and who verifies each post-rollover check.
+
+#### 70xrightt-staff-audit-01 — Staff Activity & Audit Center
+- Status — Confirmed
+- Priority — High
+- Goal — Extend **Staff Dashboard → Activity → Audit Center** through the existing Activity and Action Log views. Keep administrative inspection private and all navigation inside Components V2 containers.
+- Current coverage — `staff_dashboard_analytics.py` shows team activity and an administrator-only log. It pages through `pcl_staff_actions` and selected `ticket_activity` records separately. Reuse its staff, player, module and UTC date filters. Dashboard requests have outcomes. A native event marked “recorded” alone cannot establish success.
+- Event coverage — Include overall and individual role ratings, peak ranks, registration changes, verification, administrative self-management, OP.GG approvals and removals, ticket claims, manual and automatic closures, queue actions, cooldowns and penalties. Include match submissions and rollbacks, historical recovery approvals, voice lobby administration, configuration changes, season rollovers, Wrapped publication and withdrawal, and command directory configuration.
+- Record details — Show actor or automation, affected player, action, previous and updated values, timestamp, supplied reason, success or failure, ticket or match reference and administrative self-action indicator where recorded and authorized.
+- Done when — Administrators can search references, combine staff, player, category, date range, outcome and self-action filters, page through results and inspect details privately. Preserve existing records and permissions. Deny ordinary players access. Label unknown outcomes and historical gaps. Never invent logs or expose credentials, tokens or unnecessary private information.
+- Dependencies — Reuse the existing activity, dashboard and feature logs. Correlate requests with source events without counting a single operation twice.
+- Open decisions — Identify missing prospective events and agree which reason fields can appear in detail views under existing permissions.
+
+#### 70xrightt-tickets-cutover-01 — Complete Tickety retirement
+- Status — Retirement approved. Operational completion pending verification.
+- Priority — High
+- Goal — Fully replace Tickety with native PCL tickets. The project administrator approved retirement. Production removal remains unverified.
+- Operational checklist
+  - [ ] Confirm native registration intake, staff verification and administrator self-management.
+  - [ ] Confirm five-minute verification closure, private transcript archival before automatic channel deletion, and recovery across restarts and failed operations.
+  - [ ] Preserve existing Tickety transcripts and verify staff access and retention. Resolve or migrate every outstanding case.
+  - [ ] Confirm rollback readiness and staffing. Switch intake and retire remaining Tickety intake panels.
+  - [ ] Verify native ticket operation independently. Only after successful cutover, remove remaining Tickety dependencies and repeat the independent checks.
+- Done when — Staff record successful independent intake through closure and recovery, account for every outstanding case and confirm continued access to old transcripts.
+- Dependencies — `70xrightt-tickets-pilot-01`, `70xrightt-onboarding-acceptance-01`, `70xrightt-admin-self-acceptance-01` and the [rollback checkpoint](https://github.com/tragiicisbad/League-Team-Builder/tree/rollback/pre-ticket-system-2026-12-13). Additional ticket categories are optional.
+- Open decisions — Assign cutover and rollback operators and choose migration or completion in place for each remaining case.
+
+### Medium priority
+
+#### 70xrightt-stats-boards-01 — Interactive Leaderboard Overhaul
+- Status — Planned
+- Priority — Medium to high • First in the medium group
+- Goal — Modernize overall rating and individual Top, Jungle, Mid, ADC and Support boards. Include highest win rate, most wins, most games played, most improved players and current winning streaks.
+- Views — Integrate season selection, configurable minimum-game filters, sorting and pagination inside each Components V2 leaderboard container. Show weekly ranking movement and previous-season snapshots only where reliable stored snapshots support them.
+- Done when — Rankings use authoritative statistics and consistent active membership requirements. Filters leave official standings, title eligibility and ownership unchanged. Omit or label missing history without reconstructing it. Keep historical records intact.
+- Dependencies — Coordinate `season_standings.py`, `membership.py`, the existing Discord boards, seasonal archives and Wrapped tracking. Preserve private recap boundaries.
+- Open decisions — Define improvement, default minimums, ties for new views and the weekly snapshot schedule.
+
+#### 70xrightt-queue-substitution-01 — Player Substitution System
+- Status — Planned
+- Priority — Medium
+- Goal — Let staff replace a departing player **before the match begins** from **Staff Dashboard → Queue & Matches** while keeping the rest of the lobby registered.
+- Workflow — Select the departure, show eligible waitlisted replacements in queue priority order with role compatibility and relevant rating differences, then request private confirmation with a configurable timeout. Recheck eligibility and roster state before applying the accepted substitution.
+- Done when — Authorized changes update team assignments, supported draft or roster state, existing team announcements and temporary voice permissions. Remove obsolete access and audit each substitution. Prevent duplicate participants, incorrect rating attribution and unnecessary resets. Recover safely from declines, expired offers and restarts while preserving valid offers and eligible participants.
+- Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
+- Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
+
+#### 70xrightt-community-stats-01 — Server-Wide Community Statistics Dashboard
+- Status — Planned
+- Priority — Medium
+- Goal — Give verified PCL members a permanent **PCL | Community Statistics** panel with integrated Components V2 filters and an administrator-selected destination supporting existing channels.
+- Community and activity — Show verified players, active players, new registrations, completed games, total player appearances and games today, this week and this season.
+- Trends and season — Include the most active day and time period, most played roles, average games per participant, average server rating and participation trends. Show the current season, unique participants, completed matches and season-over-season growth where records support it.
+- Done when — Background updates edit the managed message in place and recover after restart without duplicate posts or channel spam. Use authoritative aggregates, exclude test matches, separate Mayrams from standard PCL and omit or label gaps. Protect individual privacy and preserve standings and rating calculations.
+- Dependencies — Membership, eligible match records, season archives and existing persistent panel recovery.
+- Open decisions — Define active-player windows, reporting timezone, refresh interval and minimum reporting groups for privacy.
+
+### Low priority — future consideration
+
+#### 70xrightt-match-explorer-01 — Match History Explorer
+- Status — Proposed
+- Priority — Low
+- Goal — Browse completed PCL matches in a Components V2 card. Show match date, winner, Blue and Red rosters, assigned roles where available and reliable rating changes.
+- Done when — Players can filter by player, season or date, page through matches and move between individual games inside the card. Use authoritative match records and approved recovered identities under existing privacy and historical eligibility rules. Omit missing details without guessing. Baseline browsing requires no external Riot API.
+- Dependencies — Match and season archives, identity recovery and existing player history navigation.
+- Open decisions — Consider `!matches` as an entry point and decide the default season and date range.
+
+#### 70xrightt-tickets-types-01 — Additional specialized ticket categories
+- Status — Deferred
+- Priority — Low
+- Goal — Consider rating reassessment tickets, player reports, moderation appeals, general support and other specialized cases separately from Tickety retirement.
+- Done when — Each approved type has defined intake, welcome text, permissions, staff routing, workflow and retention. Split approved types into separate tasks before implementation.
+- Dependencies — Native pilot findings, `ticketing.py` and category-specific access planning. No additional category is required to retire Tickety.
+- Open decisions — Whether to add any categories, which to prioritize and how to protect sensitive reports and appeals.
+
+## Existing acceptance, investigations and other proposals
+
+Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
+
+### Cross-feature acceptance
 
 #### 70xrightt-admin-self-acceptance-01 — Isolated administrator self-management
 - Status — Live acceptance
@@ -28,10 +125,6 @@ Add, edit, reorder or remove proposals here. Move an item to [Active work](ACTIV
 - Goal — Verify an isolated upgrade with desktop and mobile clients.
 - Done when — Complete [the checklist](../docs/ui-modernization.md) including repeated reconnects, private permission checks and archival. Record results without player data.
 - Notes — Keep real queues and tickets untouched. No rollout during active games.
-
-Status applies to each entry. Confirmed means the requirement is agreed. Planned work still has closure or rollout decisions. Proposed work needs approval. Investigation produces evidence and a recommendation. Decision required means policy must be agreed before implementation. Live acceptance covers functionality already merged. Claim work through [Active work](ACTIVE.md).
-
-Existing baseline on `main` includes the 50/50 priority draw, first-pick versus side choice, snake draft picks (1-2-2-2-1), and draft confirmation. The native ticket baseline includes shared button signup, private channels, persistent controls, claims and closure, OP.GG intake and deduplication, competitive integrity messaging, multi-account review, activity logs, transcript archival, departure cleanup, membership-filtered leaderboards, and preserved rating history. Follow-up entries below cover acceptance or remaining behavior.
 
 ### Queue operations
 
@@ -65,7 +158,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Live acceptance pending for 70xrightt-onboarding-preview-01, 70xrightt-onboarding-apply-01, 70xrightt-edit-peak-01 and the staff OP.GG override.
 - Goal — Verify private previews, adjustments, manual review, editor refresh, sandbox isolation and ticket completion in an isolated guild with a disposable database.
 - Done when — Follow the [runbook](../docs/native-tickets.md#staff-ratings-and-verification), including role hierarchy failure, retry after restart, simultaneous staff actions, checklist recovery, private activity, the missing-OP.GG override and an active draft with unchanged eligibility order.
-- Notes — Keep ticket closure manual. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
+- Notes — Check manual closure as well as the five-minute verification countdown. Master+ deductions, automatic Fill policies and history retrieval remain undecided.
 
 #### 70xrightt-onboarding-auto-01 — Verify eligible players automatically
 - Status — Deferred pending reliable ranked history, account identification and approved verification rules.
@@ -91,19 +184,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Implemented on `main`, live acceptance pending. High priority.
 - Goal — Prove the merged workflow with an isolated Discord guild and PostgreSQL database before a production cutover.
 - Done when — Verify creation, channel permissions, progressive signup in both orders, private OP.GG form, direct Verify and countdown cancellation on restored tickets, OP.GG deduplication and manual-review routing, claims, staff-only closure, automatic channel deletion after private archival, staff logs, transcripts, departure cleanup, and restart recovery. Exercise transcript and deletion failures across restarts, verify a replacement ticket survives recovery, and test a departing member who rejoins. Include the [return review acceptance checks](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery) for eligibility, reassessment, staff checks and interrupted role grants. Record results from the actual pilot configuration.
-- Notes — [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3), [PR #4](https://github.com/tragiicisbad/League-Team-Builder/pull/4) and [PR #5](https://github.com/tragiicisbad/League-Team-Builder/pull/5) are merged. Local PostgreSQL 17 smoke checks passed, including the upgrade from the PR #4 schema. Live Discord acceptance remains outstanding. Follow the [native tickets runbook](../docs/native-tickets.md). Keep Tickety operational.
-
-#### 70xrightt-tickets-cutover-01 — Complete the Tickety cutover after acceptance
-- Status — Pending operational verification and explicit retirement approval.
-- Goal — Switch new ticket intake to native tickets while existing Tickety cases and transcripts remain accessible.
-- Done when — The isolated pilot has passed, the team approves migration or completion in place for open cases, staff validate archive access and retention, and rollback is ready. Retire Tickety only after explicit approval.
-- Notes — Depends on `70xrightt-tickets-pilot-01` and cutover sign-off. Decide treatment of old transcripts, staffing during cutover, and who can switch intake back. Use the [rollback checkpoint](https://github.com/tragiicisbad/League-Team-Builder/tree/rollback/pre-ticket-system-2026-12-13).
-
-#### 70xrightt-tickets-types-01 — Define additional ticket categories
-- Status — Proposed.
-- Goal — Scope rating review, player reports, general support, and moderation appeals as distinct ticket types.
-- Done when — Each approved type has a defined welcome message, permissions, staff routing, workflow and retention policy. Split approved types into independently claimable implementation tasks.
-- Notes — Build on `ticketing.py` and native pilot findings. Decide which type to launch first and how to handle sensitive reports or appeals.
+- Notes — [PR #3](https://github.com/tragiicisbad/League-Team-Builder/pull/3), [PR #4](https://github.com/tragiicisbad/League-Team-Builder/pull/4) and [PR #5](https://github.com/tragiicisbad/League-Team-Builder/pull/5) are merged. Local PostgreSQL 17 smoke checks passed, including the upgrade from the PR #4 schema. Live Discord acceptance remains outstanding. Follow the [native tickets runbook](../docs/native-tickets.md). Keep Tickety available through pilot verification and follow `70xrightt-tickets-cutover-01` for approved retirement.
 
 #### 70xrightt-tickets-access-01 — Add participant controls and category-specific access
 - Status — Proposed.
@@ -122,20 +203,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Validate mobile navigation, permissions, recovery, audit and cross-feature controls using fictional operations.
 - Done when — Include interaction recovery for 70xrightt-staff-dashboard-fix-01 and the in-place upgrade, mobile layout, Review counts and redaction checks for 70xrightt-staff-dashboard-v2-01. Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
 - Notes — The dashboard covers the reporting investigation in 70xrightt-tickets-metrics-01. First response, original registration dates and moderator activity season boundaries lack authoritative timestamps. Agree on prospective measurement before adding them.
-
-### Matchmaking quality
-
-#### 70xrightt-balance-01 — Evaluate match-quality displays
-- Status — Proposed investigation.
-- Goal — Assess whether generated match posts should show total and average rating gaps, individual lane gaps, or a team balance estimate.
-- Done when — Distinguish existing team scores from new indicators and propose a readable display that explains what each metric measures. Any prediction has a validation plan.
-- Notes — `bot.py` already optimizes team/lane differences. Algorithm or rating changes require separate approval. Coordinate with `70xrightt-balance-history-01` on shared metrics.
-
-#### 70xrightt-balance-history-01 — Evaluate historical match-quality tracking
-- Status — Proposed investigation.
-- Goal — Determine whether rating gaps, match duration, repeat lineups, role performance and historical win rates could help assess balance.
-- Done when — Define a minimal set of reliable measures, identify unavailable or unreliable fields, and propose comparisons that account for queue type and season.
-- Notes — Review `database.py` match and season history, team generation and `riot_integration.py`; external duration depends on verified game data coverage. Decide data retention and access before adding collection.
 
 ### Player profiles, statistics, and progression
 
@@ -158,30 +225,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### 70xrightt-stats-relationships-acceptance-01 — Verify Synergy & Rivals in Discord
 - Status — Isolated desktop and mobile acceptance pending for 70xrightt-stats-relationships-01.
 - Goal — Verify [five integrated profile destinations](../docs/player-analytics.md#desktop-and-mobile-acceptance) for 70xrightt-profile-v2-01, all relationship views, filters, low samples, historical exclusions, membership and public-link changes.
-- Done when — Complete the [relationship walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) using fictional history. Preserve the separate profile comparison and progression proposals.
+- Done when — Complete the [relationship walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) using fictional history.
 
 #### 70xrightt-opgg-setup-acceptance-01 — Verify setup recovery in an isolated guild
 - Status — Live acceptance pending for 70xrightt-opgg-setup-fix-01.
 - Goal — Verify private diagnostics, partial setup recovery and member access in Discord with a disposable database.
 - Done when — Complete the [isolated walkthrough](../docs/opgg-submissions.md#isolated-acceptance-walkthrough), including denied access, closed DMs, restart and repeated setup. Record sanitized evidence for any remaining live blocker.
-
-#### 70xrightt-stats-progression-01 — Chart rating progression
-- Status — Proposed.
-- Goal — Visualize available overall, lane and seasonal rating changes over time or per match.
-- Done when — Charts use trustworthy match deltas or snapshots, label gaps or season resets, and reconcile with stored ratings.
-- Notes — Review season snapshots, match change data and rating mutations in `database.py` and `bot.py`. Decide whether to backfill only reconstructible data or begin tracking from an approved date.
-
-#### 70xrightt-stats-compare-01 — Compare two player profiles
-- Status — Proposed.
-- Goal — Offer a side-by-side comparison of approved ratings, preferences, season statistics, and historical performance.
-- Done when — Players can select two profiles, understand shared filters, and compare available data without exposing private records or implying confidence from too few games.
-- Notes — Depends on stable profile and statistic definitions; optional role statistics depend on `70xrightt-stats-roles-01`. Decide surfaces, visibility, and minimum sample guidance.
-
-#### 70xrightt-stats-boards-01 — Scope leaderboard filters and snapshots
-- Status — Proposed investigation.
-- Goal — Identify useful additions to current rating, win-rate and seasonal boards, such as per-role rankings, season filters, configurable minimums, progression indicators, historical snapshots or sorting.
-- Done when — Inventory existing boards, propose the smallest useful additions with reliable data, and show how active views continue to exclude departed members without changing historical records.
-- Notes — Review `bot.py`, `season_standings.py`, `membership.py`, and the paused website standings endpoint. Decide metrics, eligibility, and consent before publishing new views.
 
 ### Riot API and game integration
 
