@@ -70,15 +70,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Document account identity and region continuity, opt-in or retention decisions, polling cadence, quotas, history gaps, and whether the API access terms permit the design.
 - Notes — Reuse `riot_integration.py` and the [provider findings](../docs/ranked-history.md). Polling can miss short-lived peaks and cannot backfill the period before collection began. A highest observed rank does not satisfy the confirmed-peak gate for automatic verification.
 
-#### 70xrightt-onboarding-return-01 — Decide returning-player verification policy
-- Status — Decision required. Medium priority.
-- Goal — Recognize returning Discord members while preserving lane and overall ratings, season statistics, matches, and registration details.
-- Done when — The team selects automatic verification and eligibility restoration, mandatory reverification, or one-click staff approval, with explicit behavior for existing ratings, ticket history and Discord roles.
-- Notes — `membership.py` already restores active-list eligibility after confirming membership. It does not assign Verified. Evaluate whether that eligibility behavior should change under the approved policy.
-- Proposed review — On a confirmed return, look up the existing registration by Discord ID. Deduplicate private staff reviews by guild, member and membership generation. Show prior verification, approved account links, role preferences, overall and lane ratings, season totals, ticket history and unresolved checks. Preserve registration, match history, season statistics and ratings without rerunning signup. Reuse any active ticket.
-- Proposed approval — Offer an authorized staff member other than the player a single Restore Verified action. Recheck membership, current evidence, previous approval, conflicts and pending actions first. Route changed or uncertain records to manual review. Confirm role assignment and record the moderator once. Retry only unfinished steps. No automatic verification, historic countdown or leaderboard change.
-- Decisions — Agree who may approve, whether earlier overrides or old approvals expire, when fresh evidence is required, and whether ranking eligibility remains independent of verification. This proposal does not authorize implementation.
-
 ### Native tickets and operational acceptance
 
 #### 70xrightt-tickets-pilot-01 — Run isolated native ticket acceptance
