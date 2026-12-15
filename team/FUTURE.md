@@ -18,18 +18,6 @@ The eight projects below are in delivery order within each priority group. Claim
 
 ### High priority — next projects
 
-#### 70xrightt-preseason-01 — Preseason Control Center
-- Status — Confirmed
-- Priority — High • Before the upcoming season rollover
-- Goal — Prepare the entire season transition in **Staff Dashboard → Season Management → Preseason Control Center**. Use the existing dashboard and show 🟢 Ready, 🟡 Attention Required or 🔴 Blocked for each check, with a reason and next step.
-- Season overview — Show the current season name, completed games, registered players, eligible competitors, active participants, current standings and provisional title holders.
-- Rollover readiness — Check active queues, ready checks, matches, drafts and voice lobbies. Flag unresolved results, pending administrative actions, ticket exceptions and recovery operations. Check database readiness, archive integrity, required Discord permissions, membership availability and the Verified role.
-- Wrapped readiness — Show eligible and ineligible counts, historical coverage, available statistics, rating tracking readiness, announcement destination, release status and missing configuration.
-- Read-only previews — Explain the existing reset rules. Let administrators look up current and projected overall and role ratings and inspect changes to the rating distribution. Clearly label projections. Preview final title holders, qualification metrics, unavailable or unclaimed categories and archive readiness under the exclusive title rules.
-- Done when — Administrators can complete a guided checklist with distinct warnings and blockers. **Production rollover requires deliberate confirmation by an authorized administrator.** Revalidate immediately before calling the existing guarded rollover once. Prevent duplicate execution, log the decision and outcome, then verify archives and new-season tracking. Keep existing authorization, recovery, rating formulas and historical records intact. Never roll over automatically or publish Wrapped automatically.
-- Dependencies — Existing season rollover, [seasonal standings and archives](../docs/seasonal-title-administration.md), [Wrapped tracking](../docs/pcl-wrapped.md), membership and operational checks.
-- Open decisions — Agree which unresolved conditions block execution, which allow a warning and who verifies each post-rollover check.
-
 #### 70xrightt-staff-audit-01 — Staff Activity & Audit Center
 - Status — Confirmed
 - Priority — High

@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-preseason-01 — Season Management Center
+- Owner and branch — @70xrightt • 70xrightt-preseason-01
+- Status and last update — In progress • 2026-12-15
+- Scope — bot.py, database.py, dashboard, titles, standings, Wrapped integration, command metadata, reset previews, scheduling, receipts and delivery recovery
+- Handoff — Validate isolated multi-season transitions and post-commit retries before review.
