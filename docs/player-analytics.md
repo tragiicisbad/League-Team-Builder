@@ -2,6 +2,8 @@
 
 The fourth guild profile button, **Synergy & Rivals**, opens [relationship statistics](player-relationships.md) in place. The same guide covers `!synergy`, `!rivals`, `!duo`, `!versus`, ID coverage and the desktop and mobile walkthrough. Relationship counts can be lower than Match History because a display name alone cannot identify a player.
 
+Relationship pages display provisional records for one through nine shared games and official percentage rankings from ten games after filtering. Staff can use the private [historical identity audit](historical-identity-recovery.md) to review, activate and revoke scoped analytics links. Ordinary Match History retains its separate legacy name lookup.
+
 Use an isolated guild and a disposable PostgreSQL database with a registered player, completed matches across both sides, at least one archived season and a player with no matches. No additional environment variables or Discord permissions are required for these commands.
 
 1. Run `!profile`, then `!profile @Player`. Confirm the selected player's display name, avatar, overall rank, preferences, per-role ratings and Mayrams field. Check the current season's games, record, win rate, rating change and streak against known results. Recent Form shows up to ten completed PCL matches, newest first, across the current and archived seasons.

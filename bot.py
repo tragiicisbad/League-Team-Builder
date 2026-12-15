@@ -29,6 +29,7 @@ from profile_accounts import ProfileLinkError, approve_profile, approved_profile
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
+from history_recovery_discord import register_history
 from relationship_discord import PlayerView, register_relationships
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
@@ -7069,6 +7070,7 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
 register_relationships(bot)
+register_history(bot)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 bot.run(TOKEN)
