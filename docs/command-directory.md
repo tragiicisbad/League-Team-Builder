@@ -1,6 +1,8 @@
 # PCL Command Directory
 
-Two read-only channels provide scrollable native Components V2 references. Each command category has a teal card. Only the staff Administration card has a permanent control, **View Restricted Commands**. It opens a private reference after a fresh Administrator, server, channel and managed post check. It cannot invoke any listed command. The underlying commands, existing help system and their execution permissions are unchanged.
+The player channel has one teal Components V2 reference. Staff scroll through **Game Operations**, **Player Management** and **Administration**. The full normal lists are visible immediately. **Usage Examples** opens optional private examples for the current audience. The last Administration panel also contains **View Restricted Commands**, which checks the server, live Administrator permission, channel and managed message. Neither reference executes commands.
+
+**Existing directories** migrate during the next enabled sync. No setup, channel edits, permission changes or database migration are needed. Use **!commandpreview** to inspect the same panels privately. Its directory buttons are disabled previews. Use **!commandrefresh** to apply the layout immediately, including while automatic updates are paused.
 
 ## First setup
 
@@ -46,41 +48,33 @@ Only the selected child channels receive writes. Editing a synced channel can di
 
 ## Inventory and access decisions
 
-The offline audit at introduction counted 86 prefix registrations plus five slash registrations, including three hybrid pairs. There are ten prefix aliases. Alias names appear beneath their canonical invocation. With native tickets and the Riot key available there are 27 player and 46 staff invocation forms, 16 restricted entries and two excluded testing commands. Without those features, the corresponding ticket panel and Riot account link are omitted. Slash registration describes the local tree. Discord's existing slash synchronization setting still controls propagation to clients.
+The offline registry with tickets and Riot linking enabled contains 97 invocation forms. The previous player reference listed 28 forms across seven panels, representing 23 distinct functions after combining three prefix/slash pairs and two leaderboard shortcuts. The compact reference publishes **20 player entries** in one panel. Staff retain **51 entries** across three panels instead of eleven. All **16 restricted entries** remain private. Feature availability can reduce these totals.
 
-| Audience | Categories |
-|---|---|
-| Player | Account Management, Profiles & Statistics, Queue & Games, Rankings & Standings, Seasonal Titles, Synergy & Rivals, Utilities |
-| Staff | Administration, Native Tickets, OP.GG Management, Player Management, Queue & Match Management, Queue Moderation, Riot Integration, Roles & Standings, Season Administration, Voice Management |
-| Private | Restricted Administration |
+- Player sections cover profiles, signup queue and games, standings, relationships, accounts and seasonal features. Ticket registration, ping and standalone help stay available outside the directory. Their omission removes the empty Utilities section. The numbered leaderboard shortcuts use the same paging function as **!leaderboard [page]**.
+- Equivalent hybrid commands prefer their registered prefix form. Slash-only commands remain visible when enabled. Aliases share their command's line. A slash registration with a different purpose remains separate. Hidden forms are classified in the audit and do not inflate the published counts or trigger unknown-command warnings.
+- Game Operations covers team generation, results, queues, voice and queue moderation. Player Management covers editing, ratings, tickets and OP.GG. Administration includes standings, seasonal tools, Wrapped, Riot integration, the dashboard and directory settings.
+- A lock marks native Administrator access. A diamond marks Admin role or Discord Administrator access. Queue posting and team generation still disclose their existing lack of a staff check. Private entries preserve impact, confirmation and undo guidance. None of these labels change execution checks.
 
-Normal administrative operations carry **Administrator Only** where appropriate. Seasonal tools use the narrower Admin role or Discord Administrator label. Queue posting and team generation are grouped with staff operations and explicitly disclose the absence of a staff check. They keep their existing runtime checks. Bulk account changes, identity recovery with apply or undo aliases, destructive cleanup, rollback, reset, deletion and migration references are private by design. Some existing commands allow named staff to execute them independently of this viewer. This feature makes no change to that policy.
+### Compact examples
 
-Testing-only signup and queue population stay excluded. Retired coin and betting commands are removed before discovery. Ordinary prerequisites such as a full queue, current game, voice setup or pending submission do not delete documentation.
+    PCL | Player Commands
+    👤 Profiles & Statistics
+    !profile [@player] — View player statistics
+    🎮 Queue & Games
+    !queue — View current signup
+    !waitlist — View waiting players
 
-### Illustrative cards
-
-    PCL | PLAYER COMMANDS
-    Profiles & Statistics
-
-    !profile [member]
-    View your profile or another player's ratings and statistics.
-    Examples   !profile   !profile @player
-
-    PCL | STAFF COMMANDS
-    Administration
-
-    !commandsetup · Administrator Only
-    Preview permissions and publish the command directories.
-
-    Restricted Administration       [View Restricted Commands]
-    Private reference for Discord Administrators.
+    PCL | Game Operations
+    Queue & Match Management
+    !result blue — Record Blue or Red victory. Tournament checks apply
+    Voice Management
+    🔒 !vcsetup — Configure voice lobbies
 
 ## Synchronization and recovery
 
 The guild-scoped PostgreSQL table **pcl_command_directory** stores a JSONB journal, revision, pending plan, role and destination IDs, category ordering, opaque card identities, Discord IDs, content hashes, last successful sync and safe failure information. The bot initializes it idempotently. No player table or credential is copied. A local lock and a dedicated PostgreSQL session advisory lock serialize operations across workers. The persistent viewer registers on the running event loop.
 
-Startup and reconnect trigger reconciliation. The worker evaluates local registration and feature changes about every 45 seconds, wakes for relevant Discord changes and performs a full integrity check every 15 minutes. It compares actual nested component content while ignoring Discord-assigned IDs. It retires obsolete managed references before publishing replacements. New categories append, continuations stay adjacent and a missing middle post can require shifting later cards to restore reading order. Mentions are suppressed.
+Startup and reconnect trigger reconciliation. The worker evaluates local registration and feature changes about every 45 seconds, wakes for relevant Discord changes and performs a full integrity check every 15 minutes. It compares actual nested component content while ignoring Discord-assigned IDs. It reuses managed messages in reading order, including across category changes. Moved or newly restricted invocations are withdrawn before republishing. During consolidation the worker first updates or creates the required panels, then fetches all replacements and verifies their author, channel, marker and rendered contents. Only then does it remove surplus owned messages, checking identity and saving progress after each deletion. A mismatch stops cleanup. A retry resumes from actual Discord state and the journal. Unrelated posts remain untouched. Mentions are suppressed.
 
 - **Interrupted permission changes** — The PostgreSQL journal stores the preview, original overwrite masks, proposed masks and attempted targets. An application error stops publication and triggers reverse-order rollback where the target still matches the proposal. Concurrent edits are left for review. Discord has no atomic cross-channel lock. Avoid simultaneous manual edits during setup. After a crash or partial rollback, check **!commandstatus**, reopen setup and confirm the fresh review. Background sync never replays permission writes.
 - **Missing cards** — Refresh or repair. A checkpointed token allows the bot to locate an acknowledged or interrupted send without matching unrelated posts by text.
@@ -104,7 +98,7 @@ async def example(ctx, member: discord.Member = None):
     ...
 ```
 
-Supply example arguments only. The directory adds the canonical invocation. Use PLAYER, STAFF, NAMED_ADMIN, ADMIN, PRIVATE or OMIT. PRIVATE requires an impact note with actual execution scope, prerequisites, reversibility and confirmations. Mark disabled, development and deprecated features explicitly. Add and test a feature predicate for new optional integrations. Unclassified references and ambiguous public checks stay hidden and appear in administrator diagnostics. Register before directory binding or attach extras on dynamic registration. Test both variants of a hybrid command.
+Keep descriptions short enough for one line before wrapping. Supply argument examples only. The first nonempty argument example informs compact syntax. Multiple nonempty examples also appear in the audience's optional private guide. The category maps in command_catalog.py determine ordering and placement. New categories fall back to the end of the player list or Administration. The layout packs whole entries within a conservative text budget, prefers category boundaries and balances continuations. Keep entries short and test with Unicode. The directory adds the canonical invocation. Use PLAYER, STAFF, NAMED_ADMIN, ADMIN, PRIVATE or OMIT. PRIVATE requires an impact note with actual execution scope, prerequisites, reversibility and confirmations. Mark disabled, development and deprecated features explicitly. Add and test a feature predicate for new optional integrations. Unclassified references and ambiguous public checks stay hidden and appear in administrator diagnostics. Register before directory binding or attach extras on dynamic registration. Test both variants of a hybrid command.
 
 Run `python -m unittest discover -s tests -p test_command_directory.py` for the registration coverage report. It loads the actual bot with gateway startup patched. Run the full repository checks before merging. The isolated journal integration script expects a disposable local PostgreSQL server on port 55479 with user opgg.
 
@@ -113,7 +107,7 @@ Run `python -m unittest discover -s tests -p test_command_directory.py` for the 
 Use an isolated server, fictional accounts and a disposable database. No destructive command needs to be run.
 
 1. Use two existing test channels in different categories. Check a safe neutral permission, a conflicting member grant and a category-synced destination. Confirm the preview matches only the necessary child-channel edits. Repeat with a missing destination and confirm no creation. Test explicit creation separately. Preview from a writable channel. Confirm another member cannot open the session. Confirm setup twice and compare IDs and card counts.
-2. Inspect both channels on mobile and desktop. Verify scroll-only command visibility, labels, examples and no actual pings. Check the four permission cases above, overlapping roles, threads, reactions and uploads.
+2. Start with legacy managed cards and unrelated test posts. Compare retained IDs, channel permissions and unrelated messages after sync. Confirm the one player and three staff panels, no signup, ping, help or numbered leaderboard entries, prefix preference for hybrid commands and continued slash registration in Discord. Inspect both channels on mobile and desktop. Verify scroll-only command visibility, labels, examples and no actual pings. Check the four permission cases above, overlapping roles, threads, reactions and uploads.
 3. Click the staff viewer as a Moderator and then as an Administrator. Verify ephemeral delivery, no execution controls and rejection after removing administrator access.
 4. Restart twice and reconnect. Verify the existing viewer still works. Refresh twice and confirm no extra edits. Remove a managed test card, then check recovery and unrelated message preservation.
 5. Change a fictional registration, alias and access tier. Check the old reference leaves before the replacement appears. Try an unclassified command and inspect diagnostics.
