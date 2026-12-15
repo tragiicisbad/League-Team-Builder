@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-devhub-sync-01 — GitHub milestone reporting
+- By — @70xrightt
+- Changed — Agents publish signed, schema-checked public milestones independently of source branches. Added reporting instructions, recovery guidance and fixtures. Private Site integration is maintained separately.
+- Verified — 555 Python tests, frontend checks, compilation and diff validation passed. Verified signed pre-merge reports with one developer and exercised all three identities in fixtures.
+- Follow-up — Confirm the live board imports milestones from each account. Check closed-tab catch-up and API capacity.
+
 ## 2026-12-15 — cxal-lane-rivals-01 — Profile lane rivals
 - By — @cxal-dev
 - Changed — Selecting a role in Synergy & Rivals limits opponent lists and highlights to unique matching assignments on opposite teams. Lane Rival follows the Rivals list with provisional progress below ten meetings. All Roles, teammates and separate pair commands retain their filters.

@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "minLength": 1
+    },
+    "session": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "minLength": 1
+    },
+    "claim": {
+      "type": "string",
+      "maxLength": 88,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)+$",
+      "minLength": 1
+    },
+    "project": {
+      "type": "string",
+      "maxLength": 12,
+      "pattern": "^PCL-[a-f0-9]{8}$",
+      "minLength": 1
+    },
+    "event": {
+      "enum": [
+        "start",
+        "progress",
+        "task",
+        "done",
+        "blocked",
+        "unblock",
+        "test",
+        "pr",
+        "complete"
+      ]
+    },
+    "developer": {
+      "enum": [
+        "70xrightt",
+        "tragiicisbad",
+        "cxal-dev"
+      ]
+    },
+    "agent": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[A-Za-z0-9 _.-]+$",
+      "minLength": 1
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_./-]*$",
+      "minLength": 1
+    },
+    "at": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "priority": {
+      "enum": [
+        "Low",
+        "Medium",
+        "High"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "dependency": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "percent": {
+      "enum": [
+        10,
+        25,
+        50,
+        75,
+        85,
+        90
+      ]
+    },
+    "stage": {
+      "enum": [
+        "Building",
+        "Testing"
+      ]
+    },
+    "pr": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9999999
+    },
+    "commit": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-f0-9]{40}$",
+      "minLength": 1
+    },
+    "integration": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "deployment": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "verification": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "session",
+    "claim",
+    "developer",
+    "agent",
+    "branch",
+    "at",
+    "event",
+    "note"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "pr"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "pr"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "percent": {
+            "const": 90
+          }
+        },
+        "required": [
+          "percent"
+        ]
+      },
+      "then": {
+        "required": [
+          "pr"
+        ]
+      }
+    }
+  ]
+}
