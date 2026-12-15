@@ -118,10 +118,15 @@ def summarize(games, uid, season=ALL, role=None):
             continue
         won = (index < 5) == (game.winner == "blue")
         result.games += 1
+        # A direct matchup requires one confirmed assignment on each side.
+        lane_known = not role or (game.roles[:5].count(role) == game.roles[5:].count(role) == 1)
         for i, other in enumerate(game.ids):
             if uid == other:
                 continue
-            board = result.teammates if (index < 5) == (i < 5) else result.opponents
+            teammate = (index < 5) == (i < 5)
+            if role and not teammate and (not lane_known or game.roles[i] != role):
+                continue
+            board = result.teammates if teammate else result.opponents
             if other not in board:
                 board[other] = Record()
             board[other].add(won)
