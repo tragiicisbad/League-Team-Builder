@@ -13,6 +13,7 @@ import wrapped_store
 import wrapped_discord
 import voice_access
 import voice_lobbies
+import queue_ranks
 import voice_controls
 import sys
 import itertools
@@ -1219,7 +1220,7 @@ def shared_top_two_role(highest_player, second_highest_player):
     return "Top"
 
 
-def clean_player_line(player):
+def clean_player_line(player, solo=""):
     name = discord.utils.escape_markdown(" ".join(str(player["name"]).split())[:40])
     if active_queue_type == "mayram":
         return f"🔥 **{name}** — **{player['rating']} Mayrams MMR**"
@@ -1244,7 +1245,7 @@ def clean_player_line(player):
     return (
         f"{rank_emoji(current_rank)} **{name}** — "
         f"{role_emoji(player['primary_role'])}/{role_emoji(player['secondary_role'])} — "
-        f"**{current_overall}**{avoid_text}{forced_fill_text}"
+        f"**{current_overall}**{solo}{avoid_text}{forced_fill_text}"
     )
 
 
@@ -1252,7 +1253,7 @@ def clean_waitlist_line(index, player):
     return f"**#{index}** {clean_player_line(player)}"
 
 
-def clean_assigned_line(player):
+def clean_assigned_line(player, solo=""):
     assigned_role = player["assigned_role"]
     assigned_rating = role_rating(player, assigned_role)
     avoided_role = player.get("avoided_role", "None")
@@ -1265,7 +1266,7 @@ def clean_assigned_line(player):
 
     return (
         f"{role_emoji(assigned_role)} <@{player['discord_id']}>{avoid_warning}\n"
-        f"{rank_emoji(current_rank)} **{assigned_rating}** role rating"
+        f"{rank_emoji(current_rank)} **{assigned_rating}** role rating{solo}"
     )
 
 
@@ -1315,7 +1316,14 @@ def calculate_current_team_totals():
     return blue_total, red_total
 
 
-def build_teams_embed(title="Balanced Teams Generated", description=None):
+async def panel_ranks(players):
+    if active_queue_type == "mayram":
+        return None
+    ids = tuple(p["discord_id"] for p in players if not p.get("test_player"))
+    return await queue_ranks.labels(ids, approved_profile_urls)
+
+
+def build_teams_embed(title="Balanced Teams Generated", description=None, *, ranks=None):
     if active_queue_type == "mayram":
         embed = discord.Embed(title=f"{queue_heading()} - Balanced Teams", description="Separate Mayrams ratings. Everyone starts at 1000. No lane assignments.", color=queue_color())
         for label, team in (("Blue",last_blue_team),("Red",last_red_team)):
@@ -1344,13 +1352,15 @@ def build_teams_embed(title="Balanced Teams Generated", description=None):
 
     embed.add_field(
         name=f"Blue Team — {blue_total} Rating",
-        value="\n\n".join(clean_assigned_line(p) for p in last_blue_team),
+        value="\n\n".join(clean_assigned_line(p, (ranks or {}).get(p["discord_id"], " — N/A"))
+                          for p in last_blue_team),
         inline=True
     )
 
     embed.add_field(
         name=f"Red Team — {red_total} Rating",
-        value="\n\n".join(clean_assigned_line(p) for p in last_red_team),
+        value="\n\n".join(clean_assigned_line(p, (ranks or {}).get(p["discord_id"], " — N/A"))
+                          for p in last_red_team),
         inline=True
     )
 
@@ -1546,6 +1556,7 @@ async def update_teams_message(embed=None):
 
         if embed is None:
             embed = build_teams_embed(
+                ranks=await panel_ranks(last_blue_team + last_red_team),
                 title="Teams Updated",
                 description="Teams were manually adjusted by an admin."
             )
@@ -1616,7 +1627,7 @@ async def send_embed(ctx, title, description, color):
 
 
 # Queue message builders and queue-post lifecycle.
-def build_queue_embed():
+def build_queue_embed(ranks=None):
     size = len(player_queue)
     state = "Locked • Waitlist open" if queue_locked else (
         "Ready check • Waitlist open" if ready_check else
@@ -1627,7 +1638,10 @@ def build_queue_embed():
     embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
-    roster = [f"`{n:02}` {clean_player_line(player)}" for n, player in enumerate(player_queue.values(), 1)]
+    roster = []
+    for n, (uid, player) in enumerate(player_queue.items(), 1):
+        solo = ranks.get(uid, " — N/A") if ranks is not None else ""
+        roster.append(f"`{n:02}` {clean_player_line(player, solo)}")
     roster.extend(f"`{n:02}` Available" for n in range(size+1, MAX_QUEUE_SIZE+1))
     embed.add_field(name="Players", value="\n".join(roster))
     if size:
@@ -2710,7 +2724,10 @@ async def replace_missing_panel(channel, panel):
     async with queue_creation_lock:
         if panel != queue_message_id or channel.id != queue_channel_id:
             return
-        msg = await channel.send(**pcl_ui.card(embed=build_queue_embed(),
+        ranks = await panel_ranks(player_queue.values())
+        if panel != queue_message_id:
+            return
+        msg = await channel.send(**pcl_ui.card(embed=build_queue_embed(ranks),
             view=QueueTeamsView()))
         if panel != queue_message_id:
             return
@@ -2744,7 +2761,10 @@ async def update_queue_message():
     panel = queue_message_id
     try:
         msg = await channel.fetch_message(panel)
-        await msg.edit(**pcl_ui.card(embed=build_queue_embed(),
+        ranks = await panel_ranks(player_queue.values())
+        if panel != queue_message_id:
+            return
+        await msg.edit(**pcl_ui.card(embed=build_queue_embed(ranks),
             view=QueueTeamsView(),
             edit=True))
     except discord.HTTPException as exc:
@@ -3148,7 +3168,9 @@ async def update_betting_message(betting_id):
     try:
         msg = await channel.fetch_message(message_id)
         view = BettingView(betting_id) if betting_match["status"] == "open" else None
-        await msg.edit(**pcl_ui.card(embed=build_teams_embed(title=last_teams_embed_title, description=last_teams_embed_description),
+        await msg.edit(**pcl_ui.card(embed=build_teams_embed(
+            title=last_teams_embed_title, description=last_teams_embed_description,
+            ranks=await panel_ranks(last_blue_team + last_red_team)),
             view=view,
             edit=True))
         return True
@@ -4594,7 +4616,7 @@ async def show_queue(ctx):
     if not queue_message_id or not ctx.guild:
         return await ctx.send("No active signup here. Check the game launcher in the server.")
     link = f"https://discord.com/channels/{ctx.guild.id}/{queue_channel_id}/{queue_message_id}"
-    await ctx.send(**pcl_ui.card(build_queue_embed(), content=f"[Open live signup]({link})"))
+    await ctx.send(**pcl_ui.card(build_queue_embed(await panel_ranks(player_queue.values())), content=f"[Open live signup]({link})"))
 
 
 @bot.command()
@@ -6083,6 +6105,7 @@ async def generate_teams(ctx, drafted=None):
         if tournament_code else None
     )
     embed = build_teams_embed(
+        ranks=await panel_ranks(last_blue_team + last_red_team),
         title=last_teams_embed_title,
         description=last_teams_embed_description
     )
@@ -6206,6 +6229,7 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
     last_teams_embed_title = "Teams Updated"
     last_teams_embed_description = swap_description
     embed = build_teams_embed(
+        ranks=await panel_ranks(last_blue_team + last_red_team),
         title=last_teams_embed_title,
         description=last_teams_embed_description
     )
@@ -6587,6 +6611,7 @@ async def rollback_latest(ctx):
     last_teams_embed_title = "PCL | Match Ready"
     last_teams_embed_description = None
     main_embed = build_teams_embed(
+        ranks=await panel_ranks(last_blue_team + last_red_team),
         title=last_teams_embed_title,
         description=last_teams_embed_description
     )
