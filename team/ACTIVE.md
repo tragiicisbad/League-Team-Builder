@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-queue-recovery-01 — Priority requeue, enforcement and staff controls
-- Owner and branch — @70xrightt • 70xrightt-queue-recovery-01-staff
-- Status and last update — In review • 2026-12-15
-- Scope — Retain confirmed participants, promote FIFO replacements and require fresh ready checks. Stack default-off penalties and private staff tools separately. Limit bot.py to queue lifecycle, admission, persistence and command wiring. Bind website_auth.py and website/static/profile.js confirmations to the active check. Keep queue schema in dedicated modules, with no edits to match storage, rollover or relationship analytics.
-- Handoff — Add staff actions and private status before any policy activation.

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-recovery-01 — Staff decisions and private queue status
+- By — @70xrightt
+- Changed — Add private player status, reasoned strike forgiveness, timer removal, dedicated review resolution, a staff dashboard and fresh authorization at confirmation.
+- Verified — 301 Python tests, website regression, frontend build, JS syntax, compilation, diff validation and all eight PostgreSQL integration scripts passed with isolated data and simulated Discord.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01 covers Discord acceptance and final enforcement policy approval.
+
 ## 2026-12-15 — 70xrightt-queue-recovery-01 — Optional progressive enforcement
 - By — @70xrightt
 - Changed — Record one missed opportunity per player per valid generation with a rolling UTC window. Default off. Gate admission and FIFO promotion, send private notifications and keep an authenticated fallback.

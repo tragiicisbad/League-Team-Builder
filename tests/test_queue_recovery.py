@@ -52,7 +52,7 @@ def bot_functions():
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
         queue_snapshot save_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
-        on_raw_reaction_add on_raw_reaction_remove
+        on_raw_reaction_add on_raw_reaction_remove website_join_queue add_to_queue_or_waitlist
     """.split())
     tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
@@ -123,6 +123,52 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(web.HTTPConflict):
             await self.ns["website_queue_ready"](2, check["id"])
         self.assertFalse(fresh["confirmed"])
+        self.ns["cancel_ready_check"]()
+
+    async def test_web_and_discord_entry_share_cooldown_gate(self):
+        from aiohttp import web
+        member = NS(id=77, send=AsyncMock())
+        self.ns.update(awaiting_return=lambda *_: False,
+                       queue_eligibility=lambda _: None, apply_high_rating_fill_rule=lambda p: p)
+        self.ns["get_player"] = lambda uid: {"discord_id": uid}
+        self.ns["bot"].get_guild = lambda uid: NS(get_member=lambda uid: member)
+        self.ns["penalties"].restriction.return_value = "Private restriction"
+        self.message.remove_reaction = AsyncMock()
+        with self.assertRaises(web.HTTPForbidden):
+            await self.ns["website_join_queue"](77)
+        await self.ns["on_raw_reaction_add"](NS(message_id=44, guild_id=1, channel_id=8, user_id=77, emoji="+"))
+        member.send.assert_awaited_once_with("Private restriction")
+        self.channel.send.assert_not_awaited()
+        self.assertNotIn(77, self.ns["waitlist_queue"])
+        self.ns["penalties"].restriction.return_value = None
+        await self.ns["website_join_queue"](77)
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT + (77,))
+
+    async def test_join_during_reconciliation_stays_behind_waitlist(self):
+        check = await self.start()
+        check["confirmed"].update(ORDER[:-1])
+        self.ns.update(awaiting_return=lambda *_: False, queue_eligibility=lambda _: None,
+                       apply_high_rating_fill_rule=lambda p: p)
+        self.ns["penalties"].restriction.return_value = None
+        async def fetch(uid):
+            if uid == 50:
+                self.ns["add_to_queue_or_waitlist"](200, {"discord_id": 200})
+            return self.message
+        self.channel.fetch_message.side_effect = fetch
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1] + WAIT[:1])
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT[1:] + (200,))
+
+    async def test_unsupported_test_queue_and_superseded_timeout(self):
+        self.ns["queue_test_mode"] = True
+        self.assertIsNone(await self.start())
+        self.ns["queue_test_mode"] = False
+        old = await self.start()
+        self.ns["cancel_ready_check"]()
+        new = await self.start()
+        await self.ns["finish_ready_check"](old, self.channel)
+        self.assertIs(self.ns["ready_check"], new)
+        self.assertFalse(new["confirmed"])
         self.ns["cancel_ready_check"]()
 
     async def test_all_ten_including_captains(self):
