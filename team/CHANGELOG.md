@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-winrates-links-01 — Link approved OP.GG profiles in #winrates
+- By — @70xrightt • 75e9c83
+- Changed — Player names in the automatic Top Winrates pages link to approved public OP.GG accounts. Ordering, stats and existing message refreshes are unchanged.
+- Verified — All 172 Python tests, frontend regression, compilation and Git diff validation passed.
+- Follow-up — Check the masked player links and in-place refresh in Discord desktop and mobile.
+
 ## 2026-12-14 — 70xrightt-opgg-management-01 — Manage approved OP.GG accounts and link draft ranks
 - By — @70xrightt • edba091
 - Changed — Added staff assignment, replacement and removal confirmations, private bulk import and missing-account tracking. Captains Draft links the rank label to the approved OP.GG profile.
