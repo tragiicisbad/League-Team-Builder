@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-captains-06 — Link approved OP.GG profiles in Captains Draft
+- By — @70xrightt • cc51c4e
+- Changed — Captains and available or drafted players show their publicly approved OP.GG profile alongside the draft rating. Each refresh rechecks approvals in one query. Lookup failures leave the draft usable.
+- Verified — 161 Python tests, including 20 Captains Draft tests, frontend regression, compilation and Git diff validation passed.
+- Follow-up — Use the PR walkthrough to confirm that hyperlinks open the correct profiles on Discord desktop and mobile.
+
 ## 2026-12-14 — 70xrightt-captains-05 — Show overall ratings during Captains Draft
 - By — @70xrightt • 20ef531
 - Changed — The available-player embed and pick menu show overall PCL rank and rating from the draft snapshot. Player order and draft controls are unchanged.

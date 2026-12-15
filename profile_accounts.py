@@ -48,8 +48,23 @@ def approved_elsewhere(conn, player_id, name, tag):
 def approved_profile_url(player_id, conn=None):
     with (connect() if conn is None else nullcontext(conn)) as conn:
         row = conn.execute("SELECT profile_url FROM approved_opgg_profiles WHERE discord_id = %s", (player_id,)).fetchone()
-    parsed = parse_profile(row[0]) if row else None
+    return _validated_public_profile_url(row[0]) if row else None
+
+
+def _validated_public_profile_url(url):
+    parsed = parse_profile(url) if url else None
     return parsed.url if parsed and parsed.name else None
+
+
+def approved_profile_urls(player_ids):
+    if not player_ids:
+        return {}
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT discord_id, profile_url FROM approved_opgg_profiles WHERE discord_id = ANY(%s)",
+            (list(player_ids),),
+        ).fetchall()
+    return {uid: url for uid, raw_url in rows if (url := _validated_public_profile_url(raw_url))}
 
 
 def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, conn=None):

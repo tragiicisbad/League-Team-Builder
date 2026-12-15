@@ -20,6 +20,10 @@ class ProfileAccountsCursor(SQLiteCursor):
     def execute(self, sql, params=()):
         if sql.startswith('SELECT pg_advisory_xact_lock'):
             return super().execute('SELECT 1')
+        if "discord_id = ANY(%s)" in sql:
+            (player_ids,) = params
+            placeholders = ", ".join("%s" for _ in player_ids)
+            return super().execute(sql.replace("= ANY(%s)", f"IN ({placeholders})"), player_ids)
         return super().execute(sql.replace(' FOR KEY SHARE', ''), params)
 
 
@@ -84,6 +88,20 @@ class ProfileStorageTests(unittest.TestCase):
         with self.connect() as conn:
             conn.execute('UPDATE approved_opgg_profiles SET profile_url = ? WHERE discord_id = 2', ('https://example.com',))
         self.assertIsNone(profile_accounts.approved_profile_url(2))
+
+    def test_bulk_lookup_exposes_only_current_public_approvals(self):
+        raw = "https://www.op.gg/summoners/KR/%ED%95%9C%EA%B8%80%20Name%23KR1/?x=1"
+        approved = profile_accounts.approve_profile(1, 99, raw, None)
+        other = profile_accounts.approve_profile(2, 99, "https://op.gg/summoners/na/Safe-NA1", None)
+        self.assertEqual(approved, "https://op.gg/lol/summoners/kr/%ED%95%9C%EA%B8%80%20Name-KR1")
+        self.assertEqual(profile_accounts.approved_profile_urls([1, 2, 3]), {1: approved, 2: other})
+        self.assertEqual(profile_accounts.approved_profile_urls([2, 3]), {2: other})
+        with self.connect() as conn:
+            conn.execute("DELETE FROM approved_opgg_profiles WHERE discord_id = 1")
+            conn.execute("UPDATE approved_opgg_profiles SET profile_url = ? WHERE discord_id = 2",
+                         ("https://op.gg.evil.test/lol/summoners/na/Fake-NA1",))
+        self.assertEqual(profile_accounts.approved_profile_urls([1, 2, 3]), {})
+        self.assertEqual(profile_accounts.approved_profile_urls([]), {})
 
 
 class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):

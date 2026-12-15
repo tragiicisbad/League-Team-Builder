@@ -4,11 +4,13 @@ from pathlib import Path
 import random
 import itertools
 import unittest
+from urllib.parse import quote
 import discord
 import psycopg
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from pcl_ratings import RANK_RATINGS, rank_for_rating
+from opgg_profiles import parse_profile
 
 
 class CaptainsTests(unittest.IsolatedAsyncioTestCase):
@@ -48,6 +50,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
                      'stop_queue_expire_task':Mock(), 'logging':Mock(),
                      'bot':SimpleNamespace(get_emoji=Mock(return_value=None)),
+                     'approved_profile_urls':Mock(return_value={}),
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
         exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear, option_helper,
                                       line_helper, role_view, cls], type_ignores=[]), 'bot.py', 'exec'), namespace)
@@ -120,6 +123,74 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         later_draft = namespace["CaptainDraftView"](channel)
         self.addCleanup(later_draft.stop)
         self.assertEqual(later_draft.available_player_display(1)[1:3], (700, "Bronze I"))
+
+    async def test_approved_links_follow_picks_and_refresh_after_revocation_or_failure(self):
+        namespace = self.draft_namespace()
+        channel = self.draft_channel()
+        channel.guild.get_member.return_value = SimpleNamespace(display_name="Same *Name*")
+        profiles = {uid: f"https://op.gg/lol/summoners/na/Draft{uid}-NA1" for uid in (0, 1, 2, 3)}
+        lookup = namespace["approved_profile_urls"]
+        lookup.side_effect = lambda roster: dict(profiles)
+        view = namespace["CaptainDraftView"](channel)
+        self.addCleanup(view.stop)
+        namespace["captain_draft"] = view
+        setup = view.embed()
+        self.assertIn(f"[OP.GG]({profiles[0]})", setup.fields[0].value)
+        self.assertIn(f"[OP.GG]({profiles[1]})", setup.fields[1].value)
+        view.started, view.priority_captain, view.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
+        view.refresh_controls()
+        before = view.embed()
+        self.assertIn(f"Iron II (200) • [OP.GG]({profiles[2]})", before.fields[-1].value)
+        self.assertIn(f"Iron I (300) • [OP.GG]({profiles[3]})", before.fields[-1].value)
+        self.assertIn("Same \\*Name\\*", before.fields[-1].value)
+        self.assertIn("Bronze IV (400)\n", before.fields[-1].value)
+        namespace["player_queue"][2]["rating"] = 2600
+        pick = self.interaction(0)
+        view.children[0]._values = ["2"]
+        await view.children[0].callback(pick)
+        after = pick.response.edit_message.call_args.kwargs["embed"]
+        self.assertIn(f"Iron II (200) • [OP.GG]({profiles[2]})", after.fields[0].value)
+        self.assertNotIn(profiles[2], after.fields[-1].value)
+        self.assertEqual(lookup.call_count, 3)
+        lookup.assert_called_with(view.roster)
+        removed = profiles.pop(2)
+        self.assertNotIn(removed, str(view.embed().to_dict()))
+        lookup.side_effect = psycopg.OperationalError("unavailable")
+        next_pick = self.interaction(1)
+        view.children[0]._values = ["3"]
+        await view.children[0].callback(next_pick)
+        self.assertEqual(view.turn, 2)
+        self.assertNotIn("[OP.GG]", str(next_pick.response.edit_message.call_args.kwargs["embed"].to_dict()))
+
+    async def test_long_approved_links_fit_discord_when_roster_is_full(self):
+        namespace = self.draft_namespace()
+        channel = self.draft_channel()
+        channel.guild.get_member.return_value = SimpleNamespace(display_name="*" * 200)
+        profiles = {}
+        for uid, player in namespace["player_queue"].items():
+            player.update(name="A" * 200, rating=2**31 - 10 + uid, primary_role="Support", secondary_role="Jungle")
+            base = "https://op.gg/lol/summoners/kr/" + quote("漢" * 51) + str(uid)
+            url = base + "a" * (500 - len(base) - len("-KR1")) + "-KR1"
+            self.assertEqual(parse_profile(url).url, url)
+            profiles[uid] = url
+        namespace["approved_profile_urls"].return_value = profiles
+        view = namespace["CaptainDraftView"](channel)
+        self.addCleanup(view.stop)
+        view.started, view.priority_captain, view.order = True, view.captains[0], [0, 1, 1, 0, 0, 1, 1, 0]
+        for complete in (False, True):
+            if complete:
+                view.teams = [[0, 2, 4, 6, 8], [1, 3, 5, 7, 9]]
+                view.assignments = [dict(zip(namespace["ROLES"], team)) for team in view.teams]
+                view.turn = 8
+            embed = view.embed()
+            self.assertLessEqual(len(embed), 6000)
+            self.assertLessEqual(len(embed.fields), 25)
+            self.assertTrue(all(len(field.value) <= 1024 and len(field.name) <= 256 for field in embed.fields))
+            displayed = "\n".join(field.value for field in embed.fields)
+            for url in profiles.values():
+                self.assertEqual(displayed.count(f"[OP.GG]({url})"), 1)
+            if complete:
+                self.assertIn(" - Support", displayed)
 
     async def test_lowest_captains_and_draft_controls(self):
         namespace = self.draft_namespace()
