@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-queue-buttons-01 — Draft reliability and button-only queues
+- Owner and branch — @70xrightt • 70xrightt-queue-buttons-01
+- Status and last update — In progress • 2026-12-15
+- Scope — bot.py draft dispatch and queue controls, pcl_ui.py, ready recovery and permissions, tests and docs.
+- Handoff — Preserve unrelated reactions, queue priority, draft rules and enforcement policy.
