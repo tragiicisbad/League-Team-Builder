@@ -11,7 +11,7 @@ import psycopg
 from opgg_profiles import league_of_graphs_url
 from pcl_ratings import ROLES
 from player_analytics import ALL, CURRENT, AnalyticsView, NO_MENTIONS
-from player_relationships import MIN_GAMES, highlights, load_report, ranking
+from player_relationships import MIN_GAMES, highlights, load_report, provisional, ranking
 from profile_accounts import approved_profile_urls
 
 
@@ -25,7 +25,7 @@ BOARDS = {
 }
 PAGE = 6
 ARCHIVE_PAGE = 21
-COVERAGE = "Completed PCL 5v5 · Excludes unverifiable history, including name-only games."
+COVERAGE = "Completed PCL 5v5 · Only verified or staff-confirmed history."
 
 
 def safe(text):
@@ -42,6 +42,21 @@ def percent(wins, games):
 
 def record_line(row):
     return f"{row.games} games · {row.wins}W / {row.losses}L · {percent(row.wins, row.games)} WR"
+
+
+def progress(row):
+    if row.games >= MIN_GAMES:
+        return "🏆 Qualified"
+    left = MIN_GAMES - row.games
+    return f"📊 Provisional · {row.games}/{MIN_GAMES} · {left} more to qualify"
+
+
+def empty(report, filtered):
+    if filtered and report.has_games:
+        return "No games match these filters. Try All Time and All Roles."
+    if report.has_records:
+        return "No eligible historical games yet. Staff verification may unlock older results."
+    return "No recorded PCL games found. Complete a PCL 5v5 to start tracking relationships."
 
 
 def season_name(season):
@@ -67,7 +82,8 @@ def overview(embed, friends, foes, names):
     ):
         if uid is not None:
             side = "Together" if board is friends else "Against"
-            embed.add_field(name=title, value=f"**{names[uid]}**\n{side} · {record_line(board[uid])}", inline=False)
+            embed.add_field(name=title, value=f"**{names[uid]}**\n{side} · {record_line(board[uid])}"
+                            + ("\n" + progress(board[uid]) if board[uid].games < MIN_GAMES else ""), inline=False)
     if not embed.fields:
         embed.add_field(name="No visible relationships", value="Try All Time and All Roles or play a recorded game.")
     embed.set_footer(text=f"Rate distinctions need {MIN_GAMES}+ games per pair. Tied extremes may be omitted.\n{COVERAGE}")
@@ -91,6 +107,7 @@ def pair_embed(pair, first, second, together, links, scope):
         embed.description += f"\n**{record.games} opposing-team meetings**"
         for letter, name, wins in (("A", first, record.wins), ("B", second, record.losses)):
             embed.add_field(name=f"{letter} · {name}", value=f"{wins} wins · {percent(wins, record.games)}")
+    embed.add_field(name="Qualification", value=progress(record), inline=False)
     if pair.recent:
         if together:
             streak = f"Current **{abs(pair.current)}{'W' if pair.current > 0 else 'L'}**"
@@ -136,6 +153,7 @@ class PlayerView(AnalyticsView):
         self.member, self.other, self.together = member, other, together
         if not getattr(member, "guild", None):
             self.tabs = AnalyticsView.tabs
+        self.samples = "All"
         self.board = board
         self.archive_page = 0
         self.relationship_archives = []
@@ -163,6 +181,10 @@ class PlayerView(AnalyticsView):
 
     def choose_board(self, value):
         self.board, self.page = value, 0
+
+    def cycle_samples(self):
+        self.samples = {"All": "Qualified", "Qualified": "Provisional", "Provisional": "All"}[self.samples]
+        self.page = 0
 
     def filters(self):
         if not self.other:
@@ -227,12 +249,15 @@ class PlayerView(AnalyticsView):
         self.filters()
         first = safe((guild.get_member(uid) or self.member).display_name)
         scope = f"{season_name(self.season)} · {self.role or 'All Roles'}"
+        filtered = self.role or self.season != ALL
         if other:
             second = safe((guild.get_member(other) or self.other).display_name)
             links = [f"[{label} · OP.GG]({urls[key]})" for key, label in ((uid, "A"), (other, "B")) if key in urls]
             if self.role:
                 scope += f" ({first})"
             embed = pair_embed(report.pair, first, second, self.together, links, scope)
+            if not report.pair.record.games and not report.summary.games:
+                embed.set_field_at(0, name="No shared games", value=empty(report, filtered))
             if avatar := getattr(self.member, "display_avatar", None):
                 embed.set_thumbnail(url=avatar.url)
             return embed
@@ -248,27 +273,37 @@ class PlayerView(AnalyticsView):
             embed.set_thumbnail(url=avatar.url)
         if len(friends) + len(foes) < len(summary.teammates) + len(summary.opponents):
             embed.description += "\nUnavailable players hidden."
+        if not summary.games:
+            embed.description = f"{scope}\n{empty(report, filtered)}"
+            embed.set_footer(text=f"Rate rankings unlock after {MIN_GAMES} games with the same player.")
+            return embed
         if self.board == "Overview":
             overview(embed, friends, foes, names)
             return embed
         same_side, order = BOARDS[self.board]
         board = friends if same_side else foes
-        ranked = ranking(board, order)
+        self.button(f"Show · {self.samples}", self.cycle_samples)
+        official = [k for k in ranking(board, order) if board[k].games >= MIN_GAMES]
+        developing = provisional(board, order)
+        ranked = ([] if self.samples == "Provisional" else official) + (
+            [] if self.samples == "Qualified" else developing)
         pages = max(1, (len(ranked) + PAGE - 1) // PAGE)
         self.page = min(self.page, pages - 1)
         start = self.page * PAGE
         for i, key in enumerate(ranked[start:start + PAGE], start + 1):
-            embed.add_field(name=f"#{i}  {names[key]}", value=record_line(board[key]), inline=False)
-        if order != "frequent":
-            embed.description += f"\nMinimum {MIN_GAMES} games per pair."
+            row = board[key]
+            if row.games >= MIN_GAMES:
+                title = f"🏆 #{i}  {names[key]}"
+                value = record_line(row)
+            else:
+                title = f"📊 {names[key]}"
+                value = f"{record_line(row)}\n{progress(row)[2:]}"
+            embed.add_field(name=title, value=value, inline=False)
         if not ranked:
-            embed.description += ("\nNo qualifying players. Try All Time or All Roles." if summary.games
-                                  else "\nNo eligible games. Older name-only rosters cannot verify player IDs.")
-            if board:
-                frequent = ranking(board, "frequent")[0]
-                embed.add_field(name=f"Most games · {names[frequent]}",
-                                value=record_line(board[frequent]), inline=False)
-        embed.set_footer(text=f"{len(ranked)} qualifying · Page {self.page + 1}/{pages}\n{COVERAGE}")
+            embed.description += ("\nNo visible players for this list." if not board else
+                                  "\nNo qualified pairs yet. Switch to All for provisional records."
+                                  if developing else "\nNo provisional pairs. Switch to All.")
+        embed.set_footer(text=f"{len(official)} qualifying · {len(developing)} provisional · Page {self.page + 1}/{pages}\n{COVERAGE}")
         self.button("Previous", lambda: setattr(self, "page", self.page - 1), disabled=self.page == 0)
         self.button("Next", lambda: setattr(self, "page", self.page + 1), disabled=self.page + 1 >= pages)
         return embed

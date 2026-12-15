@@ -34,6 +34,7 @@ from profile_accounts import ProfileLinkError, approve_profile, approved_profile
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
+from history_recovery_discord import register_history
 from relationship_discord import PlayerView, register_relationships
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
@@ -3690,6 +3691,13 @@ async def persist_queue_loop():
             now = time.monotonic()
             if ready_check and (now - last > 10 or not bot.is_ready()):
                 ready_check["uncertain"] = True
+            if ready_check and ready_check.get("policy"):
+                channel = bot.get_channel(queue_channel_id)
+                if not channel or channel.guild.unavailable:
+                    ready_check["uncertain"] = True
+                else:
+                    ready_check["eligible"].intersection_update(
+                        penalties.opportunity(channel, ready_check["roster"]))
             last = now
             save_queue_snapshot()
             if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
@@ -7249,6 +7257,7 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
 register_relationships(bot)
+register_history(bot)
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
