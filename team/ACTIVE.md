@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## cxal-ticket-peak-01 — Peak verification recovery
+- Owner and branch — @cxal-dev • cxal-dev/cxal-ticket-peak-01
+- Status and last update — In progress • 2026-12-15
+- Scope — ticketing.py peak controls, bot.py ticket edit listener, related tests and docs. Preserve staff review and rating limits.
+- Handoff — Regression checks and PR pending.
