@@ -76,4 +76,3 @@ if __name__ == "__main__":
             exercise()
         finally:
             control.execute(f"DROP SCHEMA {schema} CASCADE")
-

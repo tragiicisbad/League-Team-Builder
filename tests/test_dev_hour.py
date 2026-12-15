@@ -141,4 +141,3 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "state", return_value=(db.defaults(), None)), patch.object(db, "claim") as claim:
             await ui.process(self.guild)
         claim.assert_not_called()
-
