@@ -20,6 +20,8 @@ from membership import is_present
 from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
 from pcl_ratings import PeakProposal, ROLES
 from profile_accounts import approved_profile_url
+from opgg_profiles import league_of_graphs_url, parse_profile
+from ranked_history import simulated_history
 from rating_review import changes, checklist, label as rating_label, overall, missing_evidence, requires_review, validate_review
 from ticket_activity import restrict_staff_channel, setup_activity
 from ticket_intake import (add_review, ensure_intake, intake_display, mark_source, mark_verified, peak_evidence, save_submission,
@@ -357,7 +359,9 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
                 next_step += " Use a League of Legends profile showing your Riot ID and tagline."
         embed.add_field(name="Next step", inline=False, value=next_step)
     if links:
-        embed.add_field(name="Submitted profile", inline=False, value=profile_links(links[:1]))
+        first_links = profile_links(links[:1])
+        embed.add_field(name="Submitted profile", inline=False,
+                        value=first_links if len(first_links) <= 1024 else "Use View Profiles for the submitted account.")
     if len(links) > 1:
         embed.add_field(name="More profiles", value="Use **View Profiles** to see every submission.", inline=False)
     if reasons and not ratings:
@@ -377,8 +381,33 @@ def profile_links(profiles):
     rows = []
     for url, region, name, tag in profiles:
         label = discord.utils.escape_markdown(f"{name}#{tag}" if name else "Unresolved profile")
-        rows.append(f"[{label} ({region.upper()})]({url})")
+        graphs = league_of_graphs_url(url)
+        links = f"[{label} ({region.upper()}) · View OP.GG]({url})"
+        if graphs:
+            links += f" · [View League of Graphs]({graphs})"
+        rows.append(links)
     return "\n".join(rows)
+
+
+def add_account_links(view, url):
+    profile = parse_profile(url) if url else None
+    if profile is None:
+        return
+    view.add_item(discord.ui.Button(label="View OP.GG", url=profile.url))
+    graphs = league_of_graphs_url(profile.url)
+    if graphs:
+        view.add_item(discord.ui.Button(label="View League of Graphs", url=graphs))
+
+
+def profile_link_chunks(profiles):
+    chunk = ""
+    for line in profile_links(profiles).splitlines():
+        if chunk and len(chunk) + len(line) >= 1600:
+            yield chunk
+            chunk = ""
+        chunk += f"{line}\n"
+    if chunk:
+        yield chunk
 
 
 class PanelView(discord.ui.View):
@@ -551,6 +580,11 @@ class StaffOPGGModal(discord.ui.Modal):
                 await interaction.followup.send(view.service.error_message(exc), ephemeral=True)
                 return
             if context != view.context:
+                if view.history and (context[1] != view.context[1]
+                                     or (context[0] or {}).get("history_fixture") !=
+                                     (view.context[0] or {}).get("history_fixture")):
+                    view.history = view.proposal = view.tier = None
+                    view.ratings = {}
                 view.context = context
                 view.review = None
             view.refresh_controls()
@@ -606,6 +640,15 @@ class PeakRatingView(discord.ui.View):
         self.tier = None
         self.proposal = None
         self.lock = asyncio.Lock()
+        fixture = (context[0] or {}).get("history_fixture")
+        self.history = simulated_history(fixture) if test and fixture else None
+        if (self.history and self.history.status == "Historical peak confirmed" and context[0]
+                and not context[2] and len(context[1]) == 1 and context[1][0][2]):
+            peak = self.history.peak
+            self.tier = peak.tier
+            self.proposal = calculate_peak_proposal(self.target, context[0], peak.tier,
+                                                    division=peak.division, lp=peak.lp)
+            self.ratings = {lane.role: lane.rating for lane in self.proposal.lanes}
         self.refresh_controls()
 
     async def validate(self, interaction, control):
@@ -759,6 +802,10 @@ class PeakRatingView(discord.ui.View):
             self.action("Submit OP.GG", self.submit_opgg)
             if self.context[1] and hasattr(self.service, "approve_opgg"):
                 self.action("Approve Public OP.GG", self.approve_opgg)
+        profiles = self.context[1]
+        add_account_links(self, profiles[0][0] if profiles else player.get("approved"))
+        if len(profiles) > 1:
+            self.action("View All Accounts", self.all_accounts)
         cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
 
         async def cancel_selection(interaction):
@@ -771,6 +818,13 @@ class PeakRatingView(discord.ui.View):
 
         cancel.callback = cancel_selection
         self.add_item(cancel)
+
+    async def all_accounts(self, interaction, button):
+        if not await self.validate(interaction, button):
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        for chunk in profile_link_chunks(self.context[1]):
+            await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
 
     async def calculate(self, interaction, control, **peak):
         async with self.lock:
@@ -795,9 +849,24 @@ class PeakRatingView(discord.ui.View):
         if self.test:
             embed.title = "TEST MODE — " + embed.title
             embed.description = "Player: TestPlayer (fictional). Enter a peak to exercise the live calculator."
+        if self.history:
+            history = self.history
+            parts = [f"Simulated evidence · {history.status}", f"Window: {history.start} to {history.end} (UTC)"]
+            if history.current:
+                parts.append(f"Current Solo/Duo: {history.current.label}")
+            if history.peak:
+                parts.append(f"Highest observed: {history.peak.label} on {history.peak.day} · {history.source}")
+            if history.status != "Historical peak confirmed":
+                parts.append("Staff must confirm the qualifying peak manually.")
+            embed.add_field(name="Ranked History", value="\n".join(parts), inline=False)
+        elif profiles or (player or {}).get("approved"):
+            embed.add_field(name="Ranked History", value="Review the linked accounts and confirm the rolling Solo/Duo peak manually.",
+                            inline=False)
         label = lambda role: "Bot (ADC)" if role == "ADC" else role or "Not recorded"
         if profiles:
-            evidence = profile_links(profiles[:1])[:920]
+            evidence = profile_links(profiles[:1])
+            if len(evidence) > 780:
+                evidence = "Use the account buttons or View Profiles for the submitted URL."
             if len(profiles) > 1:
                 evidence += "\nReview every submitted account and use the highest qualifying peak."
             staff_urls = (player or {}).get("staff_profiles", ())
@@ -1110,9 +1179,11 @@ class TicketService:
                               staff_profile=staff_profile, override=bool(row and row[2]),
                               approved=approved)
         view = None if rendered.status == "closed" else self.ticket_view
-        if verified and view:
+        if view and (verified or any(row[0] for row in profiles)):
             view = TicketView(self)
-            view.peak.disabled = view.signup.disabled = view.staff_opgg.disabled = True
+            if verified:
+                view.peak.disabled = view.signup.disabled = view.staff_opgg.disabled = True
+            add_account_links(view, next((row[0] for row in profiles if row[0]), None))
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
             text = " ".join([f"<@{ticket.owner_id}>", *(role.mention for role in roles)]) if roles else None
@@ -1355,15 +1426,11 @@ class TicketService:
         links = [row for row in rows if row[0]]
         if not links:
             return "No supported OP.GG profiles have been recorded.", None
-        lines = profile_links(links).splitlines()
-        chunk = ""
-        for line in lines:
-            if len(chunk) + len(line) >= 1600:
-                await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
-                chunk = ""
-            chunk += f"{line}\n"
+        chunks = list(profile_link_chunks(links))
+        for chunk in chunks[:-1]:
+            await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=NO_MENTIONS, suppress_embeds=True)
         summary = "Review reasons: " + "; ".join(reasons) if reasons else "URLs received; ownership and historical peak are unconfirmed."
-        return f"{chunk}\n{summary}", None
+        return f"{chunks[-1]}\n{summary[:350]}", None
 
     def open_ticket_for_channel(self, guild_id, channel_id):
         if guild_id != self.config.guild_id:

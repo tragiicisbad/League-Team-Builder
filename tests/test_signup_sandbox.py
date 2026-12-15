@@ -139,6 +139,38 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles").fetchone(), (0,))
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_activity").fetchone(), (0,))
 
+    async def test_ranked_history_fixtures_only_prefill_with_complete_evidence(self):
+        for scenario in ("peak", "partial", "decay", "master", "providerdown"):
+            with self.subTest(scenario=scenario):
+                channel = await self.open(scenario)
+                welcome = channel.messages[self.session().welcome_id]
+                click = self.interaction(channel, welcome)
+                await welcome.view.peak.callback(click)
+                preview = click.followup.send.call_args.kwargs["view"]
+                self.addCleanup(preview.stop)
+                self.assertTrue(any(item.url and "leagueofgraphs.com" in item.url
+                                    for item in preview.children if isinstance(item, discord.ui.Button)))
+                self.assertIn("Simulated evidence", str(preview.embed().to_dict()))
+                if scenario in ("peak", "decay"):
+                    self.assertEqual(preview.proposal.peak_rank, "Platinum I")
+                    self.assertEqual(preview.ratings, dict(Top=1500, Jungle=1500, Mid=1900, ADC=1700, Support=1500))
+                    change = next(item for item in preview.children if getattr(item, "label", None) == "Change Peak")
+                    await change.callback(self.interaction(channel))
+                    self.assertIsNone(preview.proposal)
+                elif scenario == "master":
+                    self.assertEqual(preview.proposal.minimum_rating, 2800)
+                    self.assertEqual(preview.history.peak.lp, 401)
+                    self.assertFalse(preview.ratings)
+                else:
+                    self.assertIsNone(preview.proposal)
+                    self.assertTrue(any(isinstance(item, discord.ui.Select) for item in preview.children))
+                self.assertFalse(self.session().state.get("ratings"))
+                if scenario == "peak":
+                    await self.submit(channel, SECOND_EXAMPLE)
+                    latest = self.session()
+                    self.assertNotIn("history_fixture", self.sandbox.context(latest)[0])
+                await self.sandbox.clear(self.guild, self.admin.id)
+
     def test_arguments_and_scenarios(self):
         self.assertEqual(self.scenario()["roles"], ("Mid", "ADC", "Jungle"))
         self.assertEqual(self.scenario("TOP", "Jungle", "Support")["roles"], ("Top", "Jungle", "Support"))

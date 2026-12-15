@@ -24,6 +24,7 @@ from pcl_ratings import ROLES, RANK_RATINGS, rank_for_rating
 from discord.ext import commands
 from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url
+from opgg_profiles import league_of_graphs_url
 
 from database import (
     connect,
@@ -646,6 +647,9 @@ def build_edit_ratings_embed(member, player):
 
     url = approved_profile_url(member.id)
     embed.add_field(name="Approved OP.GG", value=url or "Not linked", inline=False)
+    graphs = league_of_graphs_url(url) if url else None
+    if graphs:
+        embed.add_field(name="Ranked account", value=f"[View League of Graphs]({graphs})", inline=False)
     embed.set_footer(text="Manual edits affect current rating/rank, but do not change Season Rating gained from games.")
     return embed
 
@@ -3969,6 +3973,9 @@ async def profile(ctx, member: discord.Member = None):
     if url:
         view = discord.ui.View()
         view.add_item(discord.ui.Button(label="View OP.GG", emoji="🔗", url=url))
+        graphs = league_of_graphs_url(url)
+        if graphs:
+            view.add_item(discord.ui.Button(label="View League of Graphs", url=graphs))
         await ctx.send(embed=embed, view=view)
     else:
         embed.add_field(name="OP.GG", value="Not linked", inline=True)
@@ -5557,6 +5564,11 @@ class EditRatingsView(discord.ui.View):
         except (TicketError, discord.HTTPException, psycopg.Error) as exc:
             message = TicketService.error_message(exc)
         await interaction.followup.send(message, ephemeral=True)
+
+    @discord.ui.button(label="Check Ranked History", style=discord.ButtonStyle.secondary, row=3)
+    async def history_button(self, interaction, button):
+        # Use the same private staff authorization and evidence snapshot as the calculator.
+        await self.peak_button.callback(interaction)
 
     @discord.ui.button(label="Manage OP.GG", emoji="🔗", style=discord.ButtonStyle.secondary, row=2)
     async def manage_opgg(self, interaction, button):
