@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-14 — 70xrightt-captains-07 — Show ranks without raw ratings in Captains Draft
+- By — @70xrightt • 974c4d6
+- Changed — Hide raw PCL ratings in draft player rows and menus while retaining rank labels, emoji and approved OP.GG links. Exact ratings still drive captain eligibility and the draft snapshot.
+- Verified — 161 Python tests, including 20 Captains Draft tests, frontend regression, compilation and Git diff validation passed.
+- Follow-up — Confirm draft rendering on desktop and mobile in an isolated Discord guild.
+
 ## 2026-12-14 — 70xrightt-captains-06 — Link approved OP.GG profiles in Captains Draft
 - By — @70xrightt • cc51c4e
 - Changed — Captains and available or drafted players show their publicly approved OP.GG profile alongside the draft rating. Each refresh rechecks approvals in one query. Lookup failures leave the draft usable.
