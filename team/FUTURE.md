@@ -35,6 +35,11 @@ The projects below are in delivery order within each priority group. Claim a pro
 ### Medium priority
 
 
+#### 70xrightt-stats-boards-01-history — Leaderboard history and additional views
+- Status — Planned follow-up to 70xrightt-stats-boards-01
+- Goal — Add season selection, reliable previous-season snapshots, weekly changes, most improved and current win streaks. Agree on improvement, tie rules and snapshot timing first.
+- Done when — Use authoritative stored history only. Preserve membership, privacy, official standings and title eligibility. Label or omit unavailable data.
+
 #### 70xrightt-queue-substitution-01 — Player Substitution System
 - Status — Planned
 - Priority — Medium

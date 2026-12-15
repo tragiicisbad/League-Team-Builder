@@ -10,6 +10,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-stats-boards-01 — Interactive leaderboard V1
+- By — @cxal-dev • Board claim d6f94fd
+- Changed — !leaderboard [page] and existing shortcuts show current overall or role ratings. Record filters use all season games. Requester controls, private rank lookup, approved OP.GG Solo/Duo labels and opt-in PCL player cards. No changes to official title calculations or automatic standings posts.
+- Setup — Keep DATABASE_URL and the existing PCL guild, Verified role and intents. Startup adds nullable players.pcl_profile_key. For links set WEBSITE_ENABLED=true and WEBSITE_PUBLIC_URL to the bot HTTPS origin. Sync the updated /sharehistory description once with SYNC_SLASH_COMMANDS=true. Players use /sharehistory share:True to publish name, rating, season record and role ratings, or False to invalidate the link. Existing sharing flags alone do not publish profiles.
+- Verified — 516 unit tests, including nine new tests, compilation and website frontend regression passed. Check PostgreSQL startup, Discord desktop/mobile rendering and published links on a test deployment.
+- Follow-up — 70xrightt-stats-boards-01-history
+
 ## 2026-12-15 — 70xrightt-voice-lobbies-acceptance-01 — Voice lobbies verified
 - By — @70xrightt • #115
 - Verified — The project owner confirmed live Discord voice lobby operation after the test-fill update.
