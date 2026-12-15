@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-secondary-fill-01 — Secondary Fill rating suggestions
-- Owner and branch — @70xrightt • 70xrightt-secondary-fill-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Peak proposals, staff rating preview and validation, regression tests and policy docs. Matchmaking stays unchanged.
-- Handoff — Verify standard and Fill deductions, review safeguards and peak changes.

@@ -40,7 +40,7 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             check([self.profile], ["No qualifying history"], "Unranked")
 
-    def test_master_floor_and_fill_manual(self):
+    def test_master_floor_and_secondary_fill_review(self):
         context = (self.player, [self.profile], [], 1)
         proposal = calculate_peak_proposal(7, self.player, "Master", lp=201)
         with self.assertRaises(ValueError):
@@ -48,9 +48,49 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(validate_review(context, 7, proposal, dict.fromkeys(ROLES, 2800), "Checked"), 2800)
         self.player["secondary_role"] = "Fill"
         fill = calculate_peak_proposal(7, self.player, "Gold", division="I")
+        self.assertEqual(validate_review(context, 7, fill, self.ratings, None), 1760)
         with self.assertRaises(ValueError):
-            validate_review(context, 7, fill, self.ratings, None)
-        self.assertEqual(validate_review(context, 7, fill, self.ratings, "Manual decision"), 1760)
+            validate_review((self.player, [self.profile], ["Conflict"], 1), 7, fill, self.ratings, None)
+        master = calculate_peak_proposal(7, self.player, "Master", lp=201)
+        self.assertFalse(master.lanes)
+        with self.assertRaises(ValueError):
+            validate_review(context, 7, master, dict.fromkeys(ROLES, 2800), None)
+
+    async def test_fill_preview_override_and_change_peak(self):
+        self.player["secondary_role"] = "Fill"
+        context = (self.player, [self.profile], (), 0)
+        service = NS(target=7, peak_context=AsyncMock(return_value=context), apply=AsyncMock())
+        view = PeakRatingView(service, None, 99, context)
+        self.addCleanup(view.stop)
+        click = NS(user=NS(id=99), response=NS(edit_message=AsyncMock(), send_modal=AsyncMock()))
+
+        async def select_peak(tier, division):
+            for index, value in enumerate((tier, division)):
+                item = view.children[index]
+                item._values = [value]
+                await item.callback(click)
+
+        def button(label):
+            return next(b for b in view.children if getattr(b, "label", None) == label)
+
+        await select_peak("Platinum", "IV")
+        preview = str(view.embed().to_dict())
+        self.assertIn("Platinum IV (1600)", preview)
+        self.assertEqual(preview.count("Gold II (1400)"), 4)
+        for label in ("Apply Ratings", "Apply & Verify"):
+            self.assertFalse(button(label).disabled)
+        await button("Adjust Ratings").callback(click)
+        modal = click.response.send_modal.call_args.args[0]
+        self.addCleanup(modal.stop)
+        self.assertEqual([item.default for item in modal.children], ["1400", "1400", "1600", "1400", "1400"])
+        modal.children[1]._value = "1350"
+        await modal.on_submit(click)
+        self.assertEqual(view.ratings["Jungle"], 1350)
+        await button("Change Peak").callback(click)
+        await select_peak("Iron", "III")
+        self.assertEqual(view.ratings, dict.fromkeys(ROLES, 0) | {"Mid": 100})
+        self.assertEqual(self.player["role_ratings"], dict.fromkeys(ROLES, 900))
+        service.apply.assert_not_awaited()
 
     async def test_private_editor_changes_and_expired_view(self):
         self.player["needs_evidence"] = False

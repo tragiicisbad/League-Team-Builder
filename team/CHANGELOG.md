@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-secondary-fill-01 — Secondary Fill peak suggestions
+- By — @70xrightt • Claim #112
+- Changed — Voluntary Secondary Fill keeps primary at peak and places all four other roles two divisions lower, including the avoided role, with an Iron IV floor. Staff can adjust before applying. Master+ and conflicting preferences still require review. Existing ratings and matchmaking are unchanged.
+- Verified — 505 Python tests, frontend checks, compilation and diff checks passed. No live Discord testing.
+- Follow-up — 70xrightt-onboarding-acceptance-01
+
 ## 2026-12-15 — 70xrightt-match-card-01 — Unified match history card
 - By — @70xrightt • Claim #108 • Builds on #109
 - Changed — One teal Components V2 container holds the match reference, mode, time, both rosters and victory buttons. The same post shows the winner, applicable signed changes and recorder after confirmation. Test matches and automatic results are labeled. Retries verify the match marker and protect finalized cards. The shared layout helper and unrelated panels are unchanged.

@@ -371,7 +371,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(view.is_finished())
 
     async def test_review_scenarios_and_stale_views_after_edit_and_reset(self):
-        for name, reason in (("multiple", "Multiple distinct"), ("unranked", "No qualifying"), ("fill", "Fill")):
+        for name, reason in (("multiple", "Multiple distinct"), ("unranked", "No qualifying"), ("fill", None)):
             channel = await self.open(name)
             session = self.session()
             welcome = channel.messages[session.welcome_id]
@@ -386,7 +386,8 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
                 division = view.children[1]
                 division._values = ["IV"]
                 await division.callback(self.interaction(channel))
-                self.assertIn(reason, view.proposal.review_reasons[0])
+                self.assertFalse(view.proposal.review_reasons)
+                self.assertEqual(list(view.ratings.values()), [0] * 5)
             else:
                 self.assertIn(reason, self.sandbox.context(session)[2][0])
 
