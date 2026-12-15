@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-achievements-01 — Cosmetic achievements and collectible titles
+- By — @70xrightt • 70xrightt-achievements-01
+- Changed — 115 goals, 101 titles, a fifth profile tab, private unlocks, an active-member board and guarded historical import. Public firsts default off. No changes to competitive rules or official results.
+- Verified — 322 Python tests, frontend regression, compilation, diff and disposable PostgreSQL checks. Tested identity reversal, concurrent backfill, season rollover, firsts, delivery failure and 50,000 fictional matches. Discord simulated only.
+- Follow-up — 70xrightt-achievements-acceptance-01 and 70xrightt-achievements-evidence-01. See [operations](../docs/achievement-administration.md) before deployment.
+
 ## 2026-12-15 — 70xrightt-history-bulk-recovery-01 — Quick Review and solo historical recovery
 - By — @70xrightt • 70xrightt-history-bulk-recovery-01
 - Changed — Added grouped recommendations, page approval, durable holds, private player search and audited self-confirmation for the server owner, Administrators and Customs Admin. Final recovery remains separate. Existing recovery tables are reused.

@@ -131,6 +131,16 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
+#### 70xrightt-achievements-acceptance-01 — Verify collection rollout in Discord
+- Status — Isolated desktop and mobile acceptance pending.
+- Goal — Check historical preview, private notifications, approved firsts, equipped titles, eligibility and reconciliation with fictional data.
+- Done when — Complete the [achievement walkthrough](../docs/achievement-administration.md#isolated-discord-acceptance). Production import and announcements require separate approval.
+
+#### 70xrightt-achievements-evidence-01 — Competitive progression evidence
+- Status — Deferred pending an approved evidence model.
+- Goal — Evaluate an earned-only rating ledger, archived eligibility, final standing rules and explicit captain assignments.
+- Done when — Confirm provenance and correction handling before enabling any of the [deferred goals](../docs/achievement-catalog.md#deferred). Keep existing ratings and captain policies unchanged.
+
 #### 70xrightt-stats-history-acceptance-01 — Validate private recovery and provisional relationships
 - Status — Isolated Discord acceptance pending.
 - Goal — Exercise staff DMs, Quick Review, solo self-confirmation, exclusions, private player selection, staged corrections, batch confirmation, revocation, rollover and provisional navigation with fictional data.

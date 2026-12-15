@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-achievements-01 — Achievements and collectible titles
-- Owner and branch — @70xrightt • 70xrightt-achievements-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Cosmetic catalog, projection, worker, player and admin views, profile integration, notifications, board, tests and docs. bot.py startup, commands and profile, database.py schema/rollover, relationship_discord.py navigation.
-- Handoff — No production backfill, deployment or competitive changes.
-
 ## 70xrightt-staff-dashboard-01 — Private interactive staff dashboard
 - Owner and branch — @70xrightt • 70xrightt-staff-dashboard-01
 - Status and last update — In progress • 2026-12-15
