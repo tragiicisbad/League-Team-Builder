@@ -1,8 +1,14 @@
 # PCL game voice lobbies
 
-**Verified in Discord** by the project owner on 2026-12-15 after [PR #115](https://github.com/tragiicisbad/League-Team-Builder/pull/115).
+The owner verified the original voice lobbies in Discord on 2026-12-15 after [PR #115](https://github.com/tragiicisbad/League-Team-Builder/pull/115).
 
 Voice starts disabled. Deploying this code only initializes storage and starts the worker. A Discord Administrator must confirm an enabled configuration. Only teams finalized after that confirmation can start new lobbies. Current games keep their saved destinations through cleanup. No team roles, audio capture, streaming capture or voice chat archiving are involved.
+
+## Watching a game
+
+Anyone in the server outside the match can open **Blue Team** or **Red Team**, join, and select a player's live stream. Spectators can hear live team comms and may see new messages while in the room. They can switch teams. They do not need the Verified role or a place in the queue. The bot never moves spectators into a game automatically.
+
+This change applies to balanced games and Captains Draft. On deployment, the bot also updates existing active rooms on its next permission check. Tell players before rollout that server members can listen. To refresh permissions sooner, staff can run `!repairvc` on the active game. Leave the category, General, server roles and private staff log unchanged. Verified is still used in General access checks.
 
 ## Before enabling
 
@@ -30,15 +36,15 @@ Open, Emerald and Diamond balanced queues create 🔵 Blue Team and 🔴 Red Tea
 
 With voice management enabled for the chosen mode, staff can use **Test** or `!addtestplayers` on a signup. The bot validates all ten slots and creates both real channels even when one or both teams have no human players. Only real participants receive member overrides and automatic movement from General. Simulated captains use the label **Test Captain**. Staff can finish a test draft through the existing test controls.
 
-Test results in #match-history start the configured recall timer without saving a competitive result. The queue snapshot retains the deadline until the worker can resume cleanup after a restart. Test games leave competitive ratings, standings, match history and Riot results unchanged. Real spectators and staff still return to General during cleanup.
+Test results in #match-history start the configured recall timer without saving a competitive result. The queue snapshot retains the deadline until the worker can resume cleanup after a restart. Test games leave competitive ratings, standings, match history and Riot results unchanged. Test games use the same spectator and cleanup rules as regular games.
 
 ### Movement and recall
 
 The same team post and dashboard show the movement deadline. Players can join their own room early. At movement, only current participants in General are eligible. The bot rechecks the source before each move. Disconnected players can join later. Returning to General or joining late does not trigger another move. Same-team role swaps leave voice assignments alone. Cross-team swaps revoke former grants and transfer affected occupants between the two managed rooms.
 
-Individual team grants permit speaking and streaming. Individual opposing denies override normal Verified and staff access. Verified spectators can switch freely, listen and watch. Channel overrides restrict speaking, video, streams, sounds, activity and text interaction. Staff spectators may speak. No server mute or deafen state changes. The website omits managed room IDs and channels with individual visibility overrides, including while Discord creation is being reconciled.
+Players can speak, stream and use chat on their own team. A player cannot view or connect to the other side, even with a non-admin staff role. Ordinary spectators cannot speak, broadcast, use soundboards, post or read chat history. Staff spectators can speak. Owners and Administrators bypass these restrictions. No server mute or deafen state changes. The website omits managed room IDs and channels with individual visibility overrides, including while Discord creation is being reconciled.
 
-A committed standard result starts recall. Staff use #match-history buttons or `!result` there. The dashboard links to that post. Automated tournament results also start recall. The result card and dashboard show the deadline. Failed and duplicate results do not start a new recall. Everyone still inside both rooms, including staff and spectators, returns to General. The worker closes access and checks occupancy before deleting each room. A confirmed queue termination or replacement starts cleanup without waiting for a result. Unlocking an active queue alone is not a termination. A rating rollback does not reopen finished rooms.
+A committed standard result starts recall. Staff use #match-history buttons or `!result` there. The dashboard links to that post. Automated tournament results also start recall. The result card and dashboard show the deadline. Failed and duplicate results do not start a new recall. The worker locks both rooms, then returns players and spectators to General. During final cleanup only, a spectator who cannot view or connect to General is disconnected from the closing room. A full or missing General, failed move or blocked player still triggers a retry. The bot deletes only empty managed rooms. A confirmed queue termination or replacement starts cleanup without waiting for a result. Unlocking an active queue alone is not a termination. A rating rollback does not reopen finished rooms.
 
 ## Staff reference
 
@@ -50,7 +56,7 @@ A committed standard result starts recall. Staff use #match-history buttons or `
 | `!move` | Move remaining eligible players from General now |
 | `!recall` | Cancel pending movement, return occupants and leave rooms open |
 | `!repairvc` | Recheck ownership and permissions, recreate confirmed missing rooms for an active game or retry cleanup |
-| `!resetvc` | Administrator preview of game, rooms and destination, then confirmed emergency cleanup |
+| `!resetvc` | Administrator preview of game, rooms and destination, then confirmed emergency cleanup. Spectators denied General disconnect. |
 
 The dashboard uses the same actions. **Cancel countdown** keeps rooms open for manual joining. **Restart countdown** schedules a new full delay. **Move now** consumes the pending timer. Select a specific game in Voice Management when several records are open. Interactive controls recheck current membership and permissions. Expired or changed previews require refreshing. Commands open private guild interactions so channel and role pickers work. Only the launcher or a brief acknowledgement appears in the invoking channel.
 
@@ -76,7 +82,7 @@ Use a separate bot, test guild, disposable database and consenting accounts. Fir
 
 1. Verify default-off behavior, setup denial for a moderator and missing-permission diagnostics. Confirm settings as an Administrator. Inspect desktop and mobile dashboard controls.
 2. Finalize balanced teams. Check both names, the single existing countdown post, staff panel and result buttons in #match-history only. Check that the public voice response has neither team nor spectators.
-3. Test a Verified spectator switching rooms, a staff spectator speaking, an unverified account and a staff participant denied the opposing room. Use non-Administrator accounts for restriction tests.
+3. Join both rooms and watch a live stream with and without Verified. Check that spectators can hear but cannot speak, broadcast, post or retrieve chat history. Test a staff spectator speaking and a staff player denied the opposing room. Confirm a spectator denied General disconnects only when the rooms close. Use non-Administrator accounts for restriction tests.
 4. Cancel, restart and let movement fire. Include an early join, one disconnected player and one player in another channel. Return someone to General and verify no second automatic move.
 5. Swap roles, then sides. Restart during a countdown. Verify one pair, original deadlines and correct access. Try manual recall, repair and a confirmed cancellation.
 6. Repeat with a confirmed Captains Draft. Verify the captain labels. Confirm Mayrams creates nothing. Record one manual result, then an isolated tournament result where configured. Verify one recall, spectator return and empty-only deletion.
