@@ -11,6 +11,7 @@ from discord.ext import commands
 
 import command_catalog as catalog
 import command_publication as publish
+import command_permissions as permissions
 from command_directory_store import Busy, journal
 import pcl_ui
 
@@ -21,7 +22,7 @@ async def admin(guild, app, uid):
     if not guild or guild.id != app.membership_guild_id():
         raise Unsafe("Use the configured PCL server.")
     member = await guild.fetch_member(uid)
-    if member.bot or not member.guild_permissions.administrator:
+    if member.id != uid or member.bot or not member.guild_permissions.administrator:
         raise Unsafe("Discord Administrator permission required.")
     return member
 
@@ -51,7 +52,7 @@ class Restricted(ui.View):
         try:
             await admin(i.guild, self.service.app, i.user.id)
             state = await self.service.read(i.guild)
-            if state.get("staff") != i.channel_id or state["roles"] != publish.roles(i.guild, self.service.app):
+            if state.get("staff") != i.channel_id or state["roles"] != publish.roles(i.guild, self.service.app, state.get("choices")):
                 raise Unsafe("Use the current staff directory.")
             channel = publish.validate(await i.guild.fetch_channel(i.channel_id), i.guild, state["roles"], "staff")
             if not any(slot.get("viewer") and slot.get("id") == i.message.id
@@ -84,17 +85,24 @@ class Console(ui.LayoutView):
         box.add_item(ui.TextDisplay("\n".join(channels + [
             f"**{status}** • {total} managed cards", f"Last sync {last} • Automatic updates "
             + ("on" if state.get("enabled") else "off")])))
+        if state.get("roles"):
+            mentions = " · ".join(f"<@&{rid}>" for rid in state["roles"])
+            box.add_item(ui.TextDisplay(f"**Player role · staff roles**  {mentions}\n" +
+                ("⚠️ Check permissions and synchronization" if state.get("error") else "✅ Effective permissions verified")))
         if state.get("plan"):
-            box.add_item(ui.TextDisplay("Setup interrupted. Reopen setup to review the destinations and resume."))
+            attempt = state.get("permission_attempt", {})
+            progress = attempt.get("status", "pending")
+            box.add_item(ui.TextDisplay(f"Setup interrupted · Permissions {progress}. "
+                                        "Reopen setup to review the current destinations and resume."))
         if inv.unknown:
             box.add_item(ui.TextDisplay("Unclassified  " + ", ".join(inv.unknown)[:1000]))
         box.add_item(ui.Separator())
         box.add_item(ui.ActionRow(self.action("Setup / destinations", "setup"),
                                   self.action("Preview changes", "preview"),
-                                  self.action("Diagnostics", "status")))
+                                  self.action("Review permissions", "review")))
         if channels:
             box.add_item(ui.ActionRow(self.action("Sync now", "refresh"), self.action("Repair", "repair"),
-                                      self.action("Verify permissions", "verify"),
+                                      self.action("Fix permissions", "setup"),
                                       self.action("Pause updates" if state.get("enabled") else "Resume updates", "toggle")))
 
         if dashboard:
@@ -107,20 +115,68 @@ class Console(ui.LayoutView):
 
     def setup(self, box, inv):
         plan = self.plan
-        role_names = " • ".join(f"<@&{rid}>" for rid in plan["roles"])
-        box.add_item(ui.TextDisplay(f"**Confirm roles**\n{role_names}\n"
-            "Verified and staff can read player commands. Staff only for staff commands. "
-            "No ordinary posting, threads, reactions, polls or uploads. Administrators bypass overrides."))
-        box.add_item(ui.TextDisplay("**Category**  " + (f"<#{plan['category']}>" if plan.get("category") else "Choose below")))
-        self.picker(box, "category", "Select category", discord.ChannelType.category)
-        for audience, name in publish.NAMES.items():
-            cid = plan.get(audience)
-            dest = f"<#{cid}>" if cid else "Create " + name
-            box.add_item(ui.TextDisplay(f"**{audience.title()}**  {dest}\n-# " +
-                " • ".join(sorted(inv.entries[audience]))[:600]))
-            self.picker(box, audience, f"Optional • select existing {audience} channel", discord.ChannelType.text)
-        box.add_item(ui.ActionRow(self.action("Confirm roles & publish", "publish", True),
-                                  self.action("Clear channel picks", "clear"), self.action("Cancel", "back")))
+        creating = plan["mode"] == "create"
+        names = (self.service.app.VERIFIED_ROLE_NAME, *self.service.app.STAFF_ROLE_NAMES)
+        labels = [f"{name} <@&{uid}>" if uid else f"{name} ⚠️ Select below"
+                  for name, uid in zip(names, plan["roles"])]
+        box.add_item(ui.TextDisplay("**Detected roles**\n" + " · ".join(labels) +
+            "\nVerified and staff can read player commands. Only staff read staff commands. "
+            "Discord Administrators bypass restrictions."))
+        for name in plan["ambiguous"]:
+            picker = ui.RoleSelect(placeholder=f"Multiple {name} roles • select the intended {name}")
+            picker.callback = lambda i, r=name, p=picker: self.run(i, "role:" + r, p.values[0].id)
+            box.add_item(ui.ActionRow(picker))
+        if creating:
+            category = plan.get("category")
+            box.add_item(ui.TextDisplay("**Create two new channels**\n" + " · ".join(publish.NAMES.values())
+                                         + (f" in <#{category}>" if category else "")))
+            self.picker(box, "category", "Select category for new channels", discord.ChannelType.category)
+        else:
+            for audience in publish.NAMES:
+                cid = plan.get(audience)
+                dest = f"<#{cid}>" if cid else "Choose an existing channel"
+                box.add_item(ui.TextDisplay(f"**{audience.title()} commands**  {dest}"))
+                self.picker(box, audience, f"Select {audience} channel", discord.ChannelType.text)
+
+        items = plan.get("review", {})
+        changes = False
+        issues = []
+        if items:
+            lines = ["**Effective permissions**"]
+            for name, item in items.items():
+                count = sum(1 for _ in permissions.differences(item, self.guild))
+                changes |= bool(count)
+                lines.append(f"{name.title()} · " + (f"🟡 {count} permission changes" if count else "✅ Read-only"))
+                if count and item["synced"] is not False:
+                    lines.append("⚠️ Category sync will disconnect if currently synced.")
+                if item["problem"]:
+                    issues.append(item["problem"])
+            box.add_item(ui.TextDisplay("\n".join(lines + (issues or ["✅ Bot access checked"]))))
+        if plan.get("error"):
+            box.add_item(ui.TextDisplay(plan["error"]))
+        row = ui.ActionRow()
+        if all(plan["roles"]) and not plan.get("error") and (items or creating and plan.get("category")):
+            label = "Create & Publish" if creating else "Fix Permissions & Publish" if changes else "Publish Directory"
+            if not issues:
+                row.add_item(self.action(label, "publish", True))
+            if items:
+                row.add_item(self.action("Review Changes", "details"))
+        row.add_item(self.action("Use existing channels" if creating else "Create new channels",
+                                 "setup" if creating else "create"))
+        row.add_item(self.action("Cancel", "back"))
+        box.add_item(row)
+
+    async def details(self, i, review):
+        pages = []
+        for name, item in review.items():
+            title = f"**{name.title()} commands** · <#{item['id']}>"
+            lines = list(permissions.differences(item, self.guild))
+            info = item["problem"] or "Bot access checked."
+            if lines and item["synced"] is not False:
+                info += " Changes break category sync if active. The parent stays unchanged."
+            for n in range(0, max(1, len(lines)), 16):
+                pages.append([title, info, "\n".join(lines[n:n+16]) or "Effective access is safe. No changes."])
+        await i.followup.send(view=Preview(self.service, i, pages), ephemeral=True, allowed_mentions=pcl_ui.NONE)
 
     def picker(self, box, key, title, kind):
         picker = ui.ChannelSelect(placeholder=title, channel_types=[kind])
@@ -140,16 +196,26 @@ class Console(ui.LayoutView):
                 self.stop()
                 return
             plan = copy.deepcopy(self.plan)
+            if action == "details":
+                await self.details(i, plan["review"])
+                return
+            if action == "review":
+                current = await self.service.read(self.guild)
+                if current.get("roles"):
+                    if publish.roles(self.guild, self.service.app, current.get("choices")) != current["roles"]:
+                        raise Unsafe("Directory roles changed. Use Fix permissions to review their replacements.")
+                    await self.details(i, await publish.review(self.guild, current))
+                    return
+                action = "setup"
             if selected:
-                plan[action] = selected
-                if action == "category":
-                    for a in publish.NAMES:
-                        plan.pop(a, None)
-            if action == "clear":
-                for a in publish.NAMES:
-                    plan.pop(a, None)
-            if action == "publish" and not plan.get("category"):
-                raise Unsafe("Choose a category before confirming.")
+                if action.startswith("role:"):
+                    name = action.split(":", 1)[1]
+                    role = self.guild.get_role(selected)
+                    if not role or role.name != name or role.managed or role.is_default():
+                        raise Unsafe(f"Select a server role named {name}.")
+                    plan["choices"][name] = selected
+                else:
+                    plan[action] = selected
             if action == "preview":
                 await self.service.preview(i, ["player", "staff", "restricted"])
                 return
@@ -186,6 +252,8 @@ class Directory:
     async def screen(self, i, action="status", *, plan=None, revision=None, new=False, dashboard=False):
         await admin(i.guild, self.app, i.user.id)
         note = ""
+        if action == "back":
+            action = "status"
         if action in ("publish", "toggle", "repair", "refresh", "verify", "status"):
             state = await self.sync(i.guild, action, plan, revision, i.user.id)
             if action in ("publish", "refresh", "repair"):
@@ -195,15 +263,25 @@ class Directory:
             plan = None
         else:
             state = await self.read(i.guild)
-            if action == "setup":
-                plan = dict(roles=publish.roles(i.guild, self.app),
-                            token=state.get("plan", {}).get("token", uuid.uuid4().hex))
-                for name in ("category", *publish.NAMES):
-                    cid = state.get("plan", {}).get(name) or state.get(name)
-                    if cid and await publish.fetch(i.guild, cid):
-                        plan[name] = cid
-            elif action == "back":
-                plan = None
+            if action in ("setup", "create"):
+                pending = state.get("plan", {})
+                plan = dict(mode="create" if action == "create" else "existing",
+                            choices=dict(pending.get("choices") or state.get("choices") or {}),
+                            token=uuid.uuid4().hex)
+                if action == "setup":
+                    for name in publish.NAMES:
+                        plan[name] = pending.get(name) or state.get(name)
+                elif pending.get("mode") == "create":
+                    plan.update({k: pending.get(k) for k in ("category", "token", *publish.NAMES)})
+            if plan is not None:
+                plan.pop("review", None)
+                plan.pop("error", None)
+                plan["roles"], plan["ambiguous"] = publish.resolve(i.guild, self.app, plan["choices"])
+                if plan["mode"] == "existing" and all(plan["roles"]) and all(plan.get(k) for k in publish.NAMES):
+                    try:
+                        plan["review"] = await publish.review(i.guild, plan)
+                    except Unsafe as exc:
+                        plan["error"] = str(exc)
         view = Console(self, i.guild, i.user.id, state, self.inventory(i.guild), plan=plan, note=note, dashboard=dashboard)
         send = i.followup.send if new else i.edit_original_response
         await send(view=view, allowed_mentions=pcl_ui.NONE, **({"ephemeral": True} if new else {}))
@@ -212,6 +290,8 @@ class Directory:
         async with self.lock, journal(guild.id) as (state, save):
             if actor is not None:
                 await admin(guild, self.app, actor)
+            if action in ("publish", "toggle") and actor is None:
+                raise Unsafe("Discord Administrator confirmation required.")
             if action in ("publish", "toggle") and revision != state.get("revision", 0):
                 raise Unsafe("Settings changed. Reopen the directory.")
             if action == "toggle":
@@ -282,6 +362,10 @@ class Directory:
 
     async def deleted(self, event):
         if self.managed.intersection(getattr(event, "message_ids", (getattr(event, "message_id", None),))):
+            self.wake.set()
+
+    async def member_roles(self, before, after):
+        if before.roles != after.roles and after.guild.id == self.app.membership_guild_id():
             self.wake.set()
 
     async def changed(self, *args):
@@ -363,7 +447,8 @@ def register(bot, app):
                     await ctx.send(view=Launch(service, ctx, action), delete_after=120,
                                    allowed_mentions=pcl_ui.NONE)
             except Exception as exc:
-                await ctx.send(safe(exc), delete_after=15, allowed_mentions=pcl_ui.NONE)
+                await ctx.send("Directory unavailable. Open !commandstatus for private diagnostics.",
+                               delete_after=15, allowed_mentions=pcl_ui.NONE)
 
     for action in ("setup", "refresh", "status", "repair", "preview"):
         install(action)
@@ -372,6 +457,7 @@ def register(bot, app):
         bot.add_listener(service.startup, event)
     for event in ("on_raw_message_delete", "on_raw_bulk_message_delete"):
         bot.add_listener(service.deleted, event)
+    bot.add_listener(service.member_roles, "on_member_update")
     for event in ("on_guild_channel_update", "on_guild_channel_delete", "on_guild_role_update",
                   "on_guild_role_delete", "on_guild_role_create"):
         bot.add_listener(service.changed, event)

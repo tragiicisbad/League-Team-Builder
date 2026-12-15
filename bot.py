@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import psycopg
 import riot_integration as riot
@@ -96,8 +97,6 @@ team_generation_lock = asyncio.Lock()
 tournament_service = None
 
 JOIN_EMOJI = "✅"
-STAFF_ROLE_NAMES = ["Customs Admin", "Moderator"]
-VERIFIED_ROLE_NAME = "Verified"
 GAMETIME_CHANNEL_NAME = "queues"
 QUEUE_TYPES = {"open":"Open - All Ranks", "emerald":"Emerald and Below", "diamond":"Diamond and Up", "mayram":"Mayrams"}
 QUEUE_TYPES["captains"] = "Captains Draft"

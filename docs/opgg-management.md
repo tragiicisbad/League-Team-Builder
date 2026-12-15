@@ -10,7 +10,7 @@ Use a private staff channel for commands that contain profile URLs. Staff approv
 | `!removeopgg @Player` | Review the current link in a private confirmation before clearing the public association. |
 | `!opgg @Player` or `!opgg` | View a player's approved account or your own. The result includes League of Graphs where supported. |
 
-Management commands use the existing Discord Administrator permission or the **Customs Admin** or **Moderator** roles. The bot rechecks authority before saving. Another staff member must manage a staff player's own profile. Enable DMs from the server to receive management interfaces. CSV import in DMs uses the configured PCL guild or a single unambiguous staff guild when no guild is configured. The tracker checks the **Verified** role, current Discord membership, departure records, and registration. The bot already uses the Server Members intent.
+Management commands use the existing Discord Administrator permission or the **Admin** or **Moderator** roles. The bot rechecks authority before saving. Another staff member must manage a staff player's own profile. Enable DMs from the server to receive management interfaces. CSV import in DMs uses the configured PCL guild or a single unambiguous staff guild when no guild is configured. The tracker checks the **Verified** role, current Discord membership, departure records, and registration. The bot already uses the Server Members intent.
 
 ## Import workflow
 

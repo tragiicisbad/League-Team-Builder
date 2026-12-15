@@ -21,7 +21,7 @@ Additional suites cover queue generation and penalties, result buttons, history,
 
 ## Discord acceptance still required
 
-1. In a separate test guild, create Moderator, Customs Admin, configured support, Verified and ordinary test roles. Use two staff accounts and one ordinary account. Check that ordinary members cannot open the dashboard and nonadministrators cannot run setup commands.
+1. In a separate test guild, create Moderator, Admin, configured support, Verified and ordinary test roles. Use two staff accounts and one ordinary account. Check that ordinary members cannot open the dashboard and nonadministrators cannot run setup commands.
 2. Try a public destination, a category-synced public channel, a nonstaff role override, a direct member allow and each missing bot permission. No sensitive content should appear. Test private creation, existing selection, cancellation and replacement. Validate the destination before confirming.
 3. Publish twice, refresh concurrently, reconnect and restart. Check one live panel with working controls. Delete the managed post and observe recovery. Delete a fixture channel and confirm no fallback. Temporarily expose a fictional channel and check redaction. Remove and restore bot permissions. Disable, restart and republish.
 4. Navigate simultaneously on desktop and mobile. Test DM refusal, modal expiry, loss of staff role during confirmation, revoked channel visibility, cross-server denial and repeated clicks. Confirm private navigation leaves the shared post unchanged.

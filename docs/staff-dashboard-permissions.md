@@ -1,8 +1,8 @@
 # Staff dashboard permissions and audit
 
-The configured PCL guild is the only supported guild. The server owner has effective Discord Administrator permissions. Customs Admin and Moderator are the established named staff roles. Membership, a player registration or Verified alone grants no dashboard access.
+The configured PCL guild is the only supported guild. The server owner has effective Discord Administrator permissions. Admin and Moderator are the established named staff roles. Membership, a player registration or Verified alone grants no dashboard access.
 
-| Operation | Moderator | Customs Admin | Owner or Discord Administrator |
+| Operation | Moderator | Admin | Owner or Discord Administrator |
 | --- | --- | --- | --- |
 | Open panel, operational data and private navigation | Yes | Yes | Yes |
 | Queue, results, swaps, standings and supported player edits | Existing staff rules | Existing staff rules | Existing staff rules |

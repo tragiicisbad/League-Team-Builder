@@ -8,7 +8,7 @@ from discord import app_commands
 
 import pcl_ui
 
-PLAYER, STAFF, ADMIN, CUSTOMS, PRIVATE, OMIT = "player", "staff", "administrator", "customs", "restricted", "excluded"
+PLAYER, STAFF, ADMIN, NAMED_ADMIN, PRIVATE, OMIT = "player", "staff", "administrator", "named_admin", "restricted", "excluded"
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ forgive|Preview forgiveness of a strike.|@player
 clearcooldown|Clear an automatic cooldown without forgiving strikes.|@player
 resolvequeuereview|Review a mandatory queue restriction.|@player
 """)
-    group("seasonal_title_admin", "Season Administration", CUSTOMS, """
+    group("seasonal_title_admin", "Season Administration", NAMED_ADMIN, """
 seasonalstatus|Inspect seasonal title status.
 seasonalpreview|Preview title holders privately.
 seasonalaudit|Audit seasonal titles or a specific player.|@player
@@ -144,7 +144,7 @@ repairvc|Reconcile managed rooms and access.
     group("staff_dashboard", "Administration", STAFF,
           "staffpanel|Open privately. Administrator Only for setup, publish, status, refresh, diagnose and disable.||status")
     group("command_directory", "Administration", ADMIN, """
-commandsetup|Choose or change directory destinations.
+commandsetup|Preview permissions and publish the command directories.
 commandrefresh|Synchronize both command channels now.
 commandstatus|Review configuration, permissions and health.
 commandrepair|Reconcile managed cards and identify missing channels.
@@ -158,7 +158,7 @@ clearhistory|Clear active match history.|Staff · immediate
 resetallratings|Reset ratings, lane ratings and records for all players. Clear the queue.|Staff · immediate
 convertratingscale|Convert old 5v5 ratings once and clear the queue.|CONFIRM|Staff · requires CONFIRM
 season2ratings|Round lane ratings down, recompute overall, reset records and clear the queue.|Staff · immediate
-seasonrollover|Archive the season, reset progression and clear active games.|Season 1|Customs Admin or Administrator · private confirmation with eligible games
+seasonrollover|Archive the season, reset progression and clear active games.|Season 1|Admin role or Discord Administrator · private confirmation with eligible games
 fullseasonreset|Clear matches and queues and reset all player ratings and records.|Staff · immediate
 factoryreset|Erase registrations, ratings, matches, season archives and betting data.|CONFIRM|Staff · requires CONFIRM
 removeplayer|Delete one saved registration by mention, ID or exact name.|@player|Staff · immediate
@@ -173,7 +173,7 @@ clearqueue|Remove active and waiting players and the signup post.|Staff · immed
           "bulkopgg|Import multiple account associations from pasted rows or CSV.|Staff · review and apply preview")
     group("history_recovery_discord", "Restricted Administration", PRIVATE,
           "historyaudit|Audit historical identity mappings. Aliases preview recovery, log or undo.||"
-          "Customs Admin or Administrator · private review and confirmation for writes · guarded batch undo available")
+          "Admin role or Discord Administrator · private review and confirmation for writes · guarded batch undo available")
 
 
 @dataclass
@@ -203,7 +203,7 @@ def discover(bot, *, guild=None, tickets=False, riot=None):
         name = prefix + cmd.qualified_name
         doc = cmd.extras.get("directory")
         chain = [cmd, *getattr(cmd, "parents", [])]
-        if not (isinstance(doc, Reference) and doc.access in (PLAYER, STAFF, ADMIN, CUSTOMS, PRIVATE, OMIT)
+        if not (isinstance(doc, Reference) and doc.access in (PLAYER, STAFF, ADMIN, NAMED_ADMIN, PRIVATE, OMIT)
                 and isinstance(doc.category, str) and doc.category.strip()
                 and isinstance(doc.description, str) and doc.description.strip()
                 and isinstance(doc.examples, tuple) and all(isinstance(e, str) for e in doc.examples)
@@ -237,7 +237,7 @@ def discover(bot, *, guild=None, tickets=False, riot=None):
             unknown.append(name)
             continue
         invocation = (name + " " + signature).strip()
-        label = {ADMIN: " · **Administrator Only**", CUSTOMS: " · **Customs Admin or Administrator**"}.get(doc.access, "")
+        label = {ADMIN: " · **Administrator Only**", NAMED_ADMIN: " · **Admin role or Discord Administrator**"}.get(doc.access, "")
         lines = [f"`{invocation}`{label}", doc.description]
         parent = cmd.qualified_name[:-len(cmd.name)]
         aliases = [alias for alias in getattr(cmd, "aliases", ()) if bot.get_command(parent + alias) is cmd]

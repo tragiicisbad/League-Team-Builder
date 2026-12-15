@@ -212,7 +212,7 @@ class Guild:
         self.owner = Member(30, "Test Owner")
         self.staff = Member(31, "Support One", self.staff_role)
         self.other_staff = Member(32, "Support Two", self.staff_role)
-        self.outsider = Member(33, "Outsider", Role(21, "Customs Admin"))
+        self.outsider = Member(33, "Outsider", Role(21, "Admin"))
         self.admin = Member(34, "Admin", admin=True)
         self.me = Member(35, "Bot")
         self.members = {member.id: member for member in (self.owner, self.staff, self.other_staff, self.outsider, self.admin)}
