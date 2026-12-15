@@ -10,6 +10,7 @@ import discord
 import psycopg
 
 import opgg_submissions as intake
+import self_management
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, change_public_profile, setup_approved_profiles
 from test_opgg_management import ManagementConnection, ManagementCursor
 from ticket_activity import setup_activity
@@ -76,6 +77,26 @@ class SubmissionStorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ProfileLinkError, "pending"):
                 intake.submit_account(42, uid, url, True)
         self.assertIsNone(intake.get_submission(42, player_id=2))
+
+    def test_admin_self_review_requires_scoped_proof_and_remains_single_use(self):
+        self.enable()
+        intake.submit_account(42, 1, URL, True)
+        pending = intake.get_submission(42, player_id=1)
+        for invalid in (None, True, self_management.SelfGrant(41, 1), self_management.SelfGrant(42, 2)):
+            with self.assertRaises(ProfileLinkError):
+                intake.review_account(pending, 1, approve=True, proof=invalid)
+        proof = self_management.grant(SimpleNamespace(id=42, owner_id=1), SimpleNamespace(id=1))
+        intake.review_account(pending, 1, approve=True, proof=proof)
+        self.assertEqual(approved_profile_url(1), URL)
+        with self.assertRaises(ProfileLinkError):
+            intake.review_account(pending, 1, approve=True, proof=proof)
+        with self.assertRaises(ProfileLinkError):
+            change_public_profile(1, 1, URL, OTHER, 42)
+        change_public_profile(1, 1, URL, OTHER, 42, proof=proof)
+        change_public_profile(1, 1, OTHER, None, 42, proof=proof)
+        with self.connect() as db:
+            events = db.execute("SELECT details FROM ticket_activity").fetchall()
+        self.assertEqual(sum("Administrative self-action" in d for d, in events), 4)
 
     def test_reject_retry_approve_remove_and_preserve_player_information(self):
         self.enable()
@@ -216,7 +237,7 @@ class SubmissionDiscordTests(unittest.IsolatedAsyncioTestCase):
             approve.assert_not_called()
             self.service.verified_member.side_effect = None
             await self.service.resolve(self.guild, submission, 99, approve=True)
-            approve.assert_called_once_with(submission, 99, approve=True, reason=None)
+            approve.assert_called_once_with(submission, 99, approve=True, reason=None, proof=None)
         member.remove_roles.assert_awaited_once_with(self.role, reason="Public OP.GG approved")
         member.add_roles.assert_not_awaited()
 

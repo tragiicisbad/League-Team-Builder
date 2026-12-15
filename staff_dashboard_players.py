@@ -148,12 +148,16 @@ async def player(page, i, uid):
 
         async def apply(k):
             fresh = await guild.fetch_member(uid)
-            await page.guard(k)
+            actor = await page.guard(k)
+            if not self_mgmt.allowed(guild, actor, uid, a.is_admin_member):
+                raise Denied("Self-management requires an administrator.")
             if preferences(a.get_player(uid)) != previous or a.awaiting_return(uid, fresh):
                 raise Denied("Preferences changed or a return review is required.")
-            if not a.update_player_role_preferences_manual(uid, *values):
+            updated = a.apply_player_edit(guild, actor, uid, k.id, "Role preferences updated",
+                                          a.update_player_role_preferences_manual, *values, recalculate=True)
+            if not updated:
                 raise Denied("Registration unavailable.")
-            overall = a.update_overall_rating_from_selected_roles(uid)
+            overall = updated["rating"]
             rank_synced = await a.sync_member_rank_role(fresh, overall)
             synced = await a.sync_member_primary_queue_role(fresh, values[0])
             a.refresh_player_in_queues(uid)
@@ -162,7 +166,7 @@ async def player(page, i, uid):
         await page.confirm(j, "roles", f"<@{uid}> · {' / '.join(previous)} → {' / '.join(values)}",
                            apply, uid, previous)
 
-    if uid != page.actor:
+    if uid != page.actor or self_mgmt.grant(guild, await page.guard(i)):
         page.button("Ratings & peak rank", edit, 2)
         page.form("Role preferences", list(zip(("Primary", "Secondary", "Avoid"), previous)), change, 2)
         tracker = links.MissingTracker(guild, page.actor, a.is_admin_member, a.VERIFIED_ROLE_NAME)

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from database import membership_guild_id
+from pcl_roles import ADMIN_ROLE_NAME
 
 
 @dataclass(frozen=True)
@@ -20,8 +21,9 @@ def grant(guild, actor):
             or membership_guild_id() not in (None, guild.id)):
         return None
     if (actor.id == getattr(guild, "owner_id", None)
-            or actor.guild_permissions.administrator is True
-            or any(role.name == "Admin" and role.id != guild.id for role in actor.roles)):
+            or getattr(getattr(actor, "guild_permissions", None), "administrator", False) is True
+            or any(getattr(role, "name", None) == ADMIN_ROLE_NAME and role.id != guild.id
+                   for role in getattr(actor, "roles", ()))):
         return SelfGrant(guild.id, actor.id)
     return None
 
@@ -34,7 +36,9 @@ def allowed(guild, actor, target, ordinary_check):
     return ordinary_check(actor)
 
 
-async def fresh_grant(guild, actor_id):
+async def fresh_grant(guild, actor_id, target=None):
+    if target is not None and target != actor_id:
+        return None
     member = await guild.fetch_member(actor_id)
     return grant(guild, member) if member.id == actor_id else None
 
@@ -42,3 +46,8 @@ async def fresh_grant(guild, actor_id):
 def authorized(proof, guild_id, target):
     return isinstance(proof, SelfGrant) and proof.covers(guild_id, target)
 
+
+def audit(actor, target):
+    if actor != target:
+        return {}
+    return {"Administrative self-action": "Yes", "Administrator": f"<@{actor}>", "Target": f"<@{target}>"}

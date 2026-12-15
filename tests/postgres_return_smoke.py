@@ -116,6 +116,8 @@ async def exercise(clock):
             await returning.act(service, click, ticket, case(), "approve")
     assert not guild.owner.roles
     retry = case()
+    guild.owner_id = owner
+    click.user = guild.owner
     outcomes = await asyncio.gather(*(returning.act(service, click, ticket, retry, "approve")
                                       for _ in range(2)), return_exceptions=True)
     assert sum(isinstance(result, TicketError) for result in outcomes) == 1, outcomes
@@ -124,6 +126,9 @@ async def exercise(clock):
     await completion.tick(service, guild)
     with database.connect() as db:
         job = completion.load(db, ticket)
+        assert job.moderator == owner
+        assert db.execute("""SELECT details::jsonb->>'Administrative self-action' FROM ticket_activity
+            WHERE title='Returning player approved'""").fetchone() == ("Yes",)
         assert job.deadline == clock.return_value + 300
         assert "Welcome Back" in pcl_ui.text(channel.messages[job.message_id])
         assert not state.blocked(db, 10, owner)
@@ -133,6 +138,8 @@ async def exercise(clock):
             assert len(database.get_leaderboard()) == 1
         assert db.execute("SELECT profile_url FROM approved_opgg_profiles").fetchone() == (url,)
         assert db.execute("SELECT count(*) FROM ticket_activity WHERE title='Verification successfully recovered'").fetchone() == (1,)
+    click.user = guild.staff
+    guild.owner_id = None
     clock.return_value += 301
     await completion.tick(service, guild)
     assert len(guild.channels[13].uploads) == 1 and channel.id not in guild.channels

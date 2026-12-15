@@ -5,6 +5,7 @@ import logging
 from uuid import uuid4
 
 from database import connect
+import self_management as self_mgmt
 from opgg_profiles import parse_profile
 from ticket_activity import record_event
 
@@ -82,12 +83,12 @@ def approved_profile_urls(player_ids):
     return {uid: url for uid, raw_url in rows if (url := _validated_public_profile_url(raw_url))}
 
 
-def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, conn=None):
+def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, conn=None, proof=None, ticket_id=None):
     profile = parse_profile(url.strip())
     if not profile or not profile.name:
         raise ProfileLinkError("Enter a supported OP.GG League of Legends profile with a Riot ID and tagline.")
-    if player_id == staff_id:
-        raise ProfileLinkError("Another staff member must approve your own public profile.")
+    if player_id == staff_id and not self_mgmt.authorized(proof, guild_id, player_id):
+        raise ProfileLinkError("Self-approval requires an administrator.")
     name, tag = profile.name.lower(), profile.tag.lower()
     with (connect() if conn is None else nullcontext(conn)) as conn:
         lock_account_links(conn)
@@ -116,28 +117,29 @@ def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, co
         if guild_id is not None:
             record_event(conn, f"public-opgg:{uuid4().hex}", guild_id,
                          "Public OP.GG profile replaced" if row else "Public OP.GG profile approved",
-                         {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
+                         {**self_mgmt.audit(staff_id, player_id), "Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
+                          **({"Ticket": str(ticket_id)} if ticket_id else {}),
                           "Previous": visible_previous or "None available", "Profile": profile.url})
     logging.info("Staff %s approved public OP.GG profile for player %s", staff_id, player_id)
     return profile.url
 
 
-def change_public_profile(player_id, staff_id, expected, url, guild_id):
+def change_public_profile(player_id, staff_id, expected, url, guild_id, *, proof=None):
     """Apply an explicitly reviewed change against the exact saved association."""
-    if player_id == staff_id:
-        raise ProfileLinkError("Another staff member must manage your own public profile.")
+    if player_id == staff_id and not self_mgmt.authorized(proof, guild_id, player_id):
+        raise ProfileLinkError("Self-management requires an administrator.")
     with connect() as conn:
         lock_account_links(conn)
         if stored_public_profile(conn, player_id) != expected:
             raise ProfileLinkError("The public profile changed. Open a new review before saving.")
         previous = _validated_public_profile_url(expected)
         if url is not None:
-            return approve_profile(player_id, staff_id, url, previous, guild_id=guild_id, conn=conn)
+            return approve_profile(player_id, staff_id, url, previous, guild_id=guild_id, conn=conn, proof=proof)
         conn.execute("DELETE FROM approved_opgg_profiles WHERE discord_id = %s", (player_id,))
         # An empty destination records a removal using the existing non-null audit column.
         conn.execute("""INSERT INTO approved_opgg_profile_audit
             (discord_id, approved_by, previous_url, profile_url) VALUES (%s, %s, %s, '')""",
                      (player_id, staff_id, expected))
         record_event(conn, f"public-opgg:{uuid4().hex}", guild_id, "Public OP.GG profile removed",
-                     {"Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
+                     {**self_mgmt.audit(staff_id, player_id), "Player": f"<@{player_id}>", "Staff": f"<@{staff_id}>",
                       "Previous": previous or "Invalid saved link"})

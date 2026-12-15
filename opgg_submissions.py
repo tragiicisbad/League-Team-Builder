@@ -219,26 +219,29 @@ def submit_account(guild_id, player_id, url, consent):
     return row[0]
 
 
-def review_account(submission, reviewer_id, *, approve, reason=None):
-    if reviewer_id == submission.player_id:
+def review_account(submission, reviewer_id, *, approve, reason=None, proof=None):
+    if reviewer_id == submission.player_id and not self_mgmt.authorized(proof, submission.guild_id, reviewer_id):
         raise ProfileLinkError("Another staff member must review your submission.")
     with connect() as conn:
         lock_account_links(conn)
         row = conn.execute("""SELECT status, consent FROM opgg_player_submissions
-            WHERE id = %s AND guild_id = %s FOR UPDATE""", (submission.id, submission.guild_id)).fetchone()
+            WHERE id = %s AND guild_id = %s AND player_id = %s AND url = %s FOR UPDATE""",
+                           (submission.id, submission.guild_id, submission.player_id, submission.url)).fetchone()
         if not row or row != ("pending", True):
             raise ProfileLinkError("This submission has already been resolved.")
         if approved_profile_url(submission.player_id, conn):
             raise ProfileLinkError("An approved account is already linked. This submission can no longer change it.")
         if approve:
             approve_profile(submission.player_id, reviewer_id, submission.url, None,
-                            guild_id=submission.guild_id, conn=conn)
+                            guild_id=submission.guild_id, conn=conn, proof=proof)
         status = "approved" if approve else "rejected"
         conn.execute("""UPDATE opgg_player_submissions SET status = %s, reviewer_id = %s, reason = %s,
             reviewed_at = CURRENT_TIMESTAMP, render_pending = TRUE, notification_pending = TRUE WHERE id = %s""",
                      (status, reviewer_id, reason, submission.id))
         record_event(conn, f"opgg-submission:{submission.id}:{status}", submission.guild_id,
-                     f"OP.GG submission {status}", {"Player": f"<@{submission.player_id}>",
+                     f"OP.GG submission {status}", {**self_mgmt.audit(reviewer_id, submission.player_id),
+                                                     "Previous": "Pending", "Updated": status,
+                                                     "Player": f"<@{submission.player_id}>",
                                                      "Reviewer": f"<@{reviewer_id}>"})
 
 
@@ -496,7 +499,7 @@ class SubmissionService:
     async def actor(self, guild, actor_id, *, administrator=False):
         actor = await guild.fetch_member(actor_id)
         allowed = actor.guild_permissions.administrator if administrator else self.is_staff(actor)
-        if not allowed or actor.bot:
+        if not allowed or actor.bot or actor.id != actor_id:
             raise ProfileLinkError("You do not have permission for this OP.GG action.")
         return actor
 
@@ -707,11 +710,11 @@ class SubmissionService:
         if interaction.channel_id != panel.review_id or interaction.message is None:
             raise ProfileLinkError("Use the current private staff review message.")
         await self.check_review_channel(guild, panel)
-        await self.actor(guild, interaction.user.id)
+        actor = await self.actor(guild, interaction.user.id)
         submission = await asyncio.to_thread(get_submission, guild.id, message_id=interaction.message.id)
         if not submission or submission.status != "pending" or submission.review_channel_id != panel.review_id:
             raise ProfileLinkError("This review is no longer pending.")
-        if interaction.user.id == submission.player_id:
+        if interaction.user.id == submission.player_id and not self_mgmt.grant(guild, actor):
             raise ProfileLinkError("Another staff member must review your submission.")
         return submission
 
@@ -720,8 +723,11 @@ class SubmissionService:
         await self.check_review_channel(guild, panel)
         if approve:
             await self.verified_member(guild, submission.player_id)
-        await self.actor(guild, actor_id)
-        await asyncio.to_thread(review_account, submission, actor_id, approve=approve, reason=reason)
+        if submission.guild_id != guild.id:
+            raise ProfileLinkError("Open the current review in the correct server.")
+        actor = await self.actor(guild, actor_id)
+        proof = self_mgmt.grant(guild, actor) if actor_id == submission.player_id else None
+        await asyncio.to_thread(review_account, submission, actor_id, approve=approve, reason=reason, proof=proof)
         self.changed(guild.id)
         if approve:
             # The worker retries role and panel updates independently of the approval.

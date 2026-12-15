@@ -123,7 +123,7 @@ def save_ratings(conn, context, ticket, actor, guild, source, proposal, ratings,
         adc_rating=%s, support_rating=%s, rating=%s WHERE discord_id=%s""",
         (*(ratings[r] for r in ROLES), total, target))
     automatic = {lane.role: lane.rating for lane in proposal.lanes}
-    details = {"Player": f"<@{target}> ({target})", "Staff": f"<@{actor}>", "Source": source,
+    details = {**self_mgmt.audit(actor, target), "Player": f"<@{target}> ({target})", "Staff": f"<@{actor}>", "Source": source,
                "Ticket": str(ticket.id) if ticket else "None", "Peak": proposal.peak_rank or "Manual",
                "Ratings": changes(before["role_ratings"], ratings),
                "Overall": f"{before['rating']} → {total}",
@@ -233,7 +233,7 @@ class RatingApplication:
                         (self.target, ticket.id if ticket else 0, profile.identity, profile.original,
                          profile.url, profile.region, profile.name, profile.tag, actor)).rowcount
                     if added:
-                        details = {"Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
+                        details = {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
                                    "Source": self.source, "Profile": profile.url}
                         if ticket:
                             ticket_event(conn, ticket, f"staff-profile:{profile.identity}", "OP.GG submitted by staff", details)
@@ -263,7 +263,8 @@ class RatingApplication:
                     raise TicketError("Submit this profile as evidence before approving it for public use.")
                 try:
                     approve_profile(self.target, interaction.user.id, profile.url, expected[0]["approved"],
-                                    guild_id=self.guild_id, conn=conn, proof=self_mgmt.grant(interaction.guild, actor))
+                                    guild_id=self.guild_id, conn=conn, proof=self_mgmt.grant(interaction.guild, actor),
+                                    ticket_id=ticket.id if ticket else None)
                 except ProfileLinkError as exc:
                     raise TicketError(str(exc)) from exc
             with connect() as conn:
@@ -319,7 +320,7 @@ class RatingApplication:
                     complete_verified(conn, ticket, actor)
                 key = f"ticket:{ticket.id}:verified" if ticket else uuid4().hex
                 record_event(conn, key, self.guild_id, "Verification completed",
-                             {"Player": f"<@{self.target}> ({self.target})", "Staff": f"<@{actor}>",
+                             {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}> ({self.target})", "Staff": f"<@{actor}>",
                               "Source": self.source, "Ticket": str(ticket.id) if ticket else "None"})
         if ticket:
             await self.tickets.signup_saved(self.target)
@@ -349,7 +350,7 @@ class RatingApplication:
                     if player.get("pending"):
                         record_event(conn, player["pending"] + ":superseded", self.guild_id,
                                      "Pending rating sync superseded after data change",
-                                     {"Player": f"<@{self.target}>", "Staff": f"<@{actor}>"})
+                                     {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>"})
                         conn.execute("DELETE FROM pending_rating_sync WHERE operation=%s", (player["pending"],))
                         for field in ("pending", "retry", "pending_verify"):
                             player.pop(field)
@@ -370,7 +371,7 @@ class RatingApplication:
                 try:
                     with connect() as conn:
                         record_event(conn, key + ":failed", self.guild_id, "Rating sync needs retry",
-                                     {"Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
+                                     {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
                                       "Source": self.source, "Ticket": payload["details"]["Ticket"],
                                       "Failure": type(exc).__name__, "Verification": "Unconfirmed" if verify else "Unchanged"})
                 except psycopg.Error:
@@ -403,6 +404,7 @@ class RatingApplication:
             if payload["verify"]:
                 complete_verified(conn, ticket, actor)
         details = payload["details"]
+        details.update(self_mgmt.audit(actor, self.target))
         details["Completed by"] = f"<@{actor}>"
         if payload["verify"]:
             details["Verification"] = "Verified"

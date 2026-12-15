@@ -33,7 +33,7 @@ import psycopg
 import riot_integration as riot
 import return_state
 from membership import MembershipMonitor, reconcile_member
-from ticket_activity import setup_activity
+from ticket_activity import setup_activity, record_event
 from ticketing import TicketConfig, TicketError, TicketService, open_peak_rating
 from rating_application import RatingApplication
 from signup_sandbox import SignupSandbox, parse_test_scenario
@@ -578,8 +578,8 @@ def role_column(role):
     }[role]
 
 
-def update_player_rank_manual(discord_id, rank, rating):
-    conn = connect()
+def update_player_rank_manual(discord_id, rank, rating, *, transaction=None):
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -589,14 +589,15 @@ def update_player_rank_manual(discord_id, rank, rating):
     """, (rank, rating, discord_id))
 
     rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return rows_changed > 0
 
 
-def update_player_rating_manual(discord_id, rating):
-    conn = connect()
+def update_player_rating_manual(discord_id, rating, *, transaction=None):
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -606,16 +607,17 @@ def update_player_rating_manual(discord_id, rating):
     """, (rating, discord_id))
 
     rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return rows_changed > 0
 
 
-def update_player_role_rating_manual(discord_id, role, rating):
+def update_player_role_rating_manual(discord_id, role, rating, *, transaction=None):
     column = role_column(role)
 
-    conn = connect()
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute(f"""
@@ -625,8 +627,9 @@ def update_player_role_rating_manual(discord_id, role, rating):
     """, (rating, discord_id))
 
     rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return rows_changed > 0
 
@@ -699,8 +702,8 @@ def build_edit_ratings_embed(member, player):
     return embed
 
 
-def update_player_avoided_role_manual(discord_id, avoided_role):
-    conn = connect()
+def update_player_avoided_role_manual(discord_id, avoided_role, *, transaction=None):
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -710,18 +713,19 @@ def update_player_avoided_role_manual(discord_id, avoided_role):
     """, (avoided_role, discord_id))
 
     rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return rows_changed > 0
 
 
-def update_player_role_preferences_manual(discord_id, primary_role, secondary_role, avoided_role):
+def update_player_role_preferences_manual(discord_id, primary_role, secondary_role, avoided_role, *, transaction=None):
     """
     Updates only role preferences.
     Does NOT reset rank, overall rating, role ratings, wins, losses, or match history.
     """
-    conn = connect()
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -733,8 +737,9 @@ def update_player_role_preferences_manual(discord_id, primary_role, secondary_ro
     """, (primary_role, secondary_role, avoided_role, discord_id))
 
     rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return rows_changed > 0
 
@@ -4897,9 +4902,46 @@ def find_balanced_teams(players):
     return best_blue, best_red, best_rating_diff, best_lane_diff, best_role_penalty
 
 
+async def player_editor(ctx, member):
+    if ctx.author.id != member.id:
+        return ctx.author if await require_admin(ctx) else None
+    if ctx.guild and member.guild.id == ctx.guild.id:
+        actor = await ctx.guild.fetch_member(ctx.author.id)
+        if actor.id == member.id and self_mgmt.grant(ctx.guild, actor):
+            return actor
+    await ctx.send("Administrative self-management requires an administrator.")
+    return None
+
+
+def apply_player_edit(guild, actor, uid, event_id, action, update, *values, recalculate=False):
+    """Commit the edit, derived overall and private self-audit together."""
+    if not self_mgmt.allowed(guild, actor, uid, is_admin_member):
+        raise TicketError("You cannot manage this player.")
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM players WHERE discord_id=%s FOR UPDATE", (uid,)).fetchone():
+            return None
+        event_key = f"player-edit:{guild.id}:{event_id}"
+        if actor.id == uid and db.execute("SELECT 1 FROM ticket_activity WHERE event_key=%s", (event_key,)).fetchone():
+            return None
+        before = get_player(uid, transaction=db)
+        if not update(uid, *values, transaction=db):
+            return None
+        if recalculate:
+            update_overall_rating_from_selected_roles(uid, transaction=db)
+        after = get_player(uid, transaction=db)
+        if actor.id == uid:
+            changes = self_mgmt.audit(actor.id, uid)
+            for key in ("rating", "rank", "primary_role", "secondary_role", "avoided_role", "role_ratings"):
+                if before.get(key) != after.get(key):
+                    changes[key.replace("_", " ").title()] = f"{before.get(key)} → {after.get(key)}"
+            record_event(db, event_key, guild.id, action, changes)
+        return after
+
+
 @bot.command()
 async def edit(ctx, member: discord.Member):
-    if not await require_admin(ctx):
+    actor = await player_editor(ctx, member)
+    if not actor:
         return
 
     player = get_player(member.id)
@@ -4920,7 +4962,8 @@ async def edit(ctx, member: discord.Member):
 
 @bot.command()
 async def setrank(ctx, member: discord.Member, *, rank: str):
-    if not await require_admin(ctx):
+    actor = await player_editor(ctx, member)
+    if not actor:
         return
 
     player = get_player(member.id)
@@ -4947,7 +4990,8 @@ async def setrank(ctx, member: discord.Member, *, rank: str):
         return
 
     new_rating = RANK_RATINGS[normalized_rank]
-    updated = update_player_rank_manual(member.id, normalized_rank, new_rating)
+    updated = apply_player_edit(ctx.guild, actor, member.id, ctx.message.id, "Rank updated",
+                                update_player_rank_manual, normalized_rank, new_rating)
 
     if not updated:
         await send_embed(ctx, "Update Failed", "Could not update that player's rank.", COLOR_ERROR)
@@ -4966,7 +5010,8 @@ async def setrank(ctx, member: discord.Member, *, rank: str):
 
 @bot.command()
 async def setrating(ctx, member: discord.Member, rating: int):
-    if not await require_admin(ctx):
+    actor = await player_editor(ctx, member)
+    if not actor:
         return
 
     player = get_player(member.id)
@@ -4984,7 +5029,8 @@ async def setrating(ctx, member: discord.Member, rating: int):
         await send_embed(ctx, "Invalid Rating", "Rating must be 0 or higher.", COLOR_ERROR)
         return
 
-    updated = update_player_rating_manual(member.id, rating)
+    updated = apply_player_edit(ctx.guild, actor, member.id, ctx.message.id, "Rating updated",
+                                update_player_rating_manual, rating)
 
     if not updated:
         await send_embed(ctx, "Update Failed", "Could not update that player's rating.", COLOR_ERROR)
@@ -5003,7 +5049,8 @@ async def setrating(ctx, member: discord.Member, rating: int):
 
 @bot.command()
 async def setrolerating(ctx, member: discord.Member, role: str, rating: int):
-    if not await require_admin(ctx):
+    actor = await player_editor(ctx, member)
+    if not actor:
         return
 
     player = get_player(member.id)
@@ -5032,13 +5079,14 @@ async def setrolerating(ctx, member: discord.Member, role: str, rating: int):
         await send_embed(ctx, "Invalid Rating", "Rating must be 0 or higher.", COLOR_ERROR)
         return
 
-    updated = update_player_role_rating_manual(member.id, normalized_role, rating)
+    updated = apply_player_edit(ctx.guild, actor, member.id, ctx.message.id, "Role rating updated",
+                                update_player_role_rating_manual, normalized_role, rating, recalculate=True)
 
     if not updated:
         await send_embed(ctx, "Update Failed", "Could not update that player's role rating.", COLOR_ERROR)
         return
 
-    new_overall = update_overall_rating_from_selected_roles(member.id)
+    new_overall = updated["rating"]
     await sync_member_rank_role(member, new_overall)
 
     refresh_player_in_queues(member.id)
@@ -5058,7 +5106,8 @@ async def setrolerating(ctx, member: discord.Member, role: str, rating: int):
 
 @bot.command()
 async def setavoidrole(ctx, member: discord.Member, *, role: str):
-    if not await require_admin(ctx):
+    actor = await player_editor(ctx, member)
+    if not actor:
         return
 
     player = get_player(member.id)
@@ -5086,7 +5135,8 @@ async def setavoidrole(ctx, member: discord.Member, *, role: str):
         )
         return
 
-    updated = update_player_avoided_role_manual(member.id, normalized_role)
+    updated = apply_player_edit(ctx.guild, actor, member.id, ctx.message.id, "Avoided role updated",
+                                update_player_avoided_role_manual, normalized_role)
 
     if not updated:
         await send_embed(ctx, "Update Failed", "Could not update that player's avoided role.", COLOR_ERROR)
@@ -5705,11 +5755,13 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             actor = await interaction.guild.fetch_member(interaction.user.id)
-            if not is_admin_member(actor):
-                await interaction.followup.send("Only staff can approve public OP.GG profiles.", ephemeral=True)
+            if (actor.id != self.staff_id or not self_mgmt.allowed(
+                    interaction.guild, actor, self.member.id, is_admin_member)):
+                await interaction.followup.send("Only authorized staff can approve public OP.GG profiles.", ephemeral=True)
                 return
             await interaction.guild.fetch_member(self.member.id)
-            url = approve_profile(self.member.id, actor.id, self.url.value, self.current_url, guild_id=interaction.guild.id)
+            url = approve_profile(self.member.id, actor.id, self.url.value, self.current_url,
+                                  guild_id=interaction.guild.id, proof=self_mgmt.grant(interaction.guild, actor))
         except ProfileLinkError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
             return
@@ -5783,13 +5835,16 @@ class EditRatingsView(pcl_ui.View):
     def __init__(self, target_member):
         super().__init__(timeout=300)
         self.target_member = target_member
-        self.selected_role = None
-        self.selected_rating = None
+        self.selected_roles = {}
+        self.selected_ratings = {}
 
     async def set_role_rating(self, interaction: discord.Interaction, role: str, rating: int):
-        if not is_admin_member(interaction.user) or interaction.user.id == self.target_member.id:
+        guild = interaction.guild
+        actor = await guild.fetch_member(interaction.user.id) if guild and guild.id == self.target_member.guild.id else None
+        if (not actor or actor.id != interaction.user.id
+                or not self_mgmt.allowed(guild, actor, self.target_member.id, is_admin_member)):
             await interaction.response.send_message(
-                "Only staff can edit another player's ratings.",
+                "Staff access required. Self-management requires an administrator.",
                 ephemeral=True
             )
             return
@@ -5803,7 +5858,8 @@ class EditRatingsView(pcl_ui.View):
             )
             return
 
-        updated = update_player_role_rating_manual(self.target_member.id, role, rating)
+        updated = apply_player_edit(guild, actor, self.target_member.id, interaction.id, "Role rating updated",
+                                    update_player_role_rating_manual, role, rating, recalculate=True)
 
         if not updated:
             await interaction.response.send_message(
@@ -5812,7 +5868,7 @@ class EditRatingsView(pcl_ui.View):
             )
             return
 
-        new_overall = update_overall_rating_from_selected_roles(self.target_member.id)
+        new_overall = updated["rating"]
         await sync_member_rank_role(self.target_member, new_overall)
 
         refresh_player_in_queues(self.target_member.id)
@@ -5837,17 +5893,18 @@ class EditRatingsView(pcl_ui.View):
         row=0
     )
     async def role_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        if not is_admin_member(interaction.user):
+        if (not interaction.guild or interaction.guild.id != self.target_member.guild.id
+                or not self_mgmt.allowed(interaction.guild, interaction.user, self.target_member.id, is_admin_member)):
             await interaction.response.send_message(
-                "Only staff can edit player ratings.",
+                "Staff access required. Self-management requires an administrator.",
                 ephemeral=True
             )
             return
 
-        self.selected_role = select.values[0]
+        self.selected_roles[interaction.user.id] = select.values[0]
 
         await interaction.response.send_message(
-            f"Selected role: **{role_display_name(self.selected_role)}**.",
+            f"Selected role: **{role_display_name(self.selected_roles[interaction.user.id])}**.",
             ephemeral=True
         )
 
@@ -5857,30 +5914,33 @@ class EditRatingsView(pcl_ui.View):
         row=1
     )
     async def rating_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        if not is_admin_member(interaction.user):
+        if (not interaction.guild or interaction.guild.id != self.target_member.guild.id
+                or not self_mgmt.allowed(interaction.guild, interaction.user, self.target_member.id, is_admin_member)):
             await interaction.response.send_message(
-                "Only staff can edit player ratings.",
+                "Staff access required. Self-management requires an administrator.",
                 ephemeral=True
             )
             return
 
-        self.selected_rating = int(select.values[0])
+        rating = self.selected_ratings[interaction.user.id] = int(select.values[0])
 
         await interaction.response.send_message(
-            f"Selected rating: **{rank_for_rating(self.selected_rating)} - {self.selected_rating}**.",
+            f"Selected rating: **{rank_for_rating(rating)} - {rating}**.",
             ephemeral=True
         )
 
     @discord.ui.button(label="Apply Rating", style=discord.ButtonStyle.primary, row=2)
     async def apply_rating_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.selected_role is None or self.selected_rating is None:
+        role = self.selected_roles.get(interaction.user.id)
+        rating = self.selected_ratings.get(interaction.user.id)
+        if role is None or rating is None:
             await interaction.response.send_message(
                 "Choose both a role and a rating first.",
                 ephemeral=True
             )
             return
 
-        await self.set_role_rating(interaction, self.selected_role, self.selected_rating)
+        await self.set_role_rating(interaction, role, rating)
 
     @discord.ui.button(label="Set Peak Rank", style=discord.ButtonStyle.secondary, row=2)
     async def peak_button(self, interaction, button):
@@ -5914,8 +5974,8 @@ class EditRatingsView(pcl_ui.View):
     @discord.ui.button(label="Manage OP.GG", emoji="🔗", style=discord.ButtonStyle.secondary, row=2)
     async def manage_opgg(self, interaction, button):
         if (interaction.guild is None or interaction.guild.id != self.target_member.guild.id
-                or not is_admin_member(interaction.user) or interaction.user.id == self.target_member.id):
-            await interaction.response.send_message("Only staff can approve another player's public OP.GG profile.", ephemeral=True)
+                or not self_mgmt.allowed(interaction.guild, interaction.user, self.target_member.id, is_admin_member)):
+            await interaction.response.send_message("Staff access required. Self-approval requires an administrator.", ephemeral=True)
             return
         current_url = approved_profile_url(self.target_member.id)
         await interaction.response.send_modal(ManageOPGGModal(self.target_member, interaction.user.id, current_url))

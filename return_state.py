@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from ticket_activity import record_event
+import self_management as self_mgmt
 
 
 def setup(db):
@@ -72,9 +73,12 @@ def blocked(db, guild, uid):
     return bool(review and review.status != "approved")
 
 
-def log(db, review, title, actor=None, reason=None):
+def log(db, review, title, actor=None, reason=None, *, changes=None):
     details = {"Player": f"<@{review.discord_id}>", "Actor": f"<@{actor}>" if actor else "System",
                "Ticket": str(review.ticket_id or "Not opened"), "Outcome": review.status}
+    details.update(self_mgmt.audit(actor, review.discord_id))
+    if changes:
+        details.update(changes)
     if reason:
         details["Staff review"] = reason
     record_event(db, f"return:{review.cycle}:{review.version}:{title}", review.guild_id, title, details)

@@ -40,6 +40,9 @@ def bind(bot):
                 continue
             condition = {"linkriot": "riot", "ticketpanel": "tickets"}.get(name.lstrip("/"), "")
             impact = examples.pop() if access == PRIVATE else ""
+            if name in {"edit", "setrank", "setrating", "setrolerating", "setavoidrole",
+                        "setopgg", "removeopgg", "pendingopgg", "bulkopgg", "missingopgg"}:
+                description += " Self-management requires Admin or Discord Administrator."
             ref = Reference(category, access, description, tuple(examples), condition, impact)
             cmd.extras["directory"] = ref
             if getattr(cmd, "app_command", None):
