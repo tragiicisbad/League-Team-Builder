@@ -14,6 +14,7 @@ import wrapped_discord
 import voice_access
 import voice_lobbies
 import queue_ranks
+import interactive_board
 import voice_controls
 import sys
 import itertools
@@ -3794,16 +3795,14 @@ async def riotstatus(ctx):
     )
 
 
-@bot.tree.command(name="sharehistory", description="Choose whether to appear on the public customs website")
+@bot.tree.command(name="sharehistory", description="Share or hide your public PCL profile and match history")
 async def sharehistory(interaction: discord.Interaction, share: bool):
-    if not get_player(interaction.user.id):
-        await interaction.response.send_message("Complete /signup first.", ephemeral=True)
-        return
-    with connect() as conn:
-        conn.execute("UPDATE players SET public_history=%s WHERE discord_id=%s", (share, interaction.user.id))
-    await interaction.response.send_message(
-        f"Public leaderboard and match history sharing {'enabled' if share else 'disabled'}.", ephemeral=True
-    )
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    if not await asyncio.to_thread(riot.set_sharing, interaction.user.id, share):
+        return await interaction.followup.send("Complete /signup first.", ephemeral=True)
+    await interaction.followup.send(
+        f"Public PCL profile and match history sharing {'enabled' if share else 'disabled'}. "
+        "Leaderboard links update on refresh.", ephemeral=True)
 
 
 async def start_tournament_service():
@@ -3828,7 +3827,7 @@ async def start_tournament_service():
         last_teams_message_id = state.get("teams_message_id")
         last_teams_embed_description = f"Tournament lobby code: `{game['code']}`"
         active_betting_id = state.get("betting_id")
-    tournament_service = riot.TournamentService(resolve_tournament_result, moderate=website_moderate, sync_roles=website_sync_roles, join_queue=website_join_queue, leave_queue=website_leave_queue, queue_status=website_queue_status, ready_queue=website_queue_ready, voice=website_voice_channels, activity=lambda: {
+    tournament_service = riot.TournamentService(resolve_tournament_result, profile_scope=seasonal_scope, moderate=website_moderate, sync_roles=website_sync_roles, join_queue=website_join_queue, leave_queue=website_leave_queue, queue_status=website_queue_status, ready_queue=website_queue_ready, voice=website_voice_channels, activity=lambda: {
         "queued": len(player_queue), "capacity": MAX_QUEUE_SIZE,
         "waitlist": len(waitlist_queue),
         "state": "In game" if queue_locked else "Ready check" if ready_check else "Queue open" if queue_message_id else "No active queue"
@@ -7024,51 +7023,8 @@ def get_leaderboard_page(limit=10, offset=0):
     return rows
 
 
-def rating_standings(page):
-    per_page = 10
-
-    if page < 1:
-        page = 1
-
-    offset = (page - 1) * per_page
-    rows = get_leaderboard_page(per_page, offset)
-    if not rows:
-        return None
-    embed = discord.Embed(
-        title=f"Leaderboard — Page {page}",
-        description=f"Minimum **{MIN_LEADERBOARD_GAMES} games played** required.",
-        color=COLOR_SUCCESS
-    )
-
-    for index, row in enumerate(rows, start=offset + 1):
-        name, stored_rank, rating, primary_role, secondary_role, wins, losses = row
-        games_played = wins + losses
-        current_rank = rank_for_rating(rating)
-
-        embed.add_field(
-            name=f"{format_winrate_medal(index)} {rank_emoji(current_rank)} {name}",
-            value=(
-                f"**Rating:** `{rating}`  •  **Record:** `{wins}W - {losses}L`  •  **Games:** `{games_played}`\n"
-                f"**Roles:** {role_emoji(primary_role)} {role_display_name(primary_role)} / {role_emoji(secondary_role)} {role_display_name(secondary_role)}"
-            ),
-            inline=False
-        )
-
-    return embed
-
-
 async def leaderboard_page(ctx, page=1):
-    async def build(target):
-        return rating_standings(target)
-    page = max(1, page)
-    try:
-        embed = await build(page)
-    except seasonal_title_discord.store.Changed:
-        return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
-    if not embed:
-        return await ctx.send(f"No eligible players on page {page}. Minimum {MIN_LEADERBOARD_GAMES} games required.")
-    view = pcl_ui.Pager(ctx.author.id, page, build)
-    view.message = await ctx.send(**pcl_ui.card(embed, view))
+    await interactive_board.send(ctx, page, seasonal_scope)
 
 
 @bot.command()

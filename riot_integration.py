@@ -10,7 +10,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-from database import ACTIVE_LEADERBOARD_PLAYER, connect, membership_guild_id
+from database import ACTIVE_LEADERBOARD_PLAYER, SEASONAL_PLAYER, connect, membership_guild_id
 from profile_accounts import approved_elsewhere, lock_account_links
 from website_auth import WebsiteAuth
 
@@ -23,9 +23,30 @@ def enabled():
     return os.getenv("RIOT_AUTO_RESULTS", "false").lower() == "true"
 
 
+def set_sharing(uid, share):
+    with connect() as conn:
+        return conn.execute("""
+            UPDATE players SET public_history=%s,
+                pcl_profile_key=CASE WHEN %s THEN COALESCE(pcl_profile_key, %s) ELSE NULL END
+            WHERE discord_id=%s
+        """, (share, share, secrets.token_hex(16), uid)).rowcount == 1
+
+
+def shared_player(key, scope):
+    with connect() as conn:
+        return conn.execute(f"""
+            SELECT p.name, p.rating, p.wins, p.losses, p.top_rating, p.jungle_rating,
+                   p.mid_rating, p.adc_rating, p.support_rating
+            FROM players p
+            WHERE p.public_history AND p.pcl_profile_key=%s AND {SEASONAL_PLAYER}
+        """, (key, *scope)).fetchone()
+
+
 def setup():
     with connect() as conn:
         conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS public_history BOOLEAN NOT NULL DEFAULT TRUE")
+        # Legacy public_history defaults to true. Only explicit consent issues a link.
+        conn.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS pcl_profile_key TEXT")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS riot_accounts (
                 discord_id BIGINT PRIMARY KEY REFERENCES players(discord_id) ON DELETE CASCADE,
@@ -214,7 +235,7 @@ def verified_winner(match, snapshot):
 
 
 class TournamentService:
-    def __init__(self, resolve, activity=None, voice=None, sync_roles=None, join_queue=None, leave_queue=None, queue_status=None, ready_queue=None, moderate=None):
+    def __init__(self, resolve, activity=None, voice=None, sync_roles=None, join_queue=None, leave_queue=None, queue_status=None, ready_queue=None, moderate=None, profile_scope=None):
         self.moderate = moderate
         self.queue_status = queue_status
         self.ready_queue = ready_queue
@@ -222,6 +243,7 @@ class TournamentService:
         self.join_queue = join_queue
         self.sync_roles = sync_roles
         self.resolve = resolve
+        self.profile_scope = profile_scope
         self.activity = activity
         self.voice = voice
         self.runner = None
@@ -291,6 +313,8 @@ class TournamentService:
         app.router.add_post("/riot/callback", self.callback)
         app.router.add_get("/health", self.health)
         app.router.add_get("/", self.home)
+        if self.profile_scope:
+            app.router.add_get("/players/{key}", self.player_profile)
         app.router.add_get("/standings", self.home)
         app.router.add_get("/standings/", self.home)
         app.router.add_static("/static/", Path(__file__).with_name("website") / "static")
@@ -304,6 +328,22 @@ class TournamentService:
         await web.TCPSite(self.runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
         if enabled():
             self.task = asyncio.create_task(self.poll())
+
+    async def player_profile(self, req):
+        from seasonal_title_storage import Changed
+        from public_player import render
+        key = req.match_info["key"]
+        headers = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow",
+                   "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
+        if len(key) != 32 or any(ch not in "0123456789abcdef" for ch in key):
+            raise web.HTTPNotFound(headers=headers)
+        try:
+            row = await asyncio.to_thread(shared_player, key, self.profile_scope())
+        except Changed:
+            raise web.HTTPServiceUnavailable(headers=headers)
+        if not row:
+            raise web.HTTPNotFound(headers=headers)
+        return web.Response(text=render(row), content_type="text/html", headers=headers)
 
     async def home(self, req):
         return web.FileResponse(Path(__file__).with_name("website") / "index.html",

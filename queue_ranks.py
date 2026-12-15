@@ -1,4 +1,4 @@
-"""Display-only Solo/Duo labels for the signup and Match Ready panels."""
+"""Display-only Solo/Duo labels for signup, Match Ready and leaderboard panels."""
 import asyncio
 import logging
 import time
@@ -10,7 +10,7 @@ from draft_ranks import draft_snapshot
 _cache = {}
 
 
-async def labels(ids, approved):
+async def labels(ids, approved, *, budget=1100):
     if not ids:
         return {}
     try:
@@ -29,17 +29,17 @@ async def labels(ids, approved):
                 _cache[url] = (rank or "N/A", time.monotonic() + (300 if rank else 20))
             while len(_cache) > 512:
                 _cache.pop(next(iter(_cache)))
-        return format_labels(ids, profiles)
+        return format_labels(ids, profiles, budget=budget)
     except Exception:
         logging.warning("Optional queue Solo/Duo lookup unavailable")
         return {}
 
 
-def format_labels(ids, profiles):
+def format_labels(ids, profiles, *, budget=1100):
     # Keep space for the roster, controls, waitlist summary and balance stats
     # within Discord's 4000-character Components V2 limit. Never clip a URL.
     result = {}
-    remaining = 1100
+    remaining = budget
     for uid in ids:
         url = profiles.get(uid)
         if not url:
