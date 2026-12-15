@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-voice-spectators-01 — Watch team voice streams (PCL-75191f30)
+- By — @cxal-dev • Codex
+- Changed — Members outside a match can listen and watch either team without Verified. Opposing players stay blocked. Closing rooms disconnect spectators who cannot enter General, while player failures still retry.
+- Verified — 585 tests passed, including 24 voice lobby and 25 command directory tests. Live Discord acceptance pending.
+- Follow-up — cxal-voice-spectators-acceptance-01.
+
 ## 2026-12-15 - cxal-draft-ready-01 - Resume a published Captains Draft
 - By - @cxal-dev / Codex
 - Changed - Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.

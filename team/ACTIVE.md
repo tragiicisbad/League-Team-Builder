@@ -11,11 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-voice-spectators-01 — Let server members watch team voice streams
-- Owner and branch — @cxal-dev • cxal-dev/cxal-voice-spectators-01
-- Status and last update — In progress • 2026-12-15
-- Scope — voice_access.py, voice_lobbies.py, voice_controls.py, lobby tests and docs. Keep opposing players out and handle recall safely.
-- Handoff — Spectator access and cleanup tests pending.
-
-- Scope — Include the recall notice in bot.py and emergency cleanup wording in command_catalog.py.
