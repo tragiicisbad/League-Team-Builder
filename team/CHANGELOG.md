@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-seasonal-stat-fix-01 — Official seasonal counters and prospective streaks
+- By — @70xrightt
+- Changed — Replaced seasonal roster reconstruction with official PostgreSQL player statistics and shared competitive eligibility. Added private individual audits, version 2 title refresh, prospective streak maxima and duplicate-safe result recording with transactional rollback. Retired seasonal backfill. Preserved finalized titles and independent relationship recovery.
+- Verified — 353 Python tests, frontend regressions, compilation and diff checks passed. Disposable PostgreSQL verified 49 GP beating 48 without recoverable matches, three rollovers, duplicate results, rollback, dashboard routes, relationships, recovery and quick review. No production access or live Discord acceptance.
+- Follow-up — 70xrightt-seasonal-titles-acceptance-01. Check the [transition season and rollover guide](../docs/seasonal-title-administration.md).
+
 ## 2026-12-15 — 70xrightt-staff-dashboard-01 — Private Discord operations panel
 - By — @70xrightt • 70xrightt-staff-dashboard-01
 - Changed — Added opt-in staffpanel setup and recovery, private queue and match controls, member and ticket management, verification and account handoffs, moderation, history, statistics, audit, diagnostics and settings. Preserved original ticket and game service checks.

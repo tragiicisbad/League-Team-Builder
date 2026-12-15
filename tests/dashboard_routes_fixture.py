@@ -22,6 +22,10 @@ async def exercise():
     assert app.bot.get_command("queuepenalties")
     _, guild, dest = fixture()
     guild.get_channel = lambda cid: None
+    guild.get_member = lambda uid: None
+    guild.chunked, guild.unavailable = True, False
+    guild.roles.append(NS(name="Verified", members=[]))
+    guild.members = []
     guild.me.guild_permissions = NS(manage_roles=False)
     guild.roles[0].name = "Moderator"
     guild.fetch_member.side_effect = lambda uid: NS(id=uid, bot=False, roles=[], display_name="Fictional",
@@ -42,6 +46,8 @@ async def exercise():
         return view
 
     with (patch.object(app, "membership_guild_id", return_value=1),
+          patch("database.membership_guild_id", return_value=1),
+          patch.object(app.bot, "get_guild", return_value=guild),
           patch.object(app, "queue_snapshot_restored", True),
           patch.object(app, "native_tickets", NS(config=NS(guild_id=1, panel_id=2, archive_id=3, category_id=4),
                                                 is_staff=lambda actor: True)),
@@ -55,9 +61,6 @@ async def exercise():
                     await next(b for b in page.children if b.label == "Achievements").callback(i)
                     assert i.followup.send.await_args.kwargs["embed"].title == "Achievement administration"
             if name == "Settings" and hasattr(app.bot, "staff_dashboard_seasonal_titles"):
-                guild.chunked, guild.unavailable = True, False
-                guild.roles.append(NS(name="Verified", members=[]))
-                guild.members = []
                 with patch("database.membership_guild_id", return_value=1):
                     await next(b for b in page.children if b.label == "Seasonal titles").callback(i)
                     assert any(f.name.startswith("Evidence") for f in i.followup.send.await_args.kwargs["embed"].fields)

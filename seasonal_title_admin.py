@@ -11,8 +11,8 @@ from discord.ext import commands
 import database
 from history_recovery_discord import authorized
 from player_analytics import AnalyticsView, NO_MENTIONS, display
-from seasonal_title_discord import board_embed, boards, label, members
-from seasonal_titles import TITLES, VERSION
+from seasonal_title_discord import board_embed, boards, members
+from seasonal_titles import TITLES, VERSION, Standing, qualification
 import seasonal_title_storage as store
 
 
@@ -115,13 +115,88 @@ def diagnostics(b):
         value=f"{issues or 'No detected conflicts'}\nUnavailable · {missing or 'None'}",
         inline=False,
     )
-    if "unstoppable" in b["unavailable"]:
-        w, l = b["observed"]
+    grinder = b["awards"]["grinder"]
+    if grinder["uid"]:
         e.add_field(
-            name="Partial streak evidence only",
-            value=f"Observed segment · {w} straight wins / {l} straight losses. Season maximum unverified.",
-            inline=False,
+            name="Grinder totals",
+            value=f"{grinder['w']}W / {grinder['l']}L · {grinder['w'] + grinder['l']} GP",
         )
+    e.add_field(
+        name="Official seasonal player records",
+        inline=False,
+        value=f"{b.get('registered', '—')} registered · {b['participants']} eligible with games · 1 GP minimum, 20 for rate titles\n"
+        + (
+            "Full streak coverage"
+            if b.get("complete")
+            else "Partial streak tracking · titles vacant until next season"
+        )
+        + f"\nLast successful refresh · {b.get('refreshed') or 'Awaiting first refresh'}",
+    )
+    return e
+
+
+def player_diagnostics(b, member, complete=True):
+    row, players = b["audit"]
+    uid = member.id
+    verified = any(r.name == "Verified" for r in member.roles)
+    e = discord.Embed(
+        title="Seasonal Statistics · " + display(member.display_name, 60),
+        color=0xE9B949,
+        description=f"<@{uid}> · ID {uid} · Official player records · v{VERSION}",
+    )
+    if not row:
+        e.description += "\nNot registered · ineligible for all titles."
+        return e
+    p = Standing(*row[:8])
+    reasons = []
+    if not complete:
+        reasons.append("Member list unavailable · standings paused")
+    if member.bot:
+        reasons.append("Bot account")
+    if 900001 <= uid <= 900010:
+        reasons.append("Test registration")
+    if not verified:
+        reasons.append("Missing Verified role")
+    if not row[9]:
+        reasons.append("Marked departed")
+    if row[10]:
+        reasons.append("Return approval pending")
+    if not reasons and p not in players:
+        reasons.append("Missing or invalid seasonal records")
+    e.add_field(
+        name="Registered · membership",
+        inline=False,
+        value=f"Present in standings · {row[9]} · Verified · {verified} · Return blocked · {row[10]}\n"
+        + (" · ".join(reasons) or "Eligible"),
+    )
+    if None in (p.w, p.l):
+        return e
+    rate = f"{p.w}/{p.games} ({float(p.rate) * 100:.2f}%)" if p.games else "—"
+    e.add_field(
+        name=f"{p.games} GP · {p.w}W / {p.l}L · {rate}",
+        inline=False,
+        value=f"Overall {p.rating} · Season change {p.delta} · Current streak {p.streak}\n"
+        f"Best W {p.best} · Best L {p.worst} · " + ("Full season" if b["complete"] else "Partial tracking"),
+    )
+    for key, (name, _, _) in TITLES.items():
+        owner = b["awards"][key]["uid"]
+        status = (
+            "Cannot verify"
+            if not complete
+            else "Ineligible"
+            if reasons
+            else qualification(key, p, players, b)
+        )
+        leader = (
+            "Unavailable"
+            if not complete
+            else "Holding"
+            if owner == uid
+            else f"<@{owner}>"
+            if owner
+            else "Unclaimed"
+        )
+        e.add_field(name=name, value=f"{status} · {leader}", inline=False)
     return e
 
 
@@ -130,7 +205,22 @@ async def rollover_preview(ctx, name, lock, finish):
         return
     if not name.strip() or len(name) > 80 or "@" in name or "\n" in name:
         return await ctx.send("Choose a short season name without mentions.")
-    b = (await boards(ctx.guild, False))[0]
+    try:
+        b = (await boards(ctx.guild, False))[0]
+    except store.Changed:
+        return await private(
+            ctx,
+            [
+                (
+                    discord.Embed(
+                        title="Rollover paused",
+                        description="Wait for complete PCL membership and the Verified role.",
+                    ),
+                    None,
+                    None,
+                )
+            ],
+        )
     token = store.rollover_token(name, b)
     e = diagnostics(b)
     e.title = "Finalize " + display(name) + " and reset this season?"
@@ -161,46 +251,10 @@ async def panel(ctx, action):
         return
     live, *past = await boards(ctx.guild, False)
     pages = []
-    if action in ("audit", "backfill"):
-        if action == "audit":
-            e = diagnostics(live)
-            e.title = "PCL | Read-only title audit"
-            e.description += (
-                f"\n{len(past)} finalized seasons • Browse archived results and projections below."
-            )
-            pages.append((e, None, None))
-            for b in past:
-                e = diagnostics(b)
-                e.title = "Finalized · " + label(b)
-                pages.append((e, None, None))
-        for pair in await asyncio.to_thread(store.preview, action == "audit"):
-            b, old = pair
-            e = diagnostics(b)
-            e.title = "Correction preview" if old else "Archive preview"
-            e.set_footer(
-                text="Legacy archives use registered standings. Final Discord membership was not recorded."
-            )
-            if old and b["unavailable"]:
-                e.title = "Changed archive · insufficient evidence to correct"
-            if old:
-                changed = [k for k in TITLES if b["awards"][k] != old["awards"][k]]
-                e.add_field(
-                    name="Prior results affected",
-                    value="\n".join(f"{k} · {old['awards'][k]['uid'] or 'vacant'}" for k in changed)
-                    or "Evidence only",
-                )
-
-            async def commit(token=store.digest([pair]), key=(b["name"], b["archived"])):
-                await asyncio.to_thread(store.apply, token, ctx.author.id, key)
-                return "Archive saved. Use seasonalannounce to refresh a published ceremony."
-
-            pages.append(
-                (
-                    e,
-                    "Confirm correction" if old else "Confirm backfill",
-                    commit if action == "backfill" else None,
-                )
-            )
+    if action == "audit":
+        e = diagnostics(live)
+        e.title = "PCL | Seasonal Title Audit"
+        pages.append((e, None, None))
     elif action == "announce":
         for b in past:
             e = board_embed(b, True)
@@ -247,5 +301,33 @@ def register(bot):
                 logging.warning("Seasonal %s failed (%s)", action, type(exc).__name__)
                 await ctx.send("Seasonal data unavailable. Check guild member access and database readiness.")
 
-    for action in ("audit", "backfill", "preview", "status", "refresh", "announce"):
+    @bot.command(name="seasonalaudit")
+    @commands.guild_only()
+    async def audit(ctx, member: discord.Member = None):
+        if not await authorized(ctx.guild, ctx.author.id):
+            return
+        try:
+            if member is None:
+                return await panel(ctx, "audit")
+            from seasonal_title_discord import scope
+
+            verified = scope(ctx.guild)
+            board = (await asyncio.to_thread(store.read, ctx.guild.id, verified or [], False, member.id))[0]
+            await private(ctx, [(player_diagnostics(board, member, verified is not None), None, None)])
+        except (store.Changed, database.psycopg.Error):
+            await private(
+                ctx,
+                [
+                    (
+                        discord.Embed(
+                            title="Standings paused",
+                            description="Check PCL membership, Verified role and database availability. Last reliable standings retained.",
+                        ),
+                        None,
+                        None,
+                    )
+                ],
+            )
+
+    for action in ("preview", "status", "refresh", "announce"):
         install(action)

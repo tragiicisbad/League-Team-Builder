@@ -43,7 +43,7 @@ from player_analytics import AnalyticsView, display, load_player_matches, recent
 
 from database import (
     connect,
-    DISCORD_LEADERBOARD_PLAYER,
+    SEASONAL_PLAYER,
     membership_guild_id,
     setup_database,
     save_player,
@@ -368,19 +368,19 @@ def valid_role_names(include_none=False):
     return ", ".join(names)
 
 
-def update_overall_rating_from_selected_roles(discord_id):
+def update_overall_rating_from_selected_roles(discord_id, *, transaction=None):
     """
     Recalculates and saves overall rating from selected primary/secondary roles.
     Does not change role ratings.
     """
-    player = get_player(discord_id)
+    player = get_player(discord_id, transaction=transaction)
 
     if not player:
         return None
 
     new_overall = calculate_overall_from_selected_roles(player)
 
-    conn = connect()
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -389,8 +389,9 @@ def update_overall_rating_from_selected_roles(discord_id):
         WHERE discord_id = %s
     """, (new_overall, discord_id))
 
-    conn.commit()
-    conn.close()
+    if transaction is None:
+        conn.commit()
+        conn.close()
 
     return new_overall
 
@@ -963,27 +964,21 @@ def delete_match_by_id(match_id):
     return rows_deleted > 0
 
 
-def rollback_player_match_update(discord_id, assigned_role, role_rating_delta, wins_delta, losses_delta, previous_streak=0):
+def rollback_player_match_update(conn, discord_id, assigned_role, role_rating_delta, wins_delta,
+                                 losses_delta, previous_streak, previous_best_win, previous_best_loss):
     column = role_column(assigned_role)
-
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute(f"""
+    restored = conn.execute(f"""
         UPDATE players
         SET {column} = {column} + %s,
             wins = GREATEST(wins + %s, 0),
             losses = GREATEST(losses + %s, 0),
-            streak = %s,
+            streak = %s, season_best_win_streak = %s, season_best_loss_streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-    """, (role_rating_delta, wins_delta, losses_delta, previous_streak, role_rating_delta, discord_id))
-
-    rows_changed = cursor.rowcount
-    conn.commit()
-    conn.close()
-
-    return rows_changed > 0
+    """, (role_rating_delta, wins_delta, losses_delta, previous_streak, previous_best_win,
+          previous_best_loss, role_rating_delta, discord_id))
+    if restored.rowcount != 1:
+        raise ValueError("Missing participant during rollback")
 
 
 def remove_player_from_database(discord_id):
@@ -4071,7 +4066,7 @@ async def record_tournament_result(ctx, winner, game, match_id=None):
     try:
         await record_result(ctx, winner)
     except Exception:
-        # Existing rating updates span multiple transactions. Never blindly retry a partial result.
+        # A Discord failure can follow a committed result. Review before retrying.
         riot.set_status(game["code"], "needs_review")
         await ctx.send("Tournament result could not finish. Staff must review ratings before recording another result.")
         raise
@@ -4262,7 +4257,7 @@ async def build_player_analytics(member, player, actor_id):
     if avatar is not None:
         embed.set_thumbnail(url=avatar.url)
 
-    calculated_overall = calculate_overall_from_selected_roles(player)
+    calculated_overall = player["rating"] if "rating" in player else calculate_overall_from_selected_roles(player)
     current_rank = rank_for_rating(calculated_overall)
 
     embed.add_field(name="Rank", value=f"{rank_emoji(current_rank)} {current_rank}", inline=True)
@@ -6336,7 +6331,7 @@ async def record_result(ctx, winner: str):
         return
 
     # Save the current match and queue state so !rollback can undo a wrong result.
-    last_result_rollback = {
+    pending_rollback = {
         "winner": winner,
         "blue_team": copy.deepcopy(last_blue_team),
         "red_team": copy.deepcopy(last_red_team),
@@ -6376,92 +6371,49 @@ async def record_result(ctx, winner: str):
     loser_changes = []
     promoted_players = []
 
-    for player in winning_team:
-        previous_streak = player.get("streak", 0)
-        player_change = calculate_streak_rating_change(previous_streak, True)
-
-        promotion = check_role_promotion(
-            player,
-            player["assigned_role"],
-            player_change
-        )
-
-        if promotion:
-            promoted_players.append(promotion)
-
-        update_result = update_player_after_match(
-            player["discord_id"],
-            player["assigned_role"],
-            player_change,
-            won=True
-        )
-
-        if isinstance(update_result, tuple):
-            player_change, new_streak = update_result
-        else:
-            new_streak = previous_streak + 1 if previous_streak > 0 else 1
-
-        new_overall = update_overall_rating_from_selected_roles(player["discord_id"])
-        member = ctx.guild.get_member(player["discord_id"]) if ctx.guild else None
-        await sync_member_rank_role(member, new_overall)
-
-        last_result_rollback["player_changes"].append({
-            "discord_id": player["discord_id"],
-            "assigned_role": player["assigned_role"],
-            "role_rating_delta": -player_change,
-            "wins_delta": -1,
-            "losses_delta": 0,
-            "previous_streak": previous_streak
-        })
-
-        winner_changes.append((player, player_change))
-
-    for player in losing_team:
-        previous_streak = player.get("streak", 0)
-        player_change = calculate_streak_rating_change(previous_streak, False)
-
-        update_result = update_player_after_match(
-            player["discord_id"],
-            player["assigned_role"],
-            player_change,
-            won=False
-        )
-
-        if isinstance(update_result, tuple):
-            player_change, new_streak = update_result
-        else:
-            new_streak = previous_streak - 1 if previous_streak < 0 else -1
-
-        new_overall = update_overall_rating_from_selected_roles(player["discord_id"])
-        member = ctx.guild.get_member(player["discord_id"]) if ctx.guild else None
-        await sync_member_rank_role(member, new_overall)
-
-        last_result_rollback["player_changes"].append({
-            "discord_id": player["discord_id"],
-            "assigned_role": player["assigned_role"],
-            "role_rating_delta": -player_change,
-            "wins_delta": 0,
-            "losses_delta": -1,
-            "previous_streak": previous_streak
-        })
-
-        loser_changes.append((player, abs(player_change)))
-
     blue_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_blue_team]
     red_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_red_team]
 
-    saved_match_id = save_match(
-        assignments=last_blue_team + last_red_team, mode=active_queue_type,
-        winner=winner,
-        blue_team=blue_names,
-        red_team=red_names,
-        blue_rating=blue_rating,
-        red_rating=red_rating,
-        rating_change=base_rating_change
-    )
+    if len({p["discord_id"] for p in lobby_players}) != len(lobby_players):
+        await ctx.send("A player appears twice in the roster. No result was recorded.")
+        return
 
-    if last_result_rollback is not None:
-        last_result_rollback["match_id"] = saved_match_id
+    # Commit the result and counters together. Capture prior streaks while rows are locked.
+    # Do not await Discord or change the previous rollback slot inside this transaction.
+    sync = []
+    with connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        saved_match_id = save_match(
+            assignments=last_blue_team + last_red_team, mode=active_queue_type,
+            winner=winner, blue_team=blue_names, red_team=red_names, blue_rating=blue_rating,
+            red_rating=red_rating, rating_change=base_rating_change, transaction=conn,
+            result_message_id=last_teams_message_id or last_match_history_message_id,
+        )
+        if saved_match_id is not None:
+            for team, won in ((winning_team, True), (losing_team, False)):
+                for player in team:
+                    uid, role = player["discord_id"], player["assigned_role"]
+                    change = dict(discord_id=uid, assigned_role=role,
+                                  wins_delta=-int(won), losses_delta=-int(not won))
+                    delta, _ = update_player_after_match(uid, role, won=won, transaction=conn, previous=change)
+                    change["role_rating_delta"] = -delta
+                    pending_rollback["player_changes"].append(change)
+                    if won:
+                        promotion = check_role_promotion(player, role, delta)
+                        if promotion:
+                            promoted_players.append(promotion)
+                        winner_changes.append((player, delta))
+                    else:
+                        loser_changes.append((player, abs(delta)))
+                    sync.append((uid, update_overall_rating_from_selected_roles(uid, transaction=conn)))
+
+    if saved_match_id is None:
+        await ctx.send("That result has already been recorded.")
+        return
+    pending_rollback["match_id"] = saved_match_id
+    last_result_rollback = pending_rollback
+    for uid, overall in sync:
+        await sync_member_rank_role(ctx.guild.get_member(uid) if ctx.guild else None, overall)
 
     betting_result = await settle_active_betting(winner)
 
@@ -6602,20 +6554,21 @@ async def rollback_latest(ctx):
     rollback_data["rollback_started"] = True
     sync_after_restore = []
 
-    # Undo rating, role rating, wins, and losses changes.
-    for change in rollback_data["player_changes"]:
-        rollback_player_match_update(
-            discord_id=change["discord_id"],
-            assigned_role=change["assigned_role"],
-            role_rating_delta=change["role_rating_delta"],
-            wins_delta=change["wins_delta"],
-            losses_delta=change["losses_delta"],
-            previous_streak=change.get("previous_streak", 0)
-        )
-
-        new_overall = update_overall_rating_from_selected_roles(change["discord_id"])
-        member = ctx.guild.get_member(change["discord_id"]) if ctx.guild else None
-        sync_after_restore.append((member, new_overall))
+    with connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        deleted_match = conn.execute("""DELETE FROM matches WHERE id=%s
+            AND result_message_id IS NOT DISTINCT FROM %s AND id=(SELECT max(id) FROM matches)""",
+            (rollback_data["match_id"], rollback_data["last_teams_message_id"] or
+             rollback_data["last_match_history_message_id"])).rowcount == 1
+        if deleted_match:
+            for change in rollback_data["player_changes"]:
+                rollback_player_match_update(conn, **change)
+                uid = change["discord_id"]
+                member = ctx.guild.get_member(uid) if ctx.guild else None
+                sync_after_restore.append((member, update_overall_rating_from_selected_roles(uid, transaction=conn)))
+    if not deleted_match:
+        await ctx.send("The latest result changed or was already reversed.")
+        return
 
     # Undo betting settlement and coin rewards.
     rollback_betting_id = rollback_data.get("betting_id")
@@ -6626,9 +6579,6 @@ async def rollback_latest(ctx):
 
     for discord_id, reward_amount in rollback_data.get("coin_rewards", []):
         add_coins(discord_id, -reward_amount)
-
-    # Remove the wrong result from match history.
-    deleted_match = delete_match_by_id(rollback_data.get("match_id"))
 
     # Restore teams and queue state so the correct winner can be selected.
     last_blue_team = copy.deepcopy(rollback_data["blue_team"])
@@ -6822,20 +6772,26 @@ WINRATE_AUTOUPDATE_PAGES = 3
 WINRATE_PLAYERS_PER_PAGE = 10
 
 
+def seasonal_scope():
+    gid = membership_guild_id() or 1515283503657259108
+    return gid, gid, seasonal_title_discord.members(bot.get_guild(gid))
+
+
 def get_winrate_page(limit=10, offset=0):
+    scope = seasonal_scope()
     conn = connect()
     cursor = conn.cursor()
 
     cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses, season_rating_change, p.discord_id
         FROM players p
-        WHERE {DISCORD_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
+        WHERE {SEASONAL_PLAYER} AND (wins + losses) >= %s
         ORDER BY
             (wins::float / NULLIF((wins + losses), 0)) DESC,
             (wins + losses) DESC,
             rating DESC
         LIMIT %s OFFSET %s
-    """, (membership_guild_id(), MIN_WINRATE_GAMES, limit, offset))
+    """, (*scope, MIN_WINRATE_GAMES, limit, offset))
 
     rows = cursor.fetchall()
     conn.close()
@@ -6946,7 +6902,10 @@ def build_winrate_embed(page=1, compact_top_10=False, auto_page=None):
 
 
 async def winrate_page(ctx, page=1):
-    embed = build_winrate_embed(page=page, compact_top_10=False)
+    try:
+        embed = build_winrate_embed(page=page, compact_top_10=False)
+    except seasonal_title_discord.store.Changed:
+        return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
 
     if embed.fields and embed.fields[0].name == "No eligible players yet":
         await send_embed(
@@ -6976,10 +6935,14 @@ async def update_winrate_channel(guild):
         print(f"Could not find #{WINRATE_CHANNEL_NAME} channel.")
         return
 
-    embeds = [
-        build_winrate_embed(page=page, compact_top_10=True, auto_page=page)
-        for page in range(1, WINRATE_AUTOUPDATE_PAGES + 1)
-    ]
+    try:
+        embeds = [
+            build_winrate_embed(page=page, compact_top_10=True, auto_page=page)
+            for page in range(1, WINRATE_AUTOUPDATE_PAGES + 1)
+        ]
+    except seasonal_title_discord.store.Changed:
+        logging.warning("Winrate refresh deferred until PCL membership is available")
+        return False
 
     try:
         existing_messages = []
@@ -7022,16 +6985,17 @@ async def winrate(ctx, page: int = 1):
 
 
 def get_leaderboard_page(limit=10, offset=0):
+    scope = seasonal_scope()
     conn = connect()
     cursor = conn.cursor()
 
     cursor.execute(f"""
         SELECT name, rank, rating, primary_role, secondary_role, wins, losses
         FROM players p
-        WHERE {DISCORD_LEADERBOARD_PLAYER} AND (wins + losses) >= %s
+        WHERE {SEASONAL_PLAYER} AND (wins + losses) >= %s
         ORDER BY rating DESC
         LIMIT %s OFFSET %s
-    """, (membership_guild_id(), MIN_LEADERBOARD_GAMES, limit, offset))
+    """, (*scope, MIN_LEADERBOARD_GAMES, limit, offset))
 
     rows = cursor.fetchall()
     conn.close()
@@ -7046,7 +7010,10 @@ async def leaderboard_page(ctx, page=1):
         page = 1
 
     offset = (page - 1) * per_page
-    rows = get_leaderboard_page(per_page, offset)
+    try:
+        rows = get_leaderboard_page(per_page, offset)
+    except seasonal_title_discord.store.Changed:
+        return await ctx.send("Standings paused until the PCL member list and Verified role are available.")
 
     if not rows:
         await send_embed(

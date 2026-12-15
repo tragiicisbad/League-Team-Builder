@@ -1,5 +1,6 @@
 """PCL staff dashboard. A single managed guild, with no default publication."""
 import asyncio
+import seasonal_title_discord as seasonal
 import datetime as dt
 import hashlib
 import json
@@ -54,7 +55,7 @@ async def accounts(app, guild):
 
 async def overview(service, guild, prefs):
     app = service.app
-    data = await asyncio.to_thread(store.summary, guild.id, prefs.get("offset", 0))
+    data = await asyncio.to_thread(store.summary, guild.id, prefs.get("offset", 0), seasonal.scope(guild))
     try:
         if service.progress_cache is None or time.monotonic() >= service.progress_cache[0]:
             progress = opgg_submissions.progress(await accounts(app, guild))

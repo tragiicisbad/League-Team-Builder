@@ -8,8 +8,6 @@ from discord.ext import commands
 from seasonal_titles import Standing, TITLES, calculate, winners
 import seasonal_title_discord as ui
 import seasonal_title_admin as admin
-from player_relationships import Game
-from player_analytics import CURRENT
 
 
 def board(i=0):
@@ -69,42 +67,45 @@ class Rules(unittest.TestCase):
             ]
             self.assertEqual([f(p) for _, _, f in TITLES.values()], expected)
 
-    def test_incumbent_then_attainment_then_id(self):
+    def test_incumbent_then_id(self):
         a, b = Standing(5, 900, 1), Standing(3, 900, 1)
         self.assertEqual(winners([a, b])["conqueror"]["uid"], 3)
-        a.attained["conqueror"] = "2026-01-02"
-        b.attained["conqueror"] = "2026-01-03"
-        self.assertEqual(winners([b, a])["conqueror"]["uid"], 5)
         self.assertEqual(winners([a, b], winners([b]))["conqueror"]["uid"], 3)
         a.w = 2
         self.assertEqual(winners([a, b], winners([b]))["conqueror"]["uid"], 5)
         a.w = 0
         self.assertEqual(winners([a, b], winners([a]))["conqueror"]["uid"], 3)
 
-    def test_no_placement_or_manual_delta_credit(self):
-        game = Game(CURRENT, 1, "2026-05-01 12:00", "blue", tuple(range(1, 11)), ())
-        for delta in (0, 1000, None):
-            report = calculate([(1, 2000, 1, 0, delta)], [(None, game, "native")])
-            self.assertIsNone(report["awards"]["climber"]["uid"])
-        report = calculate([(1, 2000, 1, 0, 30)], [(None, game, "native")])
-        self.assertEqual(report["awards"]["climber"]["uid"], 1)
+    def test_official_49_beats_48_without_any_rosters(self):
+        a, b = Standing(7, 1200, 25, 24, 2), Standing(9, 2200, 24, 24, -1)
+        report = calculate([a, b], winners([b]), complete=False)
+        awards = report["awards"]
+        self.assertEqual(awards["grinder"]["uid"], 7)
+        self.assertEqual(awards["grinder"]["text"], "49 games")
+        self.assertEqual(awards["climber"]["uid"], 7)
+        self.assertEqual(awards["freefall"]["uid"], 9)
+        self.assertEqual(awards["champion"]["uid"], 9)
+        self.assertEqual(awards["conqueror"]["uid"], 7)
+        self.assertEqual(awards["inter"]["uid"], 9)
+        self.assertEqual(report["unavailable"], ["unstoppable", "cursed"])
 
-    def test_recovered_gaps_unsupported_and_observed_maxima(self):
-        games = [
-            (None, Game(CURRENT, i, f"2026-02-{i:02}", w, tuple(range(1, 11)), ()), "recovered")
-            for i, w in enumerate(["red"] * 3 + ["blue"] * 4 + ["red", "blue"], 1)
-        ]
-        rows = [(1, 900, 5, 4, 30)]
-        report = calculate(rows, games + [(None, None, "unsupported")])
-        self.assertEqual(report["games"], 9)
-        self.assertEqual(report["awards"]["unstoppable"]["best"], 4)
-        self.assertEqual(report["awards"]["cursed"]["worst"], 3)
-        for status in ("legacy", "stale", "conflict", "invalid"):
-            games[4] = (None, None, status)
-            report = calculate(rows, games)
-            self.assertIsNone(report["awards"]["unstoppable"]["uid"])
-            self.assertIsNone(report["awards"]["climber"]["uid"])
-            self.assertEqual(len(calculate(rows, games, historical=True)["unavailable"]), 10)
+    def test_short_season_only_rate_minimum(self):
+        p = Standing(1, 1200, 1, 0, 88, 1)
+        a = calculate([p])["awards"]
+        for key in ("champion", "grinder", "conqueror", "climber", "unstoppable"):
+            self.assertEqual(a[key]["uid"], 1)
+        self.assertIsNone(a["prodigy"]["uid"])
+
+    def test_individual_audit(self):
+        member = NS(id=1, display_name="Sample", roles=[NS(name="Verified")], bot=False)
+        p = Standing(1, 800, 25, 24, 32, 5, 3, 1)
+        b = calculate([p])
+        b["audit"] = ((1, 800, 25, 24, 32, 5, 3, 1, True, True, False), [p])
+        embed = admin.player_diagnostics(b, member)
+        self.assertIn("25/49", embed.fields[1].name)
+        self.assertEqual(embed.fields[5].value, "Eligible · #1 · Holding")
+        b["audit"] = ((1, 800, 25, 24, 32, 5, 3, 1, False, True, True), [])
+        self.assertIn("Return approval pending", admin.player_diagnostics(b, member).fields[0].value)
 
 
 class Discord(unittest.IsolatedAsyncioTestCase):
@@ -185,13 +186,23 @@ class Discord(unittest.IsolatedAsyncioTestCase):
         view = self.ctx.author.send.call_args.kwargs["view"]
         self.assertEqual([item.label for item in view.children], ["Close"])
 
+    async def test_audit_denied_before_snapshot(self):
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+        ui.register(bot)
+        with (
+            patch.object(admin, "authorized", AsyncMock(return_value=False)),
+            patch.object(ui.store, "read") as load,
+        ):
+            await bot.get_command("seasonalaudit").callback(self.ctx, NS(id=99))
+            load.assert_not_called()
+
     async def test_registry_and_retirement(self):
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
         ui.register(bot)
         self.assertEqual(
             set(bot.all_commands),
             set(
-                "help title titles hof halloffame seasonalaudit seasonalpreview seasonalstatus seasonalbackfill seasonalannounce seasonalrefresh".split()
+                "help title titles hof halloffame seasonalaudit seasonalpreview seasonalstatus seasonalannounce seasonalrefresh".split()
             ),
         )
         self.assertTrue(callable(bot.staff_dashboard_seasonal_titles.read))

@@ -21,14 +21,18 @@ All titles require at least one eligible game. Read each row from left to right.
 | 🔥 The Unstoppable | Longest winning run (at least one), wins, win rate |
 | 🥶 The Cursed | Longest losing run (at least one), losses, lowest win rate |
 
-The saved season holder keeps a complete tie if still eligible. Otherwise the earliest reliable attainment among all tied players wins. Remaining ties use the lowest numeric Discord ID. Overall rating lacks a trustworthy attainment timeline. For records reached in the same recorded minute, the ID breaks any remaining tie.
+When every listed criterion ties, an eligible version 2 incumbent keeps the title. Otherwise the lowest numeric Discord ID wins. No historical timestamps are inferred. An inferior primary statistic always loses.
 
-## Who and what counts
+## Official season records
 
-Live contenders are registered, present, Verified non-bot members visible in the PCL standings with no outstanding return approval. Departures and return reviews can change live winners. Final records stay attached to the original Discord ID.
+Current standings, winrates, leaderboards, profile season totals, title diagnostics and rollover use the same PostgreSQL player records. GP is `players.wins + players.losses`. Win rate is the exact fraction wins / GP. The Champion uses `players.rating`. The Climber and The Freefall use `players.season_rating_change` directly. A 25–24 record is 49 GP and beats 24–24 for The Grinder, even with zero identified match rosters. Total player appearances on the board sum individual GP across eligible contenders.
 
-Only completed, supported PCL 5v5 results with ten distinct resolved identities count. The shared [recovery projection](historical-identity-recovery.md) handles native records, corroborated tournament snapshots, approved mappings, duplicates and conflicts. Display names alone never assign a title. Known tests, unsupported modes and Mayrams do not count. Older records without mode tags inherit the PCL history rules. The bot cannot recover missing mode information.
+Competitors must be registered, present, human, Verified and clear of pending return restrictions. Known test IDs are excluded. If PCL membership or the Verified role is unavailable, live rankings pause and the last reliable managed posts remain. Ordinary winrate and rating boards retain their five-game minimums. A player profile can show stored statistics even when the player cannot compete for a title.
 
-The Champion uses the official stored overall rating. Change titles use the signed season result counter, which tracks earned assigned-role changes. The engine checks it against the recorded results and existing streak formula. A placement, staff rating edit, difference between two overall ratings or unsupported old formula cannot provide that evidence. Streaks use each player's season-local match order with timestamp validation. Incomplete evidence can withhold a category pending review.
+## Streaks going forward
+
+The signed current streak still appears on profiles. Each official result also saves the highest winning and losing runs observed this season. Ending a run preserves its peak. Rollback restores both earlier maxima. The two streak titles stay unclaimed for the season already underway at upgrade because earlier peaks are unknown. The next rollover starts complete tracking from zero.
+
+No title calculation depends on historical names, identity recovery, match rosters, tournament snapshots or rating replay. [Relationship analytics](player-relationships.md) retain their separate evidence rules.
 
 See the [Hall of Fame](hall-of-fame.md) and [administrator guide](seasonal-title-administration.md).

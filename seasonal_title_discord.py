@@ -21,7 +21,7 @@ def members(guild):
         not guild
         or guild.id != (database.membership_guild_id() or 1515283503657259108)
         or not getattr(guild, "chunked", False)
-        or guild.unavailable
+        or getattr(guild, "unavailable", False)
     ):
         raise store.Changed("PCL member list unavailable")
     if not any(r.name == "Verified" for r in guild.roles):
@@ -29,8 +29,15 @@ def members(guild):
     return [m.id for m in guild.members if not m.bot and any(r.name == "Verified" for r in m.roles)]
 
 
-async def boards(guild, save=True):
-    return await asyncio.to_thread(store.read, guild.id, members(guild), save)
+def scope(guild):
+    try:
+        return members(guild)
+    except (store.Changed, AttributeError):
+        return None
+
+
+async def boards(guild, save=True, *, refresh=False):
+    return await asyncio.to_thread(store.read, guild.id, members(guild), save, refresh=refresh)
 
 
 def label(b):
@@ -50,10 +57,11 @@ def board_embed(board, ceremony=False):
         if final
         else "🏆 PCL | Seasonal Titles"
     )
+    unit = "player appearances" if board.get("version", 1) >= 2 else "eligible games"
     e = discord.Embed(
         title=title,
         color=GOLD,
-        description=f"**{label(board)}**\n{board['games']} eligible games · {board['participants']} eligible players",
+        description=f"**{label(board)}**\n{board['games']} {unit} · {board['participants']} eligible players",
     )
     for k, (name, _, _) in TITLES.items():
         e.add_field(name=name, value=holder(board["awards"][k]), inline=False)

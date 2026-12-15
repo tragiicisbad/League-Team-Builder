@@ -12,7 +12,8 @@ def build_standings_embed(rows=None, minimum_games=None):
     """Compatibility for the staff panel. Raw counters can't verify results or streaks."""
     with connect() as db:
         live = storage.catalog(db)[-1]
-    if not live["awards"]:
+    from seasonal_titles import VERSION
+    if not live["awards"] or live.get("version") != VERSION:
         return discord.Embed(title="Seasonal Titles", description="Refresh standings to initialize.")
     return board_embed(live)
 
@@ -56,7 +57,7 @@ class SeasonStandings:
             if guild is None:
                 return
             try:
-                embed = board_embed((await boards(guild))[0])
+                embed = board_embed((await boards(guild, refresh=True))[0])
             except storage.Changed:
                 logging.warning("Waiting for PCL membership before publishing standings")
                 return False

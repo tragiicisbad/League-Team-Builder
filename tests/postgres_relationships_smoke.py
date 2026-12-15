@@ -47,6 +47,7 @@ def verify():
     assert json.loads(database.get_match_history()[-1][3]) == NAMES[:5]
     import seasonal_title_storage as titles
     ids = [p["discord_id"] for p in TEAM]
+    database.update_player_after_match(UID,"Top",won=True)
     board = titles.read(10, ids, False)[0]
     database.full_season_rollover("Archive", gid=10, members=ids,
         token=titles.rollover_token("Archive", board), actor=UID)
@@ -136,8 +137,13 @@ async def verify_result_writer():
     assert all(bot.bot.get_command(name) for name in ("title", "titles", "halloffame", "hof", "seasonalaudit"))
     before = report().summary.games
     roster = [dict(database.get_player(p["discord_id"]), assigned_role=p["assigned_role"]) for p in TEAM]
-    ctx = SimpleNamespace(guild=None, send=AsyncMock())
-    with patch.multiple(bot, last_blue_team=roster[:5], last_red_team=roster[5:], active_queue_type="captains",
+    ctx = SimpleNamespace(guild=None, channel=None, send=AsyncMock())
+    def counters():
+        with database.connect() as conn:
+            return conn.execute("""SELECT discord_id,wins,losses,season_rating_change,streak,
+                 season_best_win_streak,season_best_loss_streak FROM players ORDER BY discord_id""").fetchall()
+    prior=counters()
+    with patch.multiple(bot, last_blue_team=roster[:5], last_red_team=roster[5:], last_teams_message_id=12345, active_queue_type="captains",
                         sync_member_rank_role=AsyncMock(), send_promotion_announcement=AsyncMock(),
                         delete_queue_message=AsyncMock(), create_queue_message=AsyncMock(),
                         update_winrate_channel=AsyncMock(), settle_active_betting=AsyncMock(return_value=None)):
@@ -148,7 +154,18 @@ async def verify_result_writer():
                 FROM matches WHERE id=%s""", (mid,)).fetchone()
         assert ids == [p["discord_id"] for p in TEAM] and roles == ROLES * 2 and mode == "captains"
         assert report().summary.games == before + 1
-        assert bot.delete_match_by_id(mid)
+        after = counters()
+        assert after != prior
+        bot.last_blue_team, bot.last_red_team = roster[:5], roster[5:]
+        bot.last_teams_message_id = 12345
+        await bot.record_result(ctx, "red")
+        assert counters() == after and bot.last_result_rollback["match_id"] == mid
+        with patch.multiple(bot, require_admin=AsyncMock(return_value=True),
+                            update_queue_message=AsyncMock(), create_queue_message_unlocked=AsyncMock(),
+                            update_teams_message=AsyncMock(), build_teams_embed=lambda **kwargs: None,
+                            send_embed=AsyncMock(), update_match_history_teams_message=AsyncMock(return_value=True)):
+            await bot.rollback_latest(ctx)
+        assert prior == counters()
         assert report().summary.games == before
     print("Offline bot registration, real result insert and rollback deletion passed")
 
