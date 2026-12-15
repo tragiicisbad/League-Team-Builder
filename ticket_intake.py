@@ -78,8 +78,8 @@ def add_review(conn, ticket, reason):
     return bool(changed)
 
 
-def save_submission(ticket, message, *, edited=False, existing_verified=False):
-    profiles, invalid = profiles_from_message(message.content)
+def save_submission(ticket, message, *, edited=False, existing_verified=False, modal_url=None):
+    profiles, invalid = profiles_from_message(modal_url or message.content)
     with connect() as conn:
         current = conn.execute("SELECT status FROM native_tickets WHERE id = %s FOR UPDATE", (ticket.id,)).fetchone()
         departure = conn.execute("SELECT status FROM native_ticket_departures WHERE ticket_id = %s", (ticket.id,)).fetchone()
@@ -92,8 +92,11 @@ def save_submission(ticket, message, *, edited=False, existing_verified=False):
         if not profiles and not invalid:
             return changed
         ensure_intake(conn, ticket.id)
-        conn.execute("INSERT INTO ticket_profile_sources (ticket_id, message_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                     (ticket.id, message.id))
+        # Modal evidence uses the interaction snowflake and timestamp. Only chat
+        # messages can subsequently be edited or deleted by the submitter.
+        if not modal_url:
+            conn.execute("INSERT INTO ticket_profile_sources (ticket_id, message_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                         (ticket.id, message.id))
         for profile in profiles:
             inserted = conn.execute("""INSERT INTO ticket_profiles VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT DO NOTHING""", (ticket.id, profile.identity, profile.original, profile.url, profile.region,

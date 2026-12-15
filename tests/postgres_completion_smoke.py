@@ -49,12 +49,67 @@ async def exercise(clock):
         with database.connect() as conn:
             return completion.load(conn, ticket)
 
+    native = RatingApplication(guild.id, owner, service, service.is_staff, app.sync_rank, app.assign, app.refresh)
+    service.rating_factory = lambda _: native
+    card = channel.messages[ticket.welcome_id]
+    click.message = card
+    check = TestCase()
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(click)
     await app.apply(click, ticket, context, proposal, ratings, None, False)
+    assert not card.control("verify").disabled
+    assert "Register Your Roles" not in completion.pcl_ui.text(card)
+    assert "Link Your Account" not in completion.pcl_ui.text(card)
+    assert not any("accessory" in n for n in completion.pcl_ui.walk(completion.pcl_ui.components(card)))
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(NS(**{**vars(click), "user": guild.owner}))
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(NS(**{**vars(click), "user": guild.outsider}))
+    await service.claim(click)
+    ticket, = store.active(guild.id)
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(NS(**{**vars(click), "user": guild.other_staff}))
+    with patch.object(guild.staff, "roles", ()), check.assertRaises(TicketError):
+        await service.verify_ticket(click)
+    with database.connect() as conn:
+        conn.execute("INSERT INTO ticket_review_reasons VALUES (%s, 'changed')", (ticket.id,))
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(click)
+    with database.connect() as conn:
+        conn.execute("DELETE FROM ticket_review_reasons WHERE ticket_id=%s", (ticket.id,))
+    app.assign.assert_not_awaited()
+    app.assign.side_effect = TicketError("Verified role unavailable")
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(click)
+    app.assign.side_effect = None
     assert job() is None
     guild.owner.roles = (Role(999, "Verified"),)
     await completion.tick(service, guild)
     assert job() is None
-    await app.verify_only(click)
+    click.response = NS(defer=AsyncMock())
+    click.followup = NS(send=AsyncMock())
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def assign_once(member, actor):
+        entered.set()
+        await release.wait()
+        return False  # The role already exists. Reconcile the incomplete ticket once.
+
+    app.assign.side_effect = assign_once
+    first = asyncio.create_task(service.ticket_view.verify.callback(click))
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        with check.assertRaisesRegex(TicketError, "in progress"):
+            await service.verify_ticket(click)
+    finally:
+        release.set()
+        await first
+    assert click.followup.send.await_args.args[0] == "Verification complete."
+    assert card.control("verify").disabled
+    assert "Automatic closure <t:" in completion.pcl_ui.text(card)
+    with check.assertRaises(TicketError):
+        await service.verify_ticket(click)
+    assert app.assign.await_count == 2  # failed attempt and successful retry
     assert job().deadline == clock.return_value + 300
     # Simulate a crash after sending but before saving the confirmation id.
     send = channel.send
@@ -82,6 +137,7 @@ async def exercise(clock):
     service = TicketService(bot, config, Mock())
     await completion.tick(service, guild)
     assert job().state == "cancelled" and channel.id in guild.channels
+    assert "Automatic closure cancelled" in completion.pcl_ui.text(card)
     click.id = 102
     await completion.control(click, service, "resume")
     assert job().deadline == clock.return_value + 300

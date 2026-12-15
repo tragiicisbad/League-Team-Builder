@@ -409,22 +409,34 @@ def ticket_overwrites(guild, owner, support_roles):
     return overwrites
 
 
-def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None, *, staff_profile=False, override=False, approved=False):
+def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, result=None, *,
+                  staff_profile=False, override=False, approved=False, closure=None, ready=False):
     valid = [profile for profile in profiles if profile[0] and profile[2]]
     links = [profile for profile in profiles if profile[0]]
-    embed = discord.Embed(title="PCL | Player Registration", color=pcl_ui.TEAL, description=(
-        f"Welcome <@{ticket.owner_id}>! Complete these steps to get verified for custom games.\n\n"
-        "**Step 1 — Register Your Roles**\nClick **Sign Up** and select your preferred roles.\n\n"
-        "**Step 2 — Submit Your OP.GG**\nPaste **one profile only**: the account with your highest Solo/Duo peak "
-        "within the past 12 months. Additional alternate accounts are unnecessary.\n\n"
-        "**⚠️ Competitive Integrity Warning**\nKnowingly submitting a lower-rated account to obtain a lower "
-        "PCL rating is considered smurfing and may result in moderation action.\n\n"
-        "**Step 3 — Verification**\nStaff will use your qualifying peak and role preferences to determine ratings."
-    ))
     peak, ratings = result or (None, None)
-    if verified and ratings:
-        embed.title = "✅ Verification Complete"
-        embed.description = f"Welcome <@{ticket.owner_id}>! You are verified and ready for custom games."
+    collecting = ticket.status == "open" and not verified
+    needs_profile = not (valid or approved)
+    title = "PCL | Player Registration"
+    intro = f"<@{ticket.owner_id}>"
+    if verified:
+        title = "✅ Verification Complete"
+        if closure and closure.state == "scheduled":
+            intro += f" · Automatic closure <t:{int(closure.deadline)}:R>"
+        elif closure and closure.state == "cancelled":
+            intro += " · Automatic closure cancelled"
+    elif collecting:
+        if not signed_up and needs_profile:
+            intro = f"Welcome {intro}! Complete both steps below to get verified."
+        elif signed_up and not needs_profile:
+            intro += " · " + ("Staff verification pending" if ready else "Staff review needed in **Set Peak Rank**")
+    embed = discord.Embed(title=title, color=pcl_ui.TEAL, description=intro)
+    if collecting:
+        if not signed_up:
+            embed.add_field(name="Register Your Roles", value="Select your preferred roles.", inline=False)
+        if needs_profile:
+            embed.add_field(name="Link Your Account", inline=False,
+                            value="Submit one OP.GG profile for your highest Solo/Duo peak in the past 12 months.")
+        embed.add_field(name="\u200b", inline=False, value="⚠️ Misrepresenting your rank may result in moderation action.")
     if override and verified:
         opgg = "✅ Account review complete"
     elif valid:
@@ -437,20 +449,8 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
     ))
     if ratings:
         embed.add_field(name="Assigned Role Ratings", value=changes({}, ratings), inline=False)
-    if ticket.status == "open" and not verified:
-        if ratings:
-            next_step = "Ratings assigned. Staff verification is pending."
-        elif not signed_up:
-            next_step = "Select **Sign Up** to register your preferred roles."
-        elif valid or approved:
-            next_step = "Profile received. Staff will review the submitted account."
-        else:
-            next_step = "Please paste your highest-rated OP.GG profile link into this ticket."
-            if profiles:
-                next_step += " Use a League of Legends profile showing your Riot ID and tagline."
-        embed.add_field(name="Next step", inline=False, value=next_step)
     if links:
-        first_links = profile_links(links[:1])
+        first_links = profile_links((valid or links)[:1], compact=True)
         embed.add_field(name="Submitted profile", inline=False,
                         value=first_links if len(first_links) <= 1024 else "Use View Profiles for the submitted account.")
     if len(links) > 1:
@@ -467,14 +467,16 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
     return embed
 
 
-def profile_links(profiles):
+def profile_links(profiles, *, compact=False):
     rows = []
     for url, region, name, tag in profiles:
         label = discord.utils.escape_markdown(f"{name}#{tag}" if name else "Unresolved profile")
         graphs = league_of_graphs_url(url)
         links = f"[{label} ({region.upper()}) · View OP.GG]({url})"
+        if compact:
+            links = f"{label} ({region.upper()}) · [OP.GG]({url})"
         if graphs:
-            links += f" · [View League of Graphs]({graphs})"
+            links += f" · [{'League of Graphs' if compact else 'View League of Graphs'}]({graphs})"
         rows.append(links)
     return "\n".join(rows)
 
@@ -522,15 +524,46 @@ class ReturnLauncher(pcl_ui.View):
         await open_review(self.service, interaction)
 
 
-class TicketView(pcl_ui.View):
-    field_actions = {"Next step": "pcl:tickets:signup:register"}
+class OwnerProfileModal(discord.ui.Modal, title="Link Your Account"):
+    url = discord.ui.TextInput(label="Highest Solo/Duo peak in the past 12 months",
+                               placeholder="https://op.gg/lol/summoners/na/Player-NA1", max_length=500)
 
+    def __init__(self, service, ticket):
+        super().__init__(timeout=300)
+        self.service = service
+        self.ticket = ticket
+
+    async def on_submit(self, interaction):
+        await self.service.run_action(interaction, self.service.submit_owner_profile, self.ticket, self.url.value)
+
+
+class TicketView(pcl_ui.View):
     def __init__(self, service):
         super().__init__(timeout=None)
         self.service = service
+        self.field_actions = {"Register Your Roles": self.signup.custom_id,
+                              "Link Your Account": self.staff_opgg.custom_id}
+
+    def registration(self, *, signed_up, submitted, approved, rated, verified, collecting, ready):
+        # Configure a fresh render only. Persistent dispatch stays independent of any one ticket.
+        self.verify.disabled = not ready
+        if verified:
+            self.verify.label = "Verified"
+        self.peak.disabled = verified
+        if not collecting or (signed_up and rated):
+            self.remove_item(self.signup)
+        elif signed_up:
+            self.signup.label = "Edit Roles"
+            self.field_actions["Verification Progress"] = self.signup.custom_id
+        if not collecting or (submitted and rated) or (approved and not submitted):
+            self.remove_item(self.staff_opgg)
+        elif submitted:
+            self.staff_opgg.label = "Update OP.GG"
+            self.field_actions["Submitted profile"] = self.staff_opgg.custom_id
+        return self
 
     @discord.ui.button(label="Sign Up", emoji="📝", style=discord.ButtonStyle.primary,
-                       custom_id="pcl:tickets:signup:register")
+                       custom_id="pcl:tickets:signup:register", row=2)
     async def signup(self, interaction, button):
         try:
             ticket = self.service.current(interaction)
@@ -545,12 +578,12 @@ class TicketView(pcl_ui.View):
         ).callback(interaction)
 
     @discord.ui.button(label="Claim", emoji="🙌", style=discord.ButtonStyle.secondary,
-                       custom_id="pcl:tickets:signup:claim")
+                       custom_id="pcl:tickets:signup:claim", row=0)
     async def claim(self, interaction, button):
         await self.service.run_action(interaction, self.service.claim)
 
     @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger,
-                       custom_id="pcl:tickets:signup:close")
+                       custom_id="pcl:tickets:signup:close", row=0)
     async def close(self, interaction, button):
         await self.service.run_action(interaction, self.service.confirm_close)
 
@@ -559,12 +592,12 @@ class TicketView(pcl_ui.View):
         await self.service.run_action(interaction, self.service.open_management)
 
     @discord.ui.button(label="View Profiles", style=discord.ButtonStyle.secondary,
-                       custom_id="pcl:tickets:signup:profiles")
+                       custom_id="pcl:tickets:signup:profiles", row=0)
     async def profiles(self, interaction, button):
         await self.service.run_action(interaction, self.service.view_profiles)
 
     @discord.ui.button(label="Set Peak Rank", emoji="📊", style=discord.ButtonStyle.secondary,
-                       custom_id="pcl:tickets:signup:peak")
+                       custom_id="pcl:tickets:signup:peak", row=0)
     async def peak(self, interaction, button):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -576,12 +609,21 @@ class TicketView(pcl_ui.View):
             return
         await open_peak_rating(interaction, service, ticket, context)
 
+    @discord.ui.button(label="Verify", emoji="✅", style=discord.ButtonStyle.success,
+                       custom_id="pcl:tickets:signup:verify", row=1)
+    async def verify(self, interaction, button):
+        await self.service.run_action(interaction, self.service.verify_ticket)
 
-    @discord.ui.button(label="Submit OP.GG", style=discord.ButtonStyle.secondary,
-                       custom_id="pcl:tickets:signup:staff-opgg")
+    @discord.ui.button(label="Submit OP.GG", emoji="🔗", style=discord.ButtonStyle.secondary,
+                       custom_id="pcl:tickets:signup:staff-opgg", row=2)
     async def staff_opgg(self, interaction, button):
         try:
             ticket = self.service.current(interaction)
+            if ticket.owner_id == interaction.user.id:
+                if not self.service.signup_is_open(interaction, ticket):
+                    raise TicketError("This ticket is no longer accepting submissions.")
+                await interaction.response.send_modal(OwnerProfileModal(self.service, ticket))
+                return
             if not self.service.rating_factory:
                 raise TicketError("Staff evidence is unavailable.")
             service = self.service.rating_factory(ticket)
@@ -1418,21 +1460,31 @@ class TicketService:
             if review:
                 reminders.stop(conn, ticket, "Returning player review")
                 completion.supersede(conn, ticket, "New return cycle")
+            closure = completion.load(conn, ticket) if verified and rendered.status == "open" else None
         result = (row[0], json.loads(row[1])) if row else None
+        collecting = rendered.status == "open" and not verified
+        ready = False
+        if collecting and row and player and self.rating_factory and not review:
+            try:
+                with connect() as conn:
+                    ready = self.rating_factory(ticket).ready_to_verify(conn, ticket)
+            except TicketError:
+                # Stale reviews and pending syncs must go back through Set Peak Rank.
+                ready = False
         embed = welcome_embed(rendered, player is not None, profiles, reasons, verified, result,
                               staff_profile=staff_profile, override=bool(row and row[2]),
-                              approved=approved)
-        view = None if rendered.status == "closed" else self.ticket_view
-        if view and (verified or any(row[0] for row in profiles)):
-            view = TicketView(self)
-            if verified:
-                view.peak.disabled = view.signup.disabled = view.staff_opgg.disabled = True
-            add_account_links(view, next((row[0] for row in profiles if row[0]), None))
+                              approved=approved, closure=closure, ready=ready)
+        view = None
+        if rendered.status != "closed":
+            view = TicketView(self).registration(
+                signed_up=player is not None, submitted=any(p[0] and p[2] for p in profiles),
+                approved=approved, rated=bool(row), verified=verified, collecting=collecting, ready=ready)
         if review:
             from returning import welcome
             embed = welcome(ticket, player, review, public_url, verified)
             view = TicketView(self)
             view.remove_item(view.signup)
+            view.remove_item(view.verify)
             view.add_item(ReturnLauncher(self).review)
             view.peak.label = "Reassess Rank"
             view.peak.disabled = verified or review.status == "declined"
@@ -1781,6 +1833,34 @@ class TicketService:
             return None
         tickets = self.store.find("guild_id = %s AND channel_id = %s AND status = 'open'", guild_id, channel_id)
         return tickets[0] if tickets else None
+
+    async def verify_ticket(self, interaction):
+        ticket = self.current(interaction)
+        if interaction.user.id == ticket.owner_id:
+            raise TicketError("Only another authorized staff member can verify this ticket.")
+        if not self.rating_factory:
+            raise TicketError("Verification is unavailable. Check native ticket setup.")
+        await self.rating_factory(ticket).verify_only(interaction, expected_ticket=ticket)
+        return "Verification complete.", None
+
+    async def submit_owner_profile(self, interaction, expected, value):
+        profile = parse_profile(value.strip())
+        if not profile or not profile.name:
+            raise TicketError("Enter one OP.GG League profile URL with your Riot ID and tagline.")
+        if not interaction.message or interaction.message.id != expected.welcome_id:
+            raise TicketError("Reopen the current registration card to submit a profile.")
+        with self.store.guard(expected.guild_id):
+            ticket = self.current(interaction)
+            if ticket.id != expected.id or not self.signup_is_open(interaction, ticket):
+                raise TicketError("Only the owner of this open, unverified ticket can submit a profile.")
+            with connect() as conn:
+                if return_state.blocked(conn, ticket.guild_id, ticket.owner_id):
+                    raise TicketError("Use Review Return for this ticket.")
+            changed = save_submission(ticket, interaction, modal_url=profile.url,
+                                      existing_verified=any(r.name == "Verified" for r in interaction.user.roles))
+        if changed:
+            await self.signup_saved(ticket.owner_id)
+        return ("OP.GG received." if changed else "This profile is already recorded."), None
 
     async def submit_message(self, message, *, edited=False):
         if message.guild is None or message.author.bot:

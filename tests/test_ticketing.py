@@ -422,6 +422,73 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         with self.connect() as conn:
             self.assertIsNone(completion.load(conn, ticket))
 
+    async def test_nested_registration_actions_and_owner_modal_survive_restart(self):
+        ticket = await self.create_ticket()
+        channel = self.guild.channels[ticket.channel_id]
+        card = channel.messages[ticket.welcome_id]
+        box, = pcl_ui.components(card)
+        self.assertEqual(box["type"], 17)
+        self.assertLessEqual(len(list(pcl_ui.walk([box]))), 40)
+        actions = [node["accessory"] for node in box["components"] if node["type"] == 9]
+        self.assertEqual([a["label"] for a in actions], ["Sign Up", "Submit OP.GG"])
+        self.assertEqual([[b["label"] for b in row["components"]] for row in box["components"] if row["type"] == 1],
+                         [["Claim", "Close", "View Profiles", "Set Peak Rank"], ["Manage Ticket", "Verify"]])
+        self.assertIn("past 12 months", pcl_ui.text(card))
+        self.assertTrue(card.control("verify").disabled)
+        self.assertEqual(card.control("verify").style, discord.ButtonStyle.success)
+
+        restarted = TicketService(self.bot, self.config, self.signup, TestStore())
+        client = discord.Client(intents=discord.Intents.none())
+        client.add_view(restarted.ticket_view)
+        click = self.ticket_click(ticket, self.guild.owner)
+        click.response.send_modal = AsyncMock()
+        click.data = {}
+        for action in actions:
+            client._connection._view_store.dispatch_view(action["type"], action["custom_id"], click)
+            await asyncio.sleep(0)
+        self.signup.return_value.callback.assert_awaited_once()
+        modal = click.response.send_modal.await_args.args[0]
+        submit = self.ticket_click(ticket, self.guild.owner)
+        submit.created_at = datetime.now(timezone.utc)
+        modal.url._value = "https://op.gg/lol/summoners/na/Example-NA1"
+        await modal.on_submit(submit)
+        self.assertEqual(submit.followup.send.await_args.args[0], "OP.GG received.")
+        self.assertNotIn("Link Your Account", pcl_ui.text(card))
+        self.assertIn("Register Your Roles", pcl_ui.text(card))
+        self.assertIn("[OP.GG](https://", pcl_ui.text(card))
+        self.assertIn("[League of Graphs](https://", pcl_ui.text(card))
+        self.assertFalse(any("url" in item for item in pcl_ui.walk(pcl_ui.components(card))))
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT message_id FROM ticket_profiles").fetchall(), [(submit.id,)])
+            self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profile_sources").fetchone(), (0,))
+        self.player.return_value = {"primary_role": "Mid"}
+        await restarted.signup_saved(ticket.owner_id)
+        self.assertNotIn("Register Your Roles", pcl_ui.text(card))
+        self.assertIn("Misrepresenting", pcl_ui.text(card))
+        self.assertEqual(sum(pcl_ui.marked(m, ticket.marker) for m in channel.messages.values()), 1)
+
+    async def test_signup_first_and_stale_or_foreign_profile_submission(self):
+        ticket = await self.create_ticket()
+        card = self.guild.channels[ticket.channel_id].messages[ticket.welcome_id]
+        self.player.return_value = {"primary_role": "Mid"}
+        await self.service.signup_saved(ticket.owner_id)
+        self.assertNotIn("Register Your Roles", pcl_ui.text(card))
+        self.assertIn("Link Your Account", pcl_ui.text(card))
+        self.assertIn("Edit Roles", [b.get("label") for b in pcl_ui.walk(pcl_ui.components(card))])
+        submit = self.service.submit_owner_profile
+        url = "https://op.gg/lol/summoners/na/Example-NA1"
+        with self.assertRaises(TicketError):
+            await submit(self.ticket_click(ticket, self.guild.staff), ticket, url)
+        owner = self.ticket_click(ticket, self.guild.owner)
+        with self.assertRaises(TicketError):
+            await submit(owner, ticket, "invalid")
+        await self.service.verification_completed(ticket.guild_id, ticket.owner_id, self.guild.staff.id)
+        with self.assertRaises(TicketError):
+            await submit(owner, ticket, url)
+        self.assertTrue(card.control("verify").disabled)
+        self.assertEqual(card.control("verify").label, "Verified")
+        self.assertNotIn("Misrepresenting", pcl_ui.text(card))
+
     async def test_single_profile_intake_dedup_and_signup_order(self):
         ticket = await self.create_ticket()
         channel = self.guild.channels[ticket.channel_id]
@@ -433,8 +500,8 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         equivalent = self.player_message(ticket, 4, "https://na.op.gg/summoners/na/my%20name%23na1")
         await asyncio.gather(self.service.submit_message(valid), self.service.submit_message(equivalent))
         embed = pcl_ui.text(channel.messages[ticket.welcome_id])
-        self.assertIn("one profile only", embed)
-        self.assertIn("Competitive Integrity Warning", embed)
+        self.assertNotIn("Link Your Account", embed)
+        self.assertIn("Misrepresenting your rank", embed)
         self.assertIn("✅ OP.GG received", embed)
         self.assertIn("⬜ Signup completed", embed)
         self.player.return_value = {"primary_role": "Mid"}
