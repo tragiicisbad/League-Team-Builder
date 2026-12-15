@@ -1,3 +1,4 @@
+import pcl_ui
 import ast
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         names = {'SignupView', 'SignupButton', 'open_signup', 'signup', 'save_signup_preferences'}
         nodes = [node for node in tree.body if getattr(node, 'name', None) in names]
         next(node for node in nodes if node.name == 'signup').decorator_list = []
-        self.namespace = {
+        self.namespace = {"pcl_ui":pcl_ui,
             'discord': discord, 'asyncio': asyncio, 'psycopg': psycopg,
             'bot': SimpleNamespace(dispatch=Mock()),
             'awaiting_return': lambda uid, member=None: False, 'signup_locks': WeakValueDictionary(), 'RANK_RATINGS': {'Iron IV': 0},
@@ -81,7 +82,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         await button.callback(click)
         slash_message = slash.response.send_message.call_args.kwargs
         button_message = click.response.send_message.call_args.kwargs
-        self.assertEqual(slash_message['embed'].to_dict(), button_message['embed'].to_dict())
+        self.assertEqual(slash_message['view']._presentation['embed'].to_dict(), button_message['view']._presentation['embed'].to_dict())
         self.assertTrue(button_message['ephemeral'])
         view = button_message['view']
         self.addCleanup(view.stop)
@@ -108,7 +109,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.namespace["open_signup"](click, 42, test_save=save, test_check=check)
         view = click.response.send_message.call_args.kwargs["view"]
         self.addCleanup(view.stop)
-        self.assertIn("TEST MODE", click.response.send_message.call_args.kwargs["embed"].title)
+        self.assertIn("TEST MODE", click.response.send_message.call_args.kwargs["view"]._presentation["embed"].title)
         await self.select(view, 0, "Mid", self.interaction(42))
         await self.select(view, 2, "Jungle", self.interaction(42))
         final = self.interaction(42)

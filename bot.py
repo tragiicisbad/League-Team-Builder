@@ -557,10 +557,9 @@ async def send_promotion_announcement(ctx, promotion):
 
     embed.set_footer(text="Keep climbing.")
 
-    await channel.send(
-        content=f"🎉 <@{promotion['discord_id']}> just ranked up!",
-        embed=embed
-    )
+    await channel.send(**pcl_ui.card(embed, content=f"🎉 <@{promotion['discord_id']}> just ranked up!",
+        allowed_mentions=discord.AllowedMentions(users=[discord.Object(promotion["discord_id"])],
+                                                roles=False, everyone=False)))
 
 
 def role_column(role):
@@ -1126,7 +1125,7 @@ async def require_admin(ctx):
         ),
         color=COLOR_ERROR
     )
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed=embed))
     return False
 
 
@@ -1589,7 +1588,7 @@ def promote_next_waitlisted_player():
 
 async def send_embed(ctx, title, description, color):
     embed = discord.Embed(title=title, description=description, color=color)
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed=embed))
 
 
 # Queue message builders and queue-post lifecycle.
@@ -3293,7 +3292,7 @@ async def save_signup_preferences(member, primary, secondary, avoided, *, can_co
         return created, overall, queue_role_synced
 
 
-class SignupView(discord.ui.View):
+class SignupView(pcl_ui.View):
     def __init__(self, player_id, can_continue=None, *, test_save=None, initial=None, test_check=None):
         super().__init__(timeout=300)
         self.player_id = player_id
@@ -3438,7 +3437,7 @@ class SignupView(discord.ui.View):
         )
 
 
-class RoleChangeView(discord.ui.View):
+class RoleChangeView(pcl_ui.View):
     def __init__(self, player):
         super().__init__(timeout=300)
         self.player = player
@@ -4220,7 +4219,8 @@ async def open_signup(interaction, player_id, can_continue=None, *, test_save=No
         embed.title = "TEST MODE — " + embed.title
         embed.set_footer(text="Changes are saved only to this test session.")
     view = SignupView(player_id, can_continue, test_save=test_save, initial=initial, test_check=test_check)
-    await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+    await interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=embed,
+        view=view))
 
 
 class SignupButton(discord.ui.Button):
@@ -4278,16 +4278,11 @@ async def changeroles(ctx):
     )
 
     if ctx.interaction:
-        await ctx.interaction.response.send_message(
-            embed=embed,
-            view=RoleChangeView(player),
-            ephemeral=True
-        )
+        await ctx.interaction.response.send_message(ephemeral=True, **pcl_ui.card(embed=embed,
+            view=RoleChangeView(player)))
     else:
-        await ctx.send(
-            embed=embed,
-            view=RoleChangeView(player)
-        )
+        await ctx.send(**pcl_ui.card(embed=embed,
+            view=RoleChangeView(player)))
 
 
 @bot.command()
@@ -4388,27 +4383,11 @@ async def queuepost(ctx, duration: str = None):
             else "This queue expires after 1 hour without signup activity."
         )
 
-        await ctx.send(
-            embed=discord.Embed(
-                title="Queue Post Refreshed",
-                description=f"A fresh queue post has been created. Any old queue post was removed if it still existed.\n\n{duration_text}",
-                color=COLOR_SUCCESS
-            ),
-            delete_after=8
-        )
+        await ctx.send(delete_after=8, **pcl_ui.card(embed=discord.Embed(title='Queue Post Refreshed', description=f'A fresh queue post has been created. Any old queue post was removed if it still existed.\n\n{duration_text}', color=COLOR_SUCCESS)))
     except Exception as e:
         print(f"Queuepost error: {e}")
 
-        await ctx.send(
-            embed=discord.Embed(
-                title="Queue Post Error",
-                description=(
-                    "The bot could not create the queue post. "
-                    "Check that it has permission to send messages, embed links, and add reactions in this channel."
-                ),
-                color=COLOR_ERROR
-            )
-        )
+        await ctx.send(**pcl_ui.card(embed=discord.Embed(title='Queue Post Error', description='The bot could not create the queue post. Check that it has permission to send messages, embed links, and add reactions in this channel.', color=COLOR_ERROR)))
 
 
 @bot.command()
@@ -4472,13 +4451,7 @@ async def on_raw_reaction_add(payload):
 
     if not player:
         channel = bot.get_channel(payload.channel_id)
-        await channel.send(
-            embed=discord.Embed(
-                title="Signup Required",
-                description=f"{member.mention}, use `/signup` before joining the queue.",
-                color=COLOR_WARNING
-            )
-        )
+        await channel.send(**pcl_ui.card(embed=discord.Embed(title='Signup Required', description=f'{member.mention}, use `/signup` before joining the queue.', color=COLOR_WARNING)))
         return
 
     try:
@@ -4506,13 +4479,7 @@ async def on_raw_reaction_add(payload):
                 if result == "waitlist_locked"
                 else "the active queue is full"
             )
-            await channel.send(
-                embed=discord.Embed(
-                    title="Added to Waitlist",
-                    description=f"{member.mention}, {reason}, so you were automatically added to the waitlist.",
-                    color=COLOR_WARNING
-                )
-            )
+            await channel.send(**pcl_ui.card(embed=discord.Embed(title='Added to Waitlist', description=f'{member.mention}, {reason}, so you were automatically added to the waitlist.', color=COLOR_WARNING)))
 
     await update_queue_message()
 
@@ -4555,13 +4522,7 @@ async def on_raw_reaction_remove(payload):
         if promoted_player and queue_channel_id:
             channel = bot.get_channel(queue_channel_id)
             if channel:
-                await channel.send(
-                    embed=discord.Embed(
-                        title="Waitlist Promotion",
-                        description=f"**{promoted_player['name']}** was automatically moved into the active queue.",
-                        color=COLOR_SUCCESS
-                    )
-                )
+                await channel.send(**pcl_ui.card(embed=discord.Embed(title='Waitlist Promotion', description=f"**{promoted_player['name']}** was automatically moved into the active queue.", color=COLOR_SUCCESS)))
 
     if removed_from_active or removed_from_waitlist:
         touch_queue_activity()
@@ -4591,7 +4552,7 @@ async def waitlist(ctx):
         color=COLOR_QUEUE
     )
 
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed=embed))
 
 
 @bot.command()
@@ -4969,10 +4930,8 @@ async def edit(ctx, member: discord.Member):
         )
         return
 
-    await ctx.send(
-        embed=build_edit_ratings_embed(member, player),
-        view=EditRatingsView(member)
-    )
+    await ctx.send(**pcl_ui.card(embed=build_edit_ratings_embed(member, player),
+        view=EditRatingsView(member)))
 
 
 
@@ -5821,8 +5780,9 @@ def rating_service(guild_id, target, *, editor_message=None):
         refresh_player_in_queues(member.id)
         if editor:
             try:
-                await editor_message.edit(embed=build_edit_ratings_embed(member, get_player(member.id)),
-                                          view=EditRatingsView(member))
+                await editor_message.edit(**pcl_ui.card(embed=build_edit_ratings_embed(member, get_player(member.id)),
+                    view=EditRatingsView(member),
+                    edit=True))
             except (discord.HTTPException, psycopg.Error) as exc:
                 logging.warning("Reopen editor for current ratings (%s)", type(exc).__name__)
         try:
@@ -5836,7 +5796,7 @@ def rating_service(guild_id, target, *, editor_message=None):
                              sync_member_rank_role, assign_verified, refresh, editor=editor, approve_check=is_admin_member)
 
 
-class EditRatingsView(discord.ui.View):
+class EditRatingsView(pcl_ui.View):
     def __init__(self, target_member):
         super().__init__(timeout=300)
         self.target_member = target_member
@@ -5878,7 +5838,9 @@ class EditRatingsView(discord.ui.View):
         updated_player = get_player(self.target_member.id)
         embed = build_edit_ratings_embed(self.target_member, updated_player)
 
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(**pcl_ui.card(embed=embed,
+            view=self,
+            edit=True))
 
     @discord.ui.select(
         placeholder="Choose role to edit",
@@ -6744,7 +6706,7 @@ async def coinleaderboard(ctx, page: int = 1):
     )
 
     embed.set_footer(text=f"Use !coinleaderboard {page + 1} for the next page.")
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed=embed))
 
 
 @bot.command()
@@ -6772,7 +6734,7 @@ async def bethistory(ctx):
         color=COLOR_PROFILE
     )
 
-    await ctx.send(embed=embed)
+    await ctx.send(**pcl_ui.card(embed=embed))
 
 
 

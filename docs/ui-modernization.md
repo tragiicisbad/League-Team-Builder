@@ -10,7 +10,7 @@ Task 70xrightt-discord-ui-01. Work in an isolated checkout. The profile claim an
 | Implemented | Ratings, win rate, role and Mayrams standings, seasonal boards, titles, ceremony and Hall of Fame | bot.py, season_standings.py, seasonal_title_discord.py, seasonal_title_admin.py |
 | Implemented | Account setup, submissions, review queue, public link cards, missing tracker and import previews | opgg_submissions.py, opgg_management.py |
 | Implemented | Signup, checklist, staff management, evidence, peak preview, return, manual override, reminders, countdown and archival | ticketing.py, returning.py, ticket_completion.py, ticket_reminders.py, signup_sandbox.py, ticket_activity.py |
-| Pending | Registration, editing, role forms, command feedback, historical identity review and diagnostics | bot.py, history_recovery_discord.py |
+| Implemented | Registration, editing, role forms, command feedback, historical identity review and diagnostics | bot.py, history_recovery_discord.py |
 | Preserved | Staff dashboard shared and ephemeral navigation, interaction health | staff_dashboard*.py |
 | Reserved | Profile, role analytics and relationships | 70xrightt-profile-v2-01 |
 

@@ -118,7 +118,7 @@ async def solo():
         assert not h.audit_history().history
     await button("Quick Review")
     for page in range(7):
-        assert len(session.message.edit.call_args.kwargs["embed"].fields) == min(10, 67-page*10)
+        assert len(session.message.edit.call_args.kwargs["view"]._presentation["embed"].fields) == min(10, 67-page*10)
         await button("Approve Page")
         click = await button("I reviewed")
         click.response.send_modal.assert_not_called()
@@ -140,7 +140,7 @@ async def solo():
         assert conn.execute("SELECT count(*) FROM history_events WHERE action='page'").fetchone()[0] == 7
     start = perf_counter()
     await button("Preview Recovery")
-    assert "100.0%" in session.message.edit.call_args.kwargs["embed"].description
+    assert "100.0%" in session.message.edit.call_args.kwargs["view"]._presentation["embed"].description
     click = await button("Confirm Recovery")
     modal = click.response.send_modal.call_args.args[0]
     modal.children[0]._value = "CONFIRM 72"
