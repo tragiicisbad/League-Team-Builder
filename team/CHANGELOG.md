@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-onboarding-return-01 — Returning player review
+- By — @70xrightt
+- Changed — Track each guild return and withhold queue and Discord standings access until another staff member confirms eligibility. Reuse signup tickets, current ratings, approved links, private activity and five-minute completion. Require recorded moderation checks and rank reassessment at 90 days. Add five isolated sandbox examples and recovery instructions.
+- Verified — 246 Python tests, website frontend checks, compilation and diff validation passed. Disposable PostgreSQL 17 passed the return, completion, rating and closure scripts with simulated Discord. No live guild or production validation.
+- Follow-up — 70xrightt-tickets-pilot-01 covers isolated Discord acceptance, including role failures and restart recovery.
+
 ## 2026-12-14 — 70xrightt-profile-embed-links-01 — Embed approved player profile links
 - By — @70xrightt • 70xrightt-profile-embed-links-01
 - Changed — Show approved OP.GG and League of Graphs links beneath the Overview title. Keep the three navigation buttons and the existing unlinked fallback.

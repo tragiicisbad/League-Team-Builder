@@ -38,15 +38,19 @@ def setup(conn):
         ON native_ticket_completion(guild_id, state, deadline)""")
 
 
-def schedule(conn, ticket, actor, player, review_key):
+def schedule(conn, ticket, actor, player, review_key, *, returning=False):
     now = time()
     summary = {k: player[k] for k in ("rating", "role_ratings", "primary_role", "secondary_role")}
+    if returning:
+        summary["returning"] = True
     inserted = conn.execute("""INSERT INTO native_ticket_completion
         (ticket_id,guild_id,channel_id,owner_id,welcome_id,moderator,review_key,summary,verified_at,deadline)
         SELECT id,guild_id,channel_id,owner_id,welcome_id,%s,%s,%s,%s,%s FROM native_tickets
         WHERE id=%s AND kind='signup' AND status='open' AND welcome_id IS NOT NULL
         AND channel_id IS NOT NULL ON CONFLICT DO NOTHING""",
         (actor, review_key, json.dumps(summary), now, now + DELAY, ticket.id)).rowcount
+    if returning and not inserted:
+        raise TicketError("This ticket already has a completion record. Close it manually and open a new ticket.")
     if inserted:
         ticket_event(conn, ticket, "auto-scheduled", "Automatic closure scheduled",
                      {"Verified by": f"<@{actor}>", "Deadline": f"<t:{int(now + DELAY)}:R>"})
@@ -89,7 +93,8 @@ def commit_due(conn, ticket, job):
             or time() < job.deadline):
         raise TicketError("Countdown changed or confirmation is pending.")
     context = snapshot(conn, ticket.owner_id, ticket, editor=True)
-    if (fingerprint(context) != job.review_key or context[0]["conflicts"]
+    import return_state
+    if (return_state.blocked(conn, ticket.guild_id, ticket.owner_id) or fingerprint(context) != job.review_key or context[0]["conflicts"]
             or context[0]["verified_by"] != job.moderator
             or conn.execute("SELECT 1 FROM pending_rating_sync WHERE discord_id=%s",
                             (ticket.owner_id,)).fetchone()
@@ -113,7 +118,11 @@ def confirmation(ticket, job):
     embed = discord.Embed(title="✅ Verification Complete", color=discord.Color.blue(),
         description="Welcome to **Prim Customs League**!\n\nYour registration and verification are complete. "
                     "You’re now eligible to play in PCL games.")
-    embed.add_field(name="Your Assigned Ratings", inline=False,
+    if data.get("returning"):
+        embed.title = "✅ Welcome Back to PCL!"
+        embed.description = ("Your return has been approved. Your registration and match history have been "
+                             "preserved. You’re now eligible to play in PCL games.")
+    embed.add_field(name="Current Ratings" if data.get("returning") else "Your Assigned Ratings", inline=False,
                     value=f"Overall — {label(data['rating'])}\n" + changes({}, data["role_ratings"]))
     for key in ("primary_role", "secondary_role"):
         embed.add_field(name=key.replace("_", " ").title(), value=normalized_preference(data[key]) or "None")
