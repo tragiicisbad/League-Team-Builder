@@ -1,5 +1,6 @@
 import match_posts
 import match_history_ui
+import match_ready
 import pcl_ui
 import os
 import time
@@ -1073,7 +1074,7 @@ pending_results = {}
 launcher_lock = asyncio.Lock()
 history_lock = asyncio.Lock()
 last_teams_channel_id = None
-last_teams_embed_title = "PCL | Match Ready"
+last_teams_embed_title = "PCL Match Ready"
 last_teams_embed_description = None
 last_match_history_message_id = None
 last_match_history_channel_id = None
@@ -1257,20 +1258,14 @@ def clean_waitlist_line(index, player):
 
 
 def clean_assigned_line(player, solo=""):
-    assigned_role = player["assigned_role"]
-    assigned_rating = role_rating(player, assigned_role)
-    avoided_role = player.get("avoided_role", "None")
-
-    avoid_warning = ""
-    if avoided_role == assigned_role:
-        avoid_warning = " ⚠️ avoided"
-
-    current_rank = rank_for_rating(assigned_rating)
-    label = player["name"] if player.get("test_player") else f"<@{player['discord_id']}>"
-
+    role = player["assigned_role"]
+    rating = role_rating(player, role)
+    warning = " ⚠️ avoided" if player.get("avoided_role") == role else ""
+    external = solo.removeprefix(" — ") or "N/A"
     return (
-        f"{role_emoji(assigned_role)} {label}{avoid_warning}\n"
-        f"{rank_emoji(current_rank)} **{assigned_rating}** role rating{solo}"
+        f"{role_emoji(role)} **{role}**{warning}\n"
+        f"{match_ready.player_label(player)}\n"
+        f"{rank_emoji(rank_for_rating(rating))} **{rating:,}** • {external}"
     )
 
 
@@ -1327,57 +1322,36 @@ async def panel_ranks(players):
     return await queue_ranks.labels(ids, approved_profile_urls)
 
 
-def build_teams_embed(title="Balanced Teams Generated", description=None, *, ranks=None):
-    if active_queue_type == "mayram":
-        embed = discord.Embed(title=f"{queue_heading()} - Balanced Teams", description="Separate Mayrams ratings. Everyone starts at 1000. No lane assignments.", color=queue_color())
-        for label, team in (("Blue",last_blue_team),("Red",last_red_team)):
-            embed.add_field(name=f"{label} Team - {sum(p['rating'] for p in team)} Rating", value="\n".join(f"<@{p['discord_id']}> - {p['rating']}" for p in team), inline=True)
-        embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
+def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None):
+    mayram = active_queue_type == "mayram"
+    embed = discord.Embed(title=f"{queue_heading()} | {title}", description=description, color=queue_color())
+    embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
+    teams = (last_blue_team, last_red_team)
+    if mayram:
+        embed.description = "Separate Mayrams ratings • No lane assignments"
+        totals = [sum(p["rating"] for p in team) for team in teams]
+        match_ready.columns(embed, totals, *(
+            [f"{match_ready.player_label(p)}\n**{p['rating']:,}**" for p in team] for team in teams
+        ))
         return embed
-    blue_total, red_total = calculate_current_team_totals()
 
-    rating_diff = abs(blue_total - red_total)
-
-    lane_diff = 0
-    max_lane_diff = 0
-    over_cap_roles = []
-
+    totals = calculate_current_team_totals()
+    match_ready.columns(embed, totals, *(
+        [clean_assigned_line(p, (ranks or {}).get(p["discord_id"], ""))
+         for p in sorted(team, key=lambda p: ROLES.index(p["assigned_role"]))]
+        for team in teams
+    ))
     if last_blue_team and last_red_team:
-        lane_diff, max_lane_diff, over_cap_total, over_cap_roles = lane_balance_stats(
-            last_blue_team,
-            last_red_team
+        lane_diff, largest, _, over_cap = lane_balance_stats(*teams)
+        embed.add_field(
+            name="Balance Statistics",
+            value=(
+                f"Team Difference **{abs(totals[0] - totals[1]):,}** • Lane Difference **{int(lane_diff):,}**\n"
+                f"Largest Gap **{int(largest):,} / {MAX_LANE_RATING_DIFF:,}** • "
+                f"Over-Cap Lanes **{', '.join(over_cap) or 'None'}**"
+            ),
+            inline=False,
         )
-
-    embed = discord.Embed(
-        title=f"{queue_heading()} | {title}",
-        description=description,
-        color=queue_color()
-    )
-
-    embed.add_field(
-        name=f"Blue Team — {blue_total} Rating",
-        value="\n\n".join(clean_assigned_line(p, (ranks or {}).get(p["discord_id"], " — N/A"))
-                          for p in last_blue_team),
-        inline=True
-    )
-
-    embed.add_field(
-        name=f"Red Team — {red_total} Rating",
-        value="\n\n".join(clean_assigned_line(p, (ranks or {}).get(p["discord_id"], " — N/A"))
-                          for p in last_red_team),
-        inline=True
-    )
-
-    embed.add_field(
-        name="Balance Stats",
-        value=(
-            f"**Team Rating Difference:** {rating_diff}\n"
-            f"**Lane Matchup Difference:** {int(lane_diff)}\n"
-            f"**Largest Lane Difference:** {int(max_lane_diff)} / {MAX_LANE_RATING_DIFF}\n"
-            f"**Over-Cap Lanes:** {', '.join(over_cap_roles) if over_cap_roles else 'None'}"
-        ),
-        inline=False
-    )
 
     betting_id = globals().get("active_betting_id")
 
@@ -1407,7 +1381,6 @@ def build_teams_embed(title="Balanced Teams Generated", description=None, *, ran
                 inline=False
             )
 
-    embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
     return embed
 
 
@@ -1421,7 +1394,8 @@ def build_match_history_teams_embed(*, winner=None, actor=None, changes=None):
 
 def history_footer(guild):
     channel = match_posts.history(guild)
-    return f"Staff can adjust teams using !swap. Results are recorded in {channel.mention if channel else '#match-history'}."
+    destination = channel.name if channel else "match-history"
+    return f"Staff can adjust teams using !swap.\nResults are recorded in #{destination}."
 
 
 async def sync_history(guild, *, closing=None, reopen=False):
@@ -1561,11 +1535,13 @@ async def update_teams_message(embed=None):
         if embed is None:
             embed = build_teams_embed(
                 ranks=await panel_ranks(last_blue_team + last_red_team),
-                title="Teams Updated",
-                description="Teams were manually adjusted by an admin."
+                title=last_teams_embed_title,
+                description=last_teams_embed_description
             )
 
-        await msg.edit(**pcl_ui.card(embed, split=True, edit=True))
+        if msg.author.id != bot.user.id:
+            return False
+        await match_ready.edit(msg, embed)
         return True
 
     except Exception as e:
@@ -1890,10 +1866,8 @@ async def restore_match_result_buttons():
                 if channel:
                     try:
                         post = await channel.fetch_message(last_teams_message_id)
-                        if post.author.id == bot.user.id and any(
-                                item.get("custom_id", "").startswith("pcl_match_result_")
-                                for item in pcl_ui.walk(pcl_ui.components(post))):
-                            await post.edit(view=pcl_ui.result_controls(post))
+                        if post.author.id == bot.user.id:
+                            await match_ready.restore(post)
                     except discord.HTTPException:
                         logging.warning("Teams post unavailable during restoration")
                 await sync_history(guild)
@@ -6115,7 +6089,7 @@ async def generate_teams(ctx, drafted=None):
     stop_queue_expire_task()
     await update_queue_message()
 
-    last_teams_embed_title = "PCL | Match Ready"
+    last_teams_embed_title = "PCL Match Ready"
     last_teams_embed_description = (
         f"Tournament lobby code: `{tournament_code}`\nJoin using this code and keep the displayed Blue/Red teams."
         if tournament_code else None
@@ -6129,7 +6103,7 @@ async def generate_teams(ctx, drafted=None):
     global last_match_history_message_id, last_match_history_channel_id, match_revision
     last_match_history_channel_id = last_match_history_message_id = None
     match_revision = globals().get("match_revision", 0) + 1
-    msg = await ctx.send(**pcl_ui.card(split=True, embed=embed))
+    msg = await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
     last_teams_message_id = msg.id
     last_teams_channel_id = ctx.channel.id
     voice_game = None
@@ -6242,7 +6216,7 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
             f"as {role_emoji(player_one_old_role)} **{player_one_old_role}**."
         )
 
-    last_teams_embed_title = "Teams Updated"
+    last_teams_embed_title = "PCL Match Ready"
     last_teams_embed_description = swap_description
     embed = build_teams_embed(
         ranks=await panel_ranks(last_blue_team + last_red_team),
@@ -6641,7 +6615,7 @@ async def rollback_latest(ctx):
     if rollback_betting_id is not None:
         await update_betting_message(rollback_betting_id)
 
-    last_teams_embed_title = "PCL | Match Ready"
+    last_teams_embed_title = "PCL Match Ready"
     last_teams_embed_description = None
     main_embed = build_teams_embed(
         ranks=await panel_ranks(last_blue_team + last_red_team),

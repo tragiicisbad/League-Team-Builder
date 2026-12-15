@@ -575,6 +575,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             stop_queue_expire_task=Mock(),
             update_queue_message=AsyncMock(),
             panel_ranks=AsyncMock(return_value={}),
+            discord=discord,
             build_teams_embed=lambda **kw: discord.Embed(title="Teams"),
             MatchResultView=games()["MatchResultView"],
             post_generated_teams_to_match_history=AsyncMock(),
