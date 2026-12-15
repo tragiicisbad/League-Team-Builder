@@ -25,6 +25,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, approved_profile_urls
 from opgg_profiles import league_of_graphs_url
+from opgg_management import register_opgg_commands
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
 
 from database import (
@@ -2243,9 +2244,8 @@ class CaptainDraftView(discord.ui.View):
         name, rank, emoji = self.available_player_display(uid)
         captain = uid in self.captains
         prefix = ("👑 " if captain else "") + (f"{emoji} " if emoji and not compact else "")
-        suffix = f" — {rank}"
-        if url := profiles.get(uid):
-            suffix += f" • [OP.GG]({url})"
+        url = profiles.get(uid)
+        suffix = f" — [{rank}]({url})" if url else f" — {rank}"
         if side is not None:
             if not compact:
                 player = self.roster[uid]
@@ -6964,4 +6964,5 @@ async def testsignup(ctx, *arguments):
 for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
     bot.remove_command(removed_command)
 
+register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 bot.run(TOKEN)
