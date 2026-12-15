@@ -22,13 +22,21 @@ Use the existing PCL membership guild setting and PostgreSQL connection. The bot
 
 ## During play
 
-Open, Emerald and Diamond balanced queues create 🔵 Blue Team and 🔴 Red Team. Captains Draft adds the confirmed captain's name after • on each side. Both captains must confirm. Mayrams, incomplete games, test mode and synthetic signups are excluded.
+Open, Emerald and Diamond balanced queues create 🔵 Blue Team and 🔴 Red Team. Captains Draft adds the confirmed captain's name after • on each side. Both captains must confirm. Mayrams and incomplete games are excluded.
+
+### Test-filled games
+
+With voice management enabled for the chosen mode, staff can use **Test** or `!addtestplayers` on a signup. The bot validates all ten slots and creates both real channels even when one or both teams have no human players. Only real participants receive member overrides and automatic movement from General. Simulated captains use the label **Test Captain**. Staff can finish a test draft through the existing test controls.
+
+Test results in #match-history start the configured recall timer without saving a competitive result. The queue snapshot retains the deadline until the worker can resume cleanup after a restart. Test games leave competitive ratings, standings, match history and Riot results unchanged. Real spectators and staff still return to General during cleanup.
+
+### Movement and recall
 
 The same team post and dashboard show the movement deadline. Players can join their own room early. At movement, only current participants in General are eligible. The bot rechecks the source before each move. Disconnected players can join later. Returning to General or joining late does not trigger another move. Same-team role swaps leave voice assignments alone. Cross-team swaps revoke former grants and transfer affected occupants between the two managed rooms.
 
 Individual team grants permit speaking and streaming. Individual opposing denies override normal Verified and staff access. Verified spectators can switch freely, listen and watch. Channel overrides restrict speaking, video, streams, sounds, activity and text interaction. Staff spectators may speak. No server mute or deafen state changes. The website omits managed room IDs and channels with individual visibility overrides, including while Discord creation is being reconciled.
 
-A committed standard result starts recall, including button, dashboard, manual and tournament results. The result card and dashboard show the deadline. Failed and duplicate results do not start a new recall. Everyone still inside both rooms, including staff and spectators, returns to General. The worker closes access and checks occupancy before deleting each room. A confirmed queue termination or replacement starts cleanup without waiting for a result. Unlocking an active queue alone is not a termination. A rating rollback does not reopen finished rooms.
+A committed standard result starts recall. Staff use #match-history buttons or `!result` there. The dashboard links to that post. Automated tournament results also start recall. The result card and dashboard show the deadline. Failed and duplicate results do not start a new recall. Everyone still inside both rooms, including staff and spectators, returns to General. The worker closes access and checks occupancy before deleting each room. A confirmed queue termination or replacement starts cleanup without waiting for a result. Unlocking an active queue alone is not a termination. A rating rollback does not reopen finished rooms.
 
 ## Staff reference
 
@@ -62,7 +70,7 @@ Before reverting, disable new lobbies, finish or reset all outstanding lobbies a
 
 ## Isolated Discord acceptance
 
-Use a separate bot, test guild, disposable database and consenting accounts. Use a real ready check with ten registered players in this isolated environment. Production test signups intentionally cannot create rooms.
+Use a separate bot, test guild, disposable database and consenting accounts. First run a mixed test. Join General and the Open signup as a registered administrator. Click **Test**, confirm nine synthetic players were added and press **Generate Teams**. Check both rooms and the countdown. At the default 60 seconds only the administrator should move. Confirm a victory in #match-history. Check the no-ratings notice and recall countdown. After the default 15 seconds verify return to General, deletion of both empty rooms and a fresh launcher. Repeat with ten test players and verify nobody moves out of General. Then use ten registered players for normal ready checks.
 
 1. Verify default-off behavior, setup denial for a moderator and missing-permission diagnostics. Confirm settings as an Administrator. Inspect desktop and mobile dashboard controls.
 2. Finalize balanced teams. Check both names, the single existing countdown post, staff panel and result buttons in #match-history only. Check that the public voice response has neither team nor spectators.

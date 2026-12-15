@@ -182,15 +182,17 @@ def people(g, ids):
 
 def detail(g, game):
     lines = [("Captains Draft" if game["mode"] == "captains" else "Balanced") + " · " + timing(game)]
+    if game.get("test_mode"):
+        lines.append(f"Test game · {len(game['synthetic'])} simulated slots excluded from movement")
     for side in SIDES:
         ch = g.get_channel(game["rooms"].get(side))
         ids = set(ch.voice_states) if ch else set()
         team = set(game[side])
-        spectators = ids - set(game["blue"] + game["red"])
+        spectators = ids - set(game["blue"] + game["red"]) - set(game.get("synthetic", ()))
         lines.append(
             f"**{side.title()}** · "
             + (f"<#{ch.id}>" if ch else "Unavailable")
-            + f" · {len(team & ids)}/5 connected\nRoster · {people(g, team)}\nMissing · {people(g, team - ids)}"
+            + f" · {len(team & ids)}/{len(team)} connected\nRoster · {people(g, team)}\nMissing · {people(g, team - ids)}"
             + f"\n{len(spectators)} spectators · {people(g, spectators)}"
         )
     if game.get("last"):

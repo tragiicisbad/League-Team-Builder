@@ -110,7 +110,10 @@ def validate(bot, g, cfg, names, needed=2, *, setup=True):
 def name(g, game, side):
     base = "🔵 Blue Team" if side == "blue" else "🔴 Red Team"
     if game["mode"] == "captains":
-        captain = g.get_member(game["captains"][SIDES.index(side)])
+        uid = game["captains"][SIDES.index(side)]
+        if uid is None and game.get("test_mode"):
+            return base + " • Test Captain"
+        captain = g.get_member(uid)
         label = getattr(captain, "display_name", None) or game.get("names", {}).get(side)
         require(label, "Restore captain membership or repair the roster.")
         base += " • " + " ".join(label.split())

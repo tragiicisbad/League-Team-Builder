@@ -100,6 +100,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
             refill_active_queue_from_waitlist=Mock(),
             connect=MagicMock(),
             queue_snapshot_restored=False,
+            test_voice_recalls={},
             persist_queue_loop=AsyncMock(),
             restart_queue_expire_task=Mock(),
             captain_draft=None,

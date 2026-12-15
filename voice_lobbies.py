@@ -31,35 +31,57 @@ FIELD = "🔊 Voice lobbies"
 log = logging.getLogger(__name__)
 
 
+def participants(blue, red, testing):
+    """Validate all ten slots before projecting the Discord members."""
+    players = blue + red
+    ids = [p.get("discord_id") for p in players]
+    require(
+        len(blue) == len(red) == 5
+        and all(type(uid) is int and uid > 0 for uid in ids)
+        and len(set(ids)) == 10,
+        "Invalid roster. Check the active game.",
+    )
+    synthetic = sorted(p["discord_id"] for p in players if p.get("test_player"))
+    require(not synthetic or testing is True, "Test players require a test queue.")
+    return synthetic
+
+
 def seed(gid, message, mode, blue, red, testing, draft):
-    if testing or mode not in ("open", "diamond", "emerald", "captains") or not message:
+    if mode not in ("open", "diamond", "emerald", "captains") or not message:
         return None
-    if len(blue) != 5 or len(red) != 5 or any(p.get("test_player") for p in blue + red):
-        return None
-    ids = [p.get("discord_id") for p in blue + red]
-    if len(set(ids)) != 10 or any(not isinstance(i, int) or i <= 0 for i in ids):
+    try:
+        synthetic = participants(blue, red, testing)
+    except Issue:
         return None
     caps = []
     if mode == "captains":
-        if not draft or not all(draft.confirmed) or len(draft.captains) != 2:
+        if not draft or len(draft.confirmed) != 2 or not all(draft.confirmed) or len(draft.captains) != 2:
             return None
-        caps = list(draft.captains)
-        if any(cap not in ids[i * 5 : i * 5 + 5] for i, cap in enumerate(caps)):
-            return None
-    return dict(id=message, guild=gid, mode="captains" if caps else "balanced", captains=caps)
+        for cap, team in zip(draft.captains, (blue, red)):
+            if not any(p["discord_id"] == cap for p in team):
+                return None
+            caps.append(None if cap in synthetic else cap)
+    return dict(
+        id=message,
+        guild=gid,
+        mode="captains" if caps else "balanced",
+        captains=caps,
+        test_mode=testing,
+        synthetic=synthetic,
+    )
 
 
 def roster(q):
-    teams = {side: sorted(p["discord_id"] for p in q[side]) for side in SIDES}
+    meta = q.get("voice") or {}
+    testing = q.get("test_mode", False)
+    synthetic = participants(q["blue"], q["red"], testing)
     require(
-        not q.get("test_mode")
-        and q["queue_type"] in ("open", "emerald", "diamond", "captains")
-        and all(len(ids) == 5 for ids in teams.values())
-        and len(set(teams["blue"] + teams["red"])) == 10
-        and not any(p.get("test_player") for side in SIDES for p in q[side]),
-        "Invalid roster. Check the active game.",
+        q["queue_type"] in ("open", "emerald", "diamond", "captains")
+        and meta.get("test_mode", False) == testing
+        and meta.get("synthetic", []) == synthetic,
+        "Voice roster no longer matches the game. Check the test queue.",
     )
-    return teams
+    return {side: sorted(p["discord_id"] for p in q[side] if not p.get("test_player")) for side in SIDES}
 
 
 def initial(q, cfg):
@@ -100,7 +122,12 @@ def timing(game):
 def announcement(game):
     if game["phase"] in ("completed", "cleanup", "creating"):
         return timing(game)
-    return timing(game) + "\n" + " · ".join(f"<#{game['rooms'][s]}>" for s in SIDES if s in game["rooms"])
+    return (
+        ("Test game · " if game.get("test_mode") else "")
+        + timing(game)
+        + "\n"
+        + " · ".join(f"<#{game['rooms'][s]}>" for s in SIDES if s in game["rooms"])
+    )
 
 
 async def publish(bot, game):
@@ -247,6 +274,8 @@ class Lobby:
             game["previous"] = {s: game[s] for s in SIDES}
             await self.save(**teams)
         for i, cap in enumerate(game["captains"]):
+            if cap is None:
+                continue
             m = g.get_member(cap)
             if m:
                 game["names"][SIDES[i]] = m.display_name
@@ -286,6 +315,8 @@ class Lobby:
         for side, other in (("blue", "red"), ("red", "blue")):
             source = self.rooms[side]
             for uid in list(source.voice_states):
+                if uid in game.get("synthetic", ()):
+                    continue
                 if uid in teams[other]:
                     m = g.get_member(uid)
                     if m and m.guild_permissions.administrator and not game.get("previous"):
@@ -342,6 +373,8 @@ class Lobby:
             failures = 0
             for ch in self.rooms.values():
                 for uid in list(ch.voice_states):
+                    if uid in game.get("synthetic", ()):
+                        continue
                     try:
                         await relocate(g, uid, ch, dest, "PCL recall")
                     except (discord.HTTPException, Issue, OSError):
@@ -381,6 +414,8 @@ class Lobby:
             if (q.get("voice") or {}).get("id") == game["id"] and q.get("teams_message"):
                 game.update(message=q["teams_message"], channel=q["teams_channel"])
             marker = self.service.finished.get(game["id"])
+            if game.get("test_mode") and not marker:
+                marker = q.get("test_voice_recalls", {}).get(str(game["id"]))
             if marker or await self.db.recorded(game["message"]):
                 await self.save(phase="recall", deadline=marker or now + self.cfg["recall"])
             elif (q.get("voice") or {}).get("id") != game["id"]:
@@ -561,7 +596,8 @@ class Service:
             and self.bot.is_ready()
             and current["locked"]
             and current.get("teams_message") == game["message"]
-            and not current.get("test_mode")
+            and current.get("test_mode", False) == game.get("test_mode", False)
+            and (current.get("voice") or {}).get("synthetic", []) == game.get("synthetic", [])
             and current["queue_type"] != "mayram"
             and game["id"] not in self.finished
             and (current.get("voice") or {}).get("id") == game["id"]

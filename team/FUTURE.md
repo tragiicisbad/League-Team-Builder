@@ -117,7 +117,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 #### 70xrightt-voice-lobbies-acceptance-01 — Isolated game voice pilot
 - Status — Live acceptance pending. Leave production disabled.
-- Goal — Validate balanced and draft games, voice permissions, timers, recovery and empty-only cleanup in an isolated guild.
+- Goal — Validate mixed and all-synthetic test fills, balanced and draft games, voice permissions, timers, recovery and empty-only cleanup in an isolated guild.
 - Done when — Complete the [voice checklist](../docs/voice-lobbies.md#isolated-discord-acceptance), including staff bypass limitations and website privacy. Record results without player information.
 
 #### 70xrightt-queue-recovery-acceptance-01 — Isolated queue acceptance and enforcement approval
