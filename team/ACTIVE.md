@@ -24,3 +24,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Scope — Confirm saved ratings and successful staff verification in the private ticket, refresh the checklist and persist a five-minute countdown with staff cancellation, resume and confirmed immediate closure. Revalidate eligibility and identity before guarded private archival and cleanup. Preserve retention, overrides, departure handling and sandbox isolation.
 - Files — ticketing.py, rating_application.py, ticket_intake.py, ticket_activity.py, database.py, bot.py, membership.py as needed, ticket completion module, tests, native ticket and Railway docs, team board.
 - Handoff — [PR #42](https://github.com/tragiicisbad/League-Team-Builder/pull/42) passed 194 Python tests, frontend, compilation, diff and disposable PostgreSQL checks. Isolated Discord acceptance remains open.
+
+## 70xrightt-opgg-setup-fix-01 — Recover OP.GG panel setup
+- Owner and branch — @70xrightt • 70xrightt-opgg-setup-fix-01
+- Status and last update — In progress • 2026-12-14
+- Scope — OP.GG setup, private diagnostics, status, recovery and logging in opgg_submissions.py and supporting modules, OP.GG tests, OP.GG and Railway documentation and board. No ticket changes.
+- Handoff — Verify with mocked Discord and disposable PostgreSQL. Review before integration and isolated Discord acceptance.
