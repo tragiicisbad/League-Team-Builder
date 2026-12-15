@@ -79,3 +79,21 @@ class Games(unittest.TestCase):
         a.last_blue_team[0]["assigned_role"] = "Mid"
         with self.assertRaises(Denied):
             check(a, before)
+
+class TicketDashboard(unittest.IsolatedAsyncioTestCase):
+    async def test_filter_values_are_bound(self):
+        import staff_dashboard_tickets as t
+        with patch.object(t.store, "rows") as rows:
+            t.listing(1, "Returning", "Newest", 789, None, 0)
+            sql, *args = rows.call_args.args
+            self.assertNotIn("789", sql)
+            self.assertEqual(args, [1, 789, 0])
+            with self.assertRaises(KeyError):
+                t.listing(1, "unsupported", "Newest", None, None, 0)
+
+    async def test_moderator_requires_support(self):
+        import staff_dashboard_tickets as t
+        s, g, _ = fixture()
+        s.app.native_tickets = NS(config=NS(guild_id=1), is_staff=lambda actor: False)
+        with self.assertRaises(Denied):
+            await t.tickets(NS(app=s.app, guild=g, guard=AsyncMock()), Mock())

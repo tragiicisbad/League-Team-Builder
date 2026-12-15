@@ -343,7 +343,11 @@ class Service:
 def register(bot, app):
     service = Service(bot, app)
     import staff_dashboard_queue
+    import staff_dashboard_players
+    import staff_dashboard_tickets
     staff_dashboard_queue.install(service)
+    staff_dashboard_players.install(service)
+    staff_dashboard_tickets.install(service)
     bot.staff_dashboard = service
 
     @bot.command(name="staffpanel")
