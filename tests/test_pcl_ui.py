@@ -47,7 +47,7 @@ def wire(view):
 
 
 def click(uid=9):
-    return NS(user=NS(id=uid), message=NS(id=40), response=NS(defer=AsyncMock(), send_message=AsyncMock()),
+    return NS(user=NS(id=uid), channel_id=50, message=NS(id=40), response=NS(defer=AsyncMock(), send_message=AsyncMock()),
               edit_original_response=AsyncMock(), followup=NS(send=AsyncMock()), data={})
 
 
@@ -71,6 +71,7 @@ class Modernization(unittest.IsolatedAsyncioTestCase):
 
     async def test_persistent_routes_across_two_processes(self):
         game = games()
+        game.update(queue_snapshot_restored=True, queue_message_id=40, queue_channel_id=50)
         factories = [game[k] for k in ("QueueTeamsView", "QueueLauncherView", "QueueRestartView",
                                         "ReadyControls", "MatchResultView")]
         factories += [lambda cls=cls: cls(NS()) for cls in (
@@ -101,6 +102,12 @@ class Modernization(unittest.IsolatedAsyncioTestCase):
                     client._connection._view_store.dispatch_view(kind, key, click(uid))
             await asyncio.sleep(0)
             self.assertTrue(all(cb.await_count == 2 for cb in callbacks.values()))
+            expired = click()
+            expired.message.id = 39
+            client._connection._view_store.dispatch_view(previous["queue_clear"], "queue_clear", expired)
+            await asyncio.sleep(0)
+            self.assertEqual(callbacks["queue_clear"].await_count, 2)
+            self.assertTrue(expired.response.send_message.await_args.kwargs["ephemeral"])
 
     async def test_nested_select_keeps_original_controller_and_values(self):
         client = commands.Bot(command_prefix="!", intents=discord.Intents.none())

@@ -72,6 +72,8 @@ async def overview(service, guild, prefs):
         if app.ready_check:
             state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
         queue = f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting\n{state}"
+    if getattr(app, "history_problem", False) or getattr(app, "pending_results", None):
+        data["Result"] = {"failures": len(app.pending_results) + int(app.history_problem)}
     if "Season Management" in service.routes:
         from season_management import attention_count
         data["Transition"] = {"attention": await asyncio.to_thread(attention_count, guild.id)}

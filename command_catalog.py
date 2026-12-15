@@ -95,7 +95,7 @@ lockqueue|Lock the active queue.
 unlockqueue|Unlock the queue.
 teams|Ready check or generate teams. No staff check.
 swap|Swap two current players.|@blue @red
-result|Record Blue or Red victory. Tournament checks apply.|blue|red
+result|Record Blue or Red victory in #match-history.|blue|red
 """)
     group("bot", "Player Management", STAFF, """
 edit|Open the player editor.|@player

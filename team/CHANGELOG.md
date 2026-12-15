@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-buttons-01-history — Post-match launcher and history-only results
+- By — @70xrightt • Follow-up to #106 and #107
+- Changed — Staff confirm results in #match-history. The managed roster becomes the final card there, including test notices and rank changes. Matches links to the result and can repair delivery. Idle queues get a new five-option launcher. Waiting players retain priority. Restart recovery uses the existing queue snapshot and Mayrams result records.
+- Verified — 497 Python tests after syncing #110, 25 directory checks within that suite, frontend regression, compilation and diff checks passed. All 17 isolated PostgreSQL scripts passed, including simulated balanced, draft, Mayrams, test, Riot, cancellation, interrupted delivery and waitlist paths. No live Discord or Riot verification.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01. The separate match-card work can reuse the result marker and controller.
+
 ## 2026-12-15 — cxal-queue-ranks-01 — Linked Solo/Duo on signup and Match Ready
 - By — @cxal-dev
 - Changed — Display approved Solo/Duo profiles after PCL ratings on the active roster and both assigned teams. Recheck approvals, cache ranks for five minutes and preserve plain labels for oversized links. Waitlist, Mayrams and match history are unchanged.

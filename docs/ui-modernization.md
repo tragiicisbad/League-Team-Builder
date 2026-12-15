@@ -25,7 +25,7 @@ Illustrative data only. Brackets represent native controls within each card. Dis
 | Queue embed, signup reaction and separate staff row | Custom Games · Registration open · closes in 28 minutes → [JOIN] [LEAVE] → 8/10 and ten numbered slots → Waitlist · 2 → staff actions |
 | Ready post and reaction | Ready Check · 8/10 confirmed · closes in 2 minutes → Waiting · 2 → Confirmed · 8 → [READY] [DECLINE] |
 | Draft fields above separate choices | Captain and current decision → blue and red rosters → available players and pick selector inside the card |
-| Team embed with result buttons below | Blue and red cards with lane icons, player ratings and team information → integrated result controls → confirmation |
+| Team embed with result buttons below | Blue and red cards with lane icons, player ratings and team information in #queues → roster and confirmed victory controls in #match-history |
 | Static standings pages | Ordered standings and eligibility → [Previous] [Next] with owner checks |
 | OP.GG progress and detached row | Compact coverage → submission instructions beside submit action → personal status action |
 | Registration embed with detached staff row | Verification Progress → Next step beside [Sign Up] when available → staff actions → verified ratings and relative countdown |

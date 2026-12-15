@@ -323,26 +323,19 @@ class GameActions(unittest.IsolatedAsyncioTestCase):
         await button.callback(i)
         return i.edit_original_response.await_args.kwargs["view"]
 
-    async def test_two_moderators_conflicting_results(self):
-        a = self.a
-        async def record(ctx, winner):
-            await asyncio.sleep(0)
-            a.last_teams_message_id = None
-            a.queue_locked = False
-        a.record_result.side_effect = record
-        confirmations = []
-        for actor, label in ((6, "Blue victory"), (7, "Red victory")):
-            p = Page(self.s, self.g, actor, "Matches")
+    async def test_moderators_get_history_link_and_no_result_controls(self):
+        self.a.last_match_history_message_id = 212
+        self.a.last_match_history_channel_id = 54
+        for actor in (6,7):
+            p = Page(self.s,self.g,actor,"Matches")
             i = interaction(actor)
-            await games.matches(p, i)
-            await next(b for b in p.children if getattr(b, "label", None) == label).callback(i)
-            confirm = i.edit_original_response.await_args.kwargs["view"]
-            self.assertIn("Blue", str(confirm.to_components()))
-            self.assertIn("Red", str(confirm.to_components()))
-            confirmations.append((confirm, i))
-        a.record_result.assert_not_awaited()
-        await asyncio.gather(*(confirm_button(v).callback(i) for v,i in confirmations))
-        a.record_result.assert_awaited_once()
+            await games.matches(p,i)
+            wire = str(i.edit_original_response.await_args.kwargs["view"].to_components())
+            self.assertIn("https://discord.com/channels/1/54/212",wire)
+            self.assertIn("Repair result post",wire)
+            self.assertNotIn("Blue victory",wire)
+            self.assertNotIn("Red victory",wire)
+        self.a.record_result.assert_not_awaited()
 
     async def test_clear_rejects_changed_waitlist(self):
         confirm = await self.button("Clear")

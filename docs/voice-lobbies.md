@@ -65,7 +65,7 @@ Before reverting, disable new lobbies, finish or reset all outstanding lobbies a
 Use a separate bot, test guild, disposable database and consenting accounts. Use a real ready check with ten registered players in this isolated environment. Production test signups intentionally cannot create rooms.
 
 1. Verify default-off behavior, setup denial for a moderator and missing-permission diagnostics. Confirm settings as an Administrator. Inspect desktop and mobile dashboard controls.
-2. Finalize balanced teams. Check both names, the single existing countdown post, staff panel and result buttons. Check that the public voice response has neither team nor spectators.
+2. Finalize balanced teams. Check both names, the single existing countdown post, staff panel and result buttons in #match-history only. Check that the public voice response has neither team nor spectators.
 3. Test a Verified spectator switching rooms, a staff spectator speaking, an unverified account and a staff participant denied the opposing room. Use non-Administrator accounts for restriction tests.
 4. Cancel, restart and let movement fire. Include an early join, one disconnected player and one player in another channel. Return someone to General and verify no second automatic move.
 5. Swap roles, then sides. Restart during a countdown. Verify one pair, original deadlines and correct access. Try manual recall, repair and a confirmed cancellation.

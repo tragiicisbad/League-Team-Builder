@@ -298,10 +298,9 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.g._voice_states[uid].channel.id, 50)
         self.assertEqual(self.g._voice_states[111].channel.id, 53)
 
-    async def test_native_announcement_keeps_result_dispatch_ids(self):
+    async def test_native_announcement_does_not_add_result_buttons(self):
         f = self.f
-        buttons = games()["MatchResultView"]()
-        msg = wire(pcl_ui.layout(discord.Embed(title="Teams"), buttons))
+        msg = wire(pcl_ui.layout(discord.Embed(title="Teams")))
         msg.author = f.bot.user
         msg.edit = AsyncMock()
         with patch.object(discord.TextChannel, "fetch_message", AsyncMock(return_value=msg)):
@@ -311,7 +310,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertIn(voice.FIELD, str(result.to_components()))
         self.assertTrue(result.is_finished())
         self.assertEqual(
-            {b.custom_id for b in buttons.children},
+            set(),
             {b.custom_id for b in result.walk_children() if isinstance(b, discord.ui.Button)},
         )
 
@@ -523,6 +522,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             pcl_ui=pcl_ui,
             stop_queue_expire_task=Mock(),
             update_queue_message=AsyncMock(),
+            panel_ranks=AsyncMock(return_value={}),
             build_teams_embed=lambda **kw: discord.Embed(title="Teams"),
             MatchResultView=games()["MatchResultView"],
             post_generated_teams_to_match_history=AsyncMock(),
@@ -544,21 +544,22 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         ns.update(active_queue_type="captains", captain_draft=caps, queue_locked=False)
         await ns["generate_teams"](ctx, caps)
         self.assertEqual(ns["voice_game"]["captains"], [101, 106])
-        game = dict(code="fiction", status="pending", snapshot=dict(channel_id=52))
+        game = dict(code="fiction", status="pending", snapshot=dict(channel_id=52,guild_id=self.g.id,teams_message_id=888,blue=ns["last_blue_team"],red=ns["last_red_team"]))
         ns.update(
             riot=NS(pending_game=lambda: game),
-            record_result=AsyncMock(),
+            apply_result=AsyncMock(return_value=True),
+            check_result_channel=AsyncMock(return_value=True),match_posts=NS(history=lambda guild: ctx.channel),
             result_lock=asyncio.Lock(),
             SimpleNamespace=NS,
             connect=MagicMock(),
             last_result_rollback={},
-            bot=f.bot,
+            bot=NS(get_guild=lambda _:self.g),
         )
         await ns["resolve_tournament_result"](game, "blue", "fictional")
-        ns["record_result"].assert_awaited_once()
+        ns["apply_result"].assert_awaited_once()
         game["status"] = "completed"
         await ns["resolve_tournament_result"](game, "blue", "fictional")
-        ns["record_result"].assert_awaited_once()
+        ns["apply_result"].assert_awaited_once()
 
     async def test_two_active_games_do_not_share_rooms_or_timers(self):
         f = self.f

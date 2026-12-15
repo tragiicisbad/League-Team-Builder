@@ -57,3 +57,22 @@ Run staff commands in a private staff channel. Prefix commands send results by D
 The bot rechecks existing PCL staff permissions in the configured guild. A different moderator must handle their own case. Enter a private reason in the form and press **Confirm decision** after checking the preview. **Cancel** makes no change. Stale or expired previews require a new command. Forgiveness recalculates the latest remaining timer using the recorded schedule, without extending it or reinstating a cleared timer. Staff review can only be cleared by a dedicated decision.
 
 Verify these actions in isolation before enabling enforcement. Remove a staff role between opening and confirming a preview, submit two competing decisions and check exactly one commits. Test the fifth miss after the rolling window expires, check that review persists and verify a separate moderator can resolve it. Audit the private activity log. Disable the feature and restart if enforcement needs to stop. Preserve all records for reconciliation and obtain authorization before re-enabling or rolling back.
+
+## Match handoff and result recovery
+
+Use one text channel named `queues` and one named `match-history` in the configured server. The bot needs View Channel, Read Message History and Send Messages in both. Use the five-option **PCL | Custom Games** panel to start a signup. It supports Open, Emerald, Diamond, Mayrams and Captains Draft.
+
+Teams, swaps and voice instructions stay in #queues. The generated teams message ID identifies the match. The bot posts both rosters with **Blue Victory** and **Red Victory** in #match-history. Staff should check the rosters and confirm the winner there. A swap invalidates any outstanding confirmation. The staff command `!result blue` or `!result red` also requires #match-history. Other channels receive no result. For a misplaced prefix command, enable DMs to receive guidance.
+
+The same history post becomes the final card, including applicable rating changes, promotions, demotions and voice recall. A test fill ends with **Test Result Ignored** and no official result. When the game finishes, eligible waitlisted players retain priority in the successor signup. Without waiters the signup closes and a fresh selector replaces the previous launcher at the bottom of #queues. A cancelled game retires its result controls. The bot rejects clicks on obsolete panels, even if Discord prevented their removal.
+
+### If a result is missing
+
+1. Check **Staff Dashboard → Matches** for the active history link or a repair alert. Restore the channel and the three bot permissions. Resolve duplicate channel names.
+2. Choose **Repair result post**. This restores the pending roster or retries delivery of a committed result. Confirm only a still-pending game. An automated tournament result can retry through Riot polling. Review interrupted tournament processing before any manual intervention.
+3. If delivery failed after the result committed, retry delivery or reconnect the worker. Never record another game to repair a Discord post. Regular results checkpoint the final card in the same transaction as the result. Mayrams uses its saved winner and changes. No historical replay or schema migration is needed.
+4. For a wrong regular result, use the existing rollback in the same process before a new signup changes the roster. Review the restored post in #match-history and enter the corrected winner there. A rollback does not recreate finished voice lobbies.
+
+### Isolated acceptance
+
+Use fictional players on a staging bot with an isolated database. Complete a balanced game and Captains Draft, then repeat with Mayrams and a test fill. Confirm there are no winner controls in #queues, both rosters match and the footer opens #match-history. Swap two players before confirming a regular game and check that an older confirmation fails. Try a misplaced result, a double confirmation and a restart. Verify one final history card, no active result buttons and one usable idle launcher. Repeat with a waitlist, a cancellation and a temporary denial of history access. Check FIFO order, recovery through Matches and the normal voice recall. Check automated results only with an isolated Riot fixture.
