@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## 70xrightt-voice-lobbies-01 — Automated game voice lobbies
-- Owner and branch — @70xrightt • 70xrightt-voice-lobbies-01
-- Status and last update — In progress • 2026-12-15
-- Scope — Independent voice service, PostgreSQL state, bot.py lifecycle and website voice privacy hooks, staff dashboard controls, tests and docs. Per-member overrides only.
-- Handoff — UI agent retains game presentation. Integrate countdowns by adapting existing announcements and synchronize before merging. Disabled until administrator setup.

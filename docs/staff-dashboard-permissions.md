@@ -6,6 +6,8 @@ The configured PCL guild is the only supported guild. The server owner has effec
 | --- | --- | --- | --- |
 | Open panel, operational data and private navigation | Yes | Yes | Yes |
 | Queue, results, swaps, standings and supported player edits | Existing staff rules | Existing staff rules | Existing staff rules |
+| Voice status, countdowns, move, recall and repair | Yes | Yes | Yes |
+| Voice setup, destination changes and confirmed emergency cleanup | No | No | Yes |
 | Ticket details and verification | Configured support role and channel access | Same | Channel and feature checks |
 | Rename, reassignment, unclaim and wait states | Current claimant only | Same | Same |
 | OP.GG player management, missing tracker, reviews and sync | Yes | Yes | Yes |
