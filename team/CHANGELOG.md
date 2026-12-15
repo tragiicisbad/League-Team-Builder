@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-suggestion-alerts-01 — Staff suggestion notifications
+- By — @70xrightt • Codex • 60d5d6b
+- Changed — New private review cards mention the configured Admin and Moderator roles once. Diagnostics identify blocked roles. Repairs and subsequent edits remain silent.
+- Verified — 565 Python tests including 12 suggestion checks, disposable PostgreSQL suggestions simulation, Ruff, compile and diff checks passed. Live notification delivery awaits Discord acceptance.
+- Follow-up — Check both role notifications and silent edits in an isolated guild using [Suggestions](../docs/suggestions.md).
+
 ## 2026-12-15 — 70xrightt-community-stats-01 — Community Statistics
 - By — @70xrightt • Codex • [Claim #128](https://github.com/tragiicisbad/League-Team-Builder/pull/128)
 - Changed — Added a managed Verified overview, ten private reports, local charts, staff settings and recoverable community milestones. Tracking starts at the next authorized rollover after setup. No legacy import.
