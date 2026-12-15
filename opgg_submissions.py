@@ -2,15 +2,16 @@
 
 import asyncio
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from datetime import datetime
-import logging
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+import re
 
 import discord
 from discord.ext import commands
 import psycopg
 
 from database import connect, membership_guild_id
+from opgg_diagnostics import Blocked, RESOURCE_NAMES, Trace, database_checks, read_attempt, save_attempt
 from opgg_management import NO_MENTIONS, public_link_view
 from opgg_profiles import parse_profile
 from pcl_ratings import rank_for_rating
@@ -27,7 +28,20 @@ SYNC_INTERVAL = 300
 POLL_INTERVAL = 15
 
 
+SETUP_STAGES = {
+    "Administrator validation", "Database connection", "Database lock acquisition", "Configuration lookup",
+    "Schema validation", "Database privileges", "Database functions", "Guild validation", "Verified role lookup",
+    "Existing role discovery", "Existing channel discovery", "Role hierarchy", "Missing OP.GG role creation",
+    "Submission channel creation", "Review channel creation", "Configuration persistence", "Panel publication",
+    "Member list access", "Member reconciliation", "Role synchronization", "Panel activation", "Permission validation · opgg-review",
+    "Permission validation · opgg-submissions", "Panel message persistence", "Database lock release",
+}
+
+
 def setup_submission_storage(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS opgg_setup_attempts (
+        guild_id BIGINT PRIMARY KEY, attempted_at TIMESTAMPTZ NOT NULL, reference TEXT NOT NULL, failed_stage TEXT
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS opgg_submission_panels (
         guild_id BIGINT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE,
         role_id BIGINT NOT NULL, channel_id BIGINT NOT NULL, review_id BIGINT NOT NULL,
@@ -104,7 +118,7 @@ def save_panel_resources(guild_id, role_id, channel_id, review_id, previous):
     with connect() as conn:
         conn.execute("""INSERT INTO opgg_submission_panels (guild_id, role_id, channel_id, review_id)
             VALUES (%s,%s,%s,%s) ON CONFLICT (guild_id) DO UPDATE SET
-            role_id = EXCLUDED.role_id, channel_id = EXCLUDED.channel_id, review_id = EXCLUDED.review_id,
+            enabled = FALSE, role_id = EXCLUDED.role_id, channel_id = EXCLUDED.channel_id, review_id = EXCLUDED.review_id,
             message_id = CASE WHEN opgg_submission_panels.channel_id = EXCLUDED.channel_id
                               THEN opgg_submission_panels.message_id ELSE NULL END""",
                      (guild_id, role_id, channel_id, review_id))
@@ -114,18 +128,26 @@ def save_panel_resources(guild_id, role_id, channel_id, review_id, previous):
 
 
 @asynccontextmanager
-async def discord_operation(guild_id, action):
-    """Serialize Discord side effects even if two bot instances briefly overlap."""
+async def discord_operation(guild_id, action, trace=None):
+    """Keep the same backend through transaction pooling. Closing releases all transaction locks."""
+    trace = trace or Trace(action)
+    trace.stage = "Database connection"
     conn = await asyncio.to_thread(connect)
     try:
-        def acquire():
-            conn.autocommit = True
-            return conn.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
-                                (f"opgg:{guild_id}:{action}",)).fetchone()[0]
+        trace.stage = "Database lock acquisition"
 
-        if not await asyncio.to_thread(acquire):
-            raise ProfileLinkError("Another OP.GG operation is already running. Try again shortly.")
+        def acquire():
+            # Match old session keys during rolling upgrades. Setup also performs role sync.
+            for key in (("setup", "role sync") if action == "setup" else (action,)):
+                locked = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s::text, 0::bigint))",
+                                      (f"opgg:{guild_id}:{key}",)).fetchone()[0]
+                if not locked:
+                    raise ProfileLinkError("Another OP.GG operation is already running. Try again shortly.")
+
+        await asyncio.to_thread(acquire)
+        trace.completed.append("Lock")
         yield
+        trace.stage = "Database lock release"
     finally:
         await asyncio.to_thread(conn.close)
 
@@ -254,10 +276,10 @@ def role_decision(member, verified, missing_role, state, *, enabled):
 
 def check_channel(channel, guild, staff_roles, missing_role=None):
     if not isinstance(channel, discord.TextChannel):
-        raise ProfileLinkError("A configured OP.GG text channel is missing.")
+        raise Blocked("A configured OP.GG text channel is missing or has the wrong type.")
     default = channel.overwrites_for(guild.default_role)
     if default.view_channel is not False or default.send_messages is not False:
-        raise ProfileLinkError(f"#{channel.name} must explicitly deny View Channel and Send Messages to @everyone.")
+        raise Blocked("The channel must explicitly deny View Channel and Send Messages to @everyone.")
     permitted = {role.id for role in staff_roles}
     if missing_role:
         permitted.add(missing_role.id)
@@ -265,8 +287,11 @@ def check_channel(channel, guild, staff_roles, missing_role=None):
         denied = ("send_messages", "create_public_threads", "create_private_threads", "send_messages_in_threads")
         if (overwrite.view_channel is not True or overwrite.read_message_history is not True
                 or any(getattr(overwrite, key) is not False for key in denied)):
-            raise ProfileLinkError(f"#{channel.name} must grant Missing OP.GG read-only access and deny threads.")
+            raise Blocked("The channel must grant Missing OP.GG read-only access and deny threads.")
     for target, overwrite in channel.overwrites.items():
+        # A typed Object stands in for a role before the role-create gateway event arrives.
+        if isinstance(target, discord.Object) and target.type is discord.Role and target.id in permitted:
+            continue
         if isinstance(target, discord.Role):
             bot_role = target.is_bot_managed() and target.tags.bot_id == guild.me.id
             if target.id not in permitted and not target.permissions.administrator and not bot_role and (
@@ -276,19 +301,19 @@ def check_channel(channel, guild, staff_roles, missing_role=None):
                     )
                 )
             ):
-                raise ProfileLinkError(f"#{channel.name} grants access or posting to an unrelated role.")
+                raise Blocked("The channel grants access or posting to an unrelated role.")
         elif target.id != guild.me.id and any(getattr(overwrite, key) is True for key in (
             "view_channel", "send_messages", "create_public_threads", "create_private_threads", "send_messages_in_threads"
         )):
-            raise ProfileLinkError(f"#{channel.name} has an unrelated member permission override.")
+            raise Blocked("The channel has an unrelated member permission override.")
     for role in staff_roles:
         perms = channel.permissions_for(role)
         if not (perms.view_channel and perms.send_messages and perms.read_message_history):
-            raise ProfileLinkError(f"#{channel.name} is missing access for a configured staff role.")
+            raise Blocked("The channel is missing access for a configured staff role.")
     perms = channel.permissions_for(guild.me)
     if not (perms.view_channel and perms.send_messages and perms.read_message_history and perms.embed_links
             and perms.manage_messages):
-        raise ProfileLinkError(f"#{channel.name} is missing bot message permissions.")
+        raise Blocked("The channel is missing bot message permissions.")
 
 
 def panel_embed(panel, state):
@@ -314,6 +339,7 @@ class SubmissionService:
         self.last_full = {}
         self.audit_id = None
         self.locks = {}
+        self.attempts = {}
 
     def lock(self, guild_id):
         return self.locks.setdefault(guild_id, asyncio.Lock())
@@ -353,14 +379,13 @@ class SubmissionService:
                                 try:
                                     await self.sync(guild)
                                 except PUBLIC_ERRORS as exc:
-                                    logging.warning("OP.GG role/panel reconciliation pending (%s)", type(exc).__name__)
+                                    Trace("worker", "Role reconciliation").failure(exc)
                             async with self.lock(guild.id), discord_operation(guild.id, "review delivery"):
                                 await self.deliver_reviews(guild, panel)
                         except (discord.HTTPException, ProfileLinkError, psycopg.Error, discord.ClientException) as exc:
-                            logging.warning("OP.GG submission recovery pending for guild %s (%s)",
-                                            guild.id, type(exc).__name__)
-            except psycopg.Error:
-                logging.exception("OP.GG submission reconciliation could not read the database")
+                            Trace("worker", "Review delivery").failure(exc)
+            except Exception as exc:
+                Trace("worker", "Configuration lookup").failure(exc)
             try:
                 await asyncio.wait_for(self.wakeup.wait(), timeout=POLL_INTERVAL)
             except TimeoutError:
@@ -424,46 +449,84 @@ class SubmissionService:
         return member
 
     async def sync(self, guild):
-        async with self.lock(guild.id), discord_operation(guild.id, "role sync"):
+        trace = Trace("sync")
+        async with self.lock(guild.id), discord_operation(guild.id, "role sync", trace):
+            trace.stage = "Configuration lookup"
             panel = await self.config(guild)
             try:
-                role, verified, channel, _ = await self.resources(guild, panel)
-                members = [member async for member in guild.fetch_members(limit=None)
-                           if verified in member.roles or role in member.roles]
-                await asyncio.to_thread(reconcile_external_approvals, guild.id)
-                state = await asyncio.to_thread(player_state, guild.id, [
-                    member.id for member in members if not member.bot and verified in member.roles
-                ])
-                assigned = removed = failures = 0
-                for member in members:
-                    desired = role_decision(member, verified, role, state, enabled=panel.enabled)
-                    if desired is None:
-                        continue
-                    try:
-                        if desired:
-                            await member.add_roles(role, reason="PCL public OP.GG eligibility")
-                            assigned += 1
-                        else:
-                            await member.remove_roles(role, reason="PCL public OP.GG eligibility")
-                            removed += 1
-                    except discord.HTTPException:
-                        failures += 1
-                await self.publish(channel, panel, state)
-                error = f"{failures} member role changes failed." if failures else None
-                await asyncio.to_thread(execute, """UPDATE opgg_submission_panels SET sync_error = %s,
-                    last_sync = CASE WHEN %s = 0 THEN CURRENT_TIMESTAMP ELSE last_sync END WHERE guild_id = %s""",
-                                        (error, failures, guild.id))
-                self.last_full[guild.id] = asyncio.get_running_loop().time()
-                return len(members), assigned, removed, failures
-            except (ProfileLinkError, discord.HTTPException, discord.ClientException, psycopg.Error) as exc:
+                trace.stage = "Permission validation"
+                resources = await self.resources(guild, panel)
+                return await self.sync_locked(guild, panel, trace, resources)
+            except Exception as exc:
+                trace.failure(exc)
                 try:
                     await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET sync_error = %s WHERE guild_id = %s",
-                                            (str(exc) if isinstance(exc, ProfileLinkError) else type(exc).__name__, guild.id))
-                except psycopg.Error:
-                    logging.exception("Could not save the OP.GG synchronization diagnostic")
+                                            (trace.stage, guild.id))
+                except Exception as error:
+                    Trace("sync", "Save sync error").failure(error)
                 raise
 
-    async def publish(self, channel, panel, state):
+    async def sync_locked(self, guild, panel, trace, resources):
+        role, verified, channel, _ = resources
+        trace.stage = "Member reconciliation"
+        members = [member async for member in guild.fetch_members(limit=None)
+                   if verified in member.roles or role in member.roles]
+        await asyncio.to_thread(reconcile_external_approvals, guild.id)
+        state = await asyncio.to_thread(player_state, guild.id, [
+            member.id for member in members if not member.bot and verified in member.roles
+        ])
+        assigned = removed = failures = 0
+        trace.completed.append("Member reconciliation")
+        trace.stage = "Role synchronization"
+        for member in members:
+            desired = role_decision(member, verified, role, state, enabled=panel.enabled)
+            if desired is None:
+                continue
+            try:
+                if desired:
+                    await member.add_roles(role, reason="PCL public OP.GG eligibility")
+                    assigned += 1
+                else:
+                    await member.remove_roles(role, reason="PCL public OP.GG eligibility")
+                    removed += 1
+            except discord.HTTPException as exc:
+                if trace.operation == "setup":
+                    raise
+                trace.failure(exc)
+                failures += 1
+        trace.completed.append("Role synchronization")
+        trace.stage = "Panel publication"
+        # Until the message ID is durable, even a freshly posted panel must look paused.
+        initializing = trace.operation == "setup"
+        staged = replace(panel, enabled=False) if initializing else panel
+        message = await self.publish(channel, staged, state, trace)
+        if initializing:
+            trace.stage = "Panel publication"
+            await self.render_panel(message, panel, state)
+        trace.completed.append("Panel publication")
+        error = f"{failures} member role changes failed." if failures else None
+        trace.stage = "Panel activation" if trace.operation == "setup" else "Sync checkpoint"
+        try:
+            await asyncio.to_thread(execute, """UPDATE opgg_submission_panels SET sync_error = %s,
+                enabled = CASE WHEN %s THEN TRUE ELSE enabled END,
+                last_sync = CASE WHEN %s = 0 THEN CURRENT_TIMESTAMP ELSE last_sync END WHERE guild_id = %s""",
+                                    (error, initializing, failures, guild.id))
+        except Exception:
+            if initializing:
+                try:
+                    await self.render_panel(message, staged, state)
+                except Exception as exc:
+                    Trace("setup", "Pause panel display").failure(exc)
+            raise
+        self.last_full[guild.id] = asyncio.get_running_loop().time()
+        return len(members), assigned, removed, failures
+
+    async def render_panel(self, message, panel, state):
+        view = PlayerPanel(self)
+        view.submit.disabled = not panel.enabled
+        await message.edit(embed=panel_embed(panel, state), view=view, allowed_mentions=NO_MENTIONS)
+
+    async def publish(self, channel, panel, state, trace):
         existing = await self.find_message(channel, panel.message_id, PANEL_MARK)
         new_embed = panel_embed(panel, state)
         view = PlayerPanel(self)
@@ -474,8 +537,11 @@ class SubmissionService:
         else:
             existing = await channel.send(embed=new_embed, view=view, allowed_mentions=NO_MENTIONS)
         if existing.id != panel.message_id:
+            trace.completed.append("Panel located or sent")
+            trace.stage = "Panel message persistence"
             await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET message_id = %s WHERE guild_id = %s",
                                     (existing.id, panel.guild_id))
+        return existing
 
     async def find_message(self, channel, message_id, marker, *, after=None):
         def own_message(message):
@@ -519,7 +585,7 @@ class SubmissionService:
                 if submission.notification_pending:
                     await self.notify(submission)
             except discord.HTTPException as exc:
-                logging.warning("OP.GG submission %s Discord delivery pending (%s)", submission.id, type(exc).__name__)
+                Trace("worker", "Review delivery").failure(exc)
 
     async def check_review_channel(self, guild, panel):
         review = guild.get_channel(panel.review_id) or await guild.fetch_channel(panel.review_id)
@@ -554,7 +620,7 @@ class SubmissionService:
             user = self.bot.get_user(submission.player_id) or await self.bot.fetch_user(submission.player_id)
             await user.send(message, allowed_mentions=NO_MENTIONS)
         except (discord.Forbidden, discord.NotFound) as exc:
-            logging.info("OP.GG submission %s player DM unavailable", submission.id)
+            Trace("worker", "Player notification").failure(exc)
             failure = type(exc).__name__
         except discord.HTTPException as exc:
             await asyncio.to_thread(execute,
@@ -596,59 +662,202 @@ class SubmissionService:
                     member = await guild.fetch_member(submission.player_id)
                     if role and role in member.roles:
                         await member.remove_roles(role, reason="Public OP.GG approved")
-            except discord.HTTPException:
-                logging.warning("OP.GG role removal queued for submission %s", submission.id)
+            except discord.HTTPException as exc:
+                Trace("approval", "Role removal").failure(exc)
 
-    async def setup(self, guild):
-        async with self.lock(guild.id), discord_operation(guild.id, "setup"):
-            current = await asyncio.to_thread(panels, guild.id)
-            if current:
+    async def preflight(self, guild, trace, checks):
+        trace.stage = "Database connection"
+        row = await asyncio.wait_for(asyncio.to_thread(
+            database_checks, guild.id, trace, checks, PANEL_COLUMNS, SUBMISSION_COLUMNS
+        ), timeout=20)
+        trace.completed.append("Database checks")
+        return Panel(*row) if row else None
+
+    async def report(self, guild, action):
+        db, checks, problems = [], [], []
+        panel = None
+        trace = Trace(action)
+        try:
+            panel = await self.preflight(guild, trace, db)
+        except Exception as exc:
+            problems.append(trace.failure(exc))
+            db.append(f"❌ {trace.stage} · remaining checks unknown")
+        connected = trace.connected
+        trace = Trace(action, present=trace.present.copy())
+        try:
+            await self.inspect_guild(guild, panel, trace, checks)
+        except Exception as exc:
+            problems.append(trace.failure(exc))
+            checks.append(f"❌ {trace.stage} · remaining checks unknown")
+        title = "OP.GG System Diagnostics"
+        if action == "status":
+            title = ("OP.GG panel status" if panel else "⚠️ OP.GG Panel Not Configured"
+                     if trace.present.get("Panel configuration") is False else "OP.GG configuration unavailable")
+        embed = discord.Embed(title=title)
+        if action == "diagnose":
+            embed.add_field(name="Discord", value="\n".join(checks), inline=False)
+            embed.add_field(name="Database", value="\n".join(db), inline=False)
+        lines = []
+        for name in (*RESOURCE_NAMES, "Panel configuration"):
+            found = trace.present.get(name)
+            result = "✅ Found" if found else "⚪ Not configured" if found is False else "❔ Unable to verify"
+            lines.append(f"{name}: {result}")
+        embed.add_field(name="Resources", value="\n".join(lines), inline=False)
+        if panel:
+            last = discord.utils.format_dt(panel.last_sync) if panel.last_sync else "Never"
+            sync_error = panel.sync_error or "None recorded"
+            if panel.sync_error and sync_error not in SETUP_STAGES and not re.fullmatch(
+                r"[0-9]{1,9} member role changes failed\.", sync_error
+            ):
+                sync_error = "Recorded · run !opggpanel diagnose"
+            embed.description = (f"Enabled: **{panel.enabled}**\nRole ID: {panel.role_id}\n"
+                                 f"Submission channel ID: {panel.channel_id}\nReview channel ID: {panel.review_id}\n"
+                                 f"Last successful sync: {last}\nSync errors: "
+                                 + sync_error)
+            if action == "status" and not problems:
                 try:
-                    await self.resources(guild, current[0])
-                except discord.NotFound as exc:
-                    if exc.code != 10003:
-                        raise
-                    await self.provision(guild, current[0])
-            else:
-                await self.provision(guild)
-            await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET enabled = TRUE WHERE guild_id = %s",
-                                    (guild.id,))
-        self.changed(guild.id)
-        return await self.sync(guild)
+                    trace.stage = "Member reconciliation"
+                    ids = [m.id async for m in guild.fetch_members(limit=None)
+                           if not m.bot and any(r.name == self.verified_name for r in m.roles)]
+                    state = await asyncio.to_thread(player_state, guild.id, ids)
+                    if all(trace.present.get(key) for key in RESOURCE_NAMES):
+                        embed.description += "\nChannel and role checks passed."
+                    embed.description += "\n\n" + progress(state)
+                except Exception as exc:
+                    problems.append(trace.failure(exc))
+        attempt = self.attempts.get(guild.id)
+        if connected:
+            try:
+                stored = await asyncio.wait_for(asyncio.to_thread(read_attempt, guild.id), timeout=8)
+                if stored and (not attempt or stored[0] > attempt[0]):
+                    attempt = stored
+            except Exception as exc:
+                failure = Trace(action, "Attempt history lookup").failure(exc)
+                embed.add_field(name="⚠️ Saved setup history unavailable", value=failure.brief(), inline=False)
+        if attempt:
+            when, ref, stage = attempt
+            if re.fullmatch("OPGG-[0-9A-F]{8}", ref):
+                result = f"Failed at {stage}" if stage in SETUP_STAGES else "Failed" if stage else "Completed"
+                embed.add_field(name="Last Setup Attempt", value=f"{discord.utils.format_dt(when)} · {result} · {ref}",
+                                inline=False)
+        if panel and any(trace.present.get(key) is False for key in RESOURCE_NAMES):
+            embed.add_field(name="⚠️ Incomplete resources", value="Run setup to repair missing resources.", inline=False)
+        if problems:
+            for failure in problems:
+                embed.add_field(name="❌ Setup blocked", value=(
+                    f"{failure.brief()}\n{failure.summary} {failure.action}"), inline=False)
+        else:
+            embed.add_field(name="Setup Readiness", value="✅ Read-only preflight passed\n"
+                            "⚠️ Lock availability and writes untested.", inline=False)
+        embed.add_field(name="Next steps", value="!opggpanel diagnose · !opggpanel setup", inline=False)
+        return embed
 
-    async def provision(self, guild, previous=None):
-        perms = guild.me.guild_permissions
-        if not (perms.manage_channels and perms.manage_roles and perms.manage_messages):
-            raise ProfileLinkError("Setup requires Manage Channels, Manage Roles and Manage Messages.")
-        if discord.utils.get(guild.roles, name=self.verified_name) is None:
-            raise ProfileLinkError(f"Restore the existing {self.verified_name} role before setup.")
-        roles = [role for role in await guild.fetch_roles() if role.name == ROLE_NAME]
-        if len(roles) > 1:
-            raise ProfileLinkError("Multiple Missing OP.GG roles exist. Ask an administrator to resolve the ambiguity.")
-        role = roles[0] if roles else None
-        if role and (role.permissions.value or role.managed or guild.me.top_role <= role):
-            raise ProfileLinkError("The existing Missing OP.GG role is not empty or is above the bot.")
+    async def setup(self, guild, trace=None):
+        trace = trace or Trace()
+        async with self.lock(guild.id), discord_operation(guild.id, "setup", trace):
+            previous = await self.preflight(guild, trace, [])
+            resources = await self.inspect_guild(guild, previous, trace, [])
+            role, verified, channel, review = await self.provision(guild, trace, *resources)
+            trace.stage = "Configuration persistence"
+            trace.saved = "Unknown"
+            await asyncio.to_thread(save_panel_resources, guild.id, role.id, channel.id, review.id, previous)
+            trace.channel_id, trace.review_id = channel.id, review.id
+            trace.saved = "Yes"
+            trace.present["Panel configuration"] = True
+            trace.completed.append("Configuration saved (paused)")
+            trace.stage = "Configuration lookup"
+            panel = await self.config(guild)
+            counts = await self.sync_locked(guild, replace(panel, enabled=True), trace, (role, verified, channel, review))
+            self.changed(guild.id)
+            return counts
+
+    async def inspect_guild(self, guild, previous, trace, checks):
+        trace.stage = "Guild validation"
+        me = guild.me
+        if guild.unavailable or not me:
+            raise Blocked("Bot membership unavailable. Wait for the guild cache to recover.")
+        perms = me.guild_permissions
+        checks.append("✅ Bot member cached")
+        checks.append("✅ Administrator" if perms.administrator else "➖ Administrator optional")
+        required = {"Bot ready": self.bot.is_ready(), "OP.GG worker running": self.task is not None and not self.task.done(),
+                    "Server Members intent configured": self.bot.intents.members,
+                    "Manage Roles": perms.manage_roles, "Manage Channels": perms.manage_channels,
+                    "Manage Messages": perms.manage_messages}
+        checks.extend(f"{'✅' if ok else '❌'} {label}" for label, ok in required.items())
+        trace.stage = "Existing role discovery"
+        roles = await guild.fetch_roles()
+        named = [r for r in roles if r.name == ROLE_NAME]
+        trace.present[RESOURCE_NAMES[0]] = bool(named)
+        trace.stage = "Existing channel discovery"
+        available = await guild.fetch_channels()
         channels = {}
-        guild_channels = await guild.fetch_channels()
-        saved_channels = ({PANEL_NAME: previous.channel_id, REVIEW_NAME: previous.review_id} if previous else {})
-        for name in (PANEL_NAME, REVIEW_NAME):
-            saved = discord.utils.get(guild_channels, id=saved_channels.get(name))
-            if saved:
-                channels[name] = saved
-                continue
-            candidates = [channel for channel in guild_channels if channel.name == name]
-            if len(candidates) > 1:
-                raise ProfileLinkError(f"Multiple #{name} channels exist. Resolve the ambiguity before setup.")
+        saved = {PANEL_NAME: previous.channel_id, REVIEW_NAME: previous.review_id} if previous else {}
+        ambiguous = False
+        for name, label in zip((PANEL_NAME, REVIEW_NAME), RESOURCE_NAMES[1:]):
+            candidates = [ch for ch in available if ch.name == name or ch.id == saved.get(name)]
+            trace.present[label] = bool(candidates)
             if candidates:
                 channels[name] = candidates[0]
-        staff_roles = [candidate for candidate in guild.roles if candidate.name in self.staff_role_names]
+            ambiguous |= len(candidates) > 1
+        trace.completed.append("Discovery")
+        trace.stage = "Guild validation"
+        missing = [label for label, ok in required.items() if not ok]
+        if missing:
+            raise Blocked("Required checks failed: " + ", ".join(missing))
+        trace.stage = "Verified role lookup"
+        verified = [r for r in roles if r.name == self.verified_name]
+        if len(verified) != 1:
+            raise Blocked("Restore one unique Verified role before setup.")
+        if [r for r in guild.roles if r.name == self.verified_name] != verified:
+            raise Blocked("Verified role cache is stale. Wait for refresh before retrying.")
+        checks.append("✅ Verified role")
+        trace.stage = "Role hierarchy"
+        live_top = discord.utils.get(roles, id=me.top_role.id)
+        if live_top is None or live_top.position != me.top_role.position:
+            raise Blocked("Bot role hierarchy cache is stale. Wait for refresh and retry.")
+        trace.stage = "Existing role discovery"
+        if len(named) > 1 or (previous and any(r.id == previous.role_id and r.name != ROLE_NAME for r in roles)):
+            raise Blocked("Resolve duplicate or renamed Missing OP.GG roles before retrying.")
+        role = named[0] if named else None
+        if role and (role.permissions.value or role.managed or me.top_role <= role):
+            raise Blocked("Missing OP.GG must have zero permissions, be unmanaged and below the bot.")
+        checks.append("✅ Role hierarchy" if role else "➖ Hierarchy pending role creation")
+        if not role and len(roles) >= 250:
+            raise Blocked("No role capacity. Review the server role count.")
+        trace.stage = "Existing channel discovery"
+        if ambiguous or len({c.id for c in channels.values()}) != len(channels):
+            raise Blocked("Resolve duplicate or conflicting submission and review destinations.")
+        if len(available) + 2 - len(channels) > 500:
+            raise Blocked("Insufficient channel capacity. Review the server channel count.")
         if PANEL_NAME in channels and role is None:
-            raise ProfileLinkError("A submission channel exists without the Missing OP.GG role. Review or rename it before setup.")
+            raise Blocked("Submission channel exists without Missing OP.GG. Review its permissions first.")
+        staff = [r for r in roles if r.name in self.staff_role_names]
+        if {r.id for r in staff} != {r.id for r in guild.roles if r.name in self.staff_role_names}:
+            raise Blocked("Staff role cache is stale. Wait for refresh before retrying.")
         for name, channel in channels.items():
-            check_channel(channel, guild, staff_roles, role if name == PANEL_NAME else None)
+            trace.stage = f"Permission validation · {name}"
+            check_channel(channel, guild, staff, role if name == PANEL_NAME else None)
+            checks.append(f"✅ #{name} permissions")
+        trace.stage = "Member list access"
+        # A single page verifies the API capability independently of the configured intent.
+        if await anext(guild.fetch_members(limit=1), None) is None:
+            raise Blocked("Member list returned no results. Check guild availability and the Server Members intent.")
+        checks.append("✅ Member list access")
+        trace.completed.append("Preflight")
+        return role, verified[0], staff, channels
+
+    async def provision(self, guild, trace, role, verified, staff_roles, channels):
         if role is None:
+            trace.stage = "Missing OP.GG role creation"
+            trace.created[RESOURCE_NAMES[0]] = "Unknown"
             role = await guild.create_role(name=ROLE_NAME, permissions=discord.Permissions.none(),
                                            reason="Confirmed PCL OP.GG panel setup")
+            trace.created[RESOURCE_NAMES[0]] = "Yes"
+            trace.present[RESOURCE_NAMES[0]] = True
+            trace.stage = "Role hierarchy"
+            if role.managed or role.permissions.value or guild.me.top_role <= role:
+                raise Blocked("New role is not safely manageable. Check bot hierarchy.")
+        trace.completed.append("Role")
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False, send_messages=False),
             guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True,
@@ -656,17 +865,23 @@ class SubmissionService:
             **{staff: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
                for staff in staff_roles},
         }
-        if PANEL_NAME not in channels:
-            player_access = discord.PermissionOverwrite(view_channel=True, read_message_history=True, send_messages=False,
-                                                        create_public_threads=False, create_private_threads=False,
-                                                        send_messages_in_threads=False)
-            channels[PANEL_NAME] = await guild.create_text_channel(PANEL_NAME,
-                overwrites={**overwrites, role: player_access}, reason="Confirmed PCL OP.GG panel setup")
-        if REVIEW_NAME not in channels:
-            channels[REVIEW_NAME] = await guild.create_text_channel(REVIEW_NAME, overwrites=overwrites,
-                                                                     reason="Confirmed PCL OP.GG panel setup")
-        await asyncio.to_thread(save_panel_resources, guild.id, role.id, channels[PANEL_NAME].id,
-                                channels[REVIEW_NAME].id, previous)
+        for name, label in zip((PANEL_NAME, REVIEW_NAME), RESOURCE_NAMES[1:]):
+            if name not in channels:
+                trace.stage = label + " creation"
+                access = overwrites.copy()
+                if name == PANEL_NAME:
+                    access[role] = discord.PermissionOverwrite(
+                        view_channel=True, read_message_history=True, send_messages=False,
+                        create_public_threads=False, create_private_threads=False, send_messages_in_threads=False)
+                trace.created[label] = "Unknown"
+                channels[name] = await guild.create_text_channel(name, overwrites=access,
+                                                                 reason="Confirmed PCL OP.GG panel setup")
+                trace.created[label] = "Yes"
+                trace.present[label] = True
+            trace.stage = f"Permission validation · {name}"
+            check_channel(channels[name], guild, staff_roles, role if name == PANEL_NAME else None)
+            trace.completed.append(label)
+        return role, verified, channels[PANEL_NAME], channels[REVIEW_NAME]
 
 
 def safe_feedback(text):
@@ -687,7 +902,7 @@ def error_text(error):
         return str(error)
     if isinstance(error, discord.NotFound) and error.code == 10007:
         return "This player is no longer in the server."
-    logging.warning("OP.GG submission operation failed (%s)", type(error).__name__)
+    Trace("submission", "Discord or storage operation").failure(error)
     return "OP.GG submissions could not complete that action. Check the staff status and try again."
 
 
@@ -829,16 +1044,46 @@ class ConfirmSetup(discord.ui.View):
             await interaction.response.send_message("Setup has already been started.", ephemeral=True)
             return
         self.done = True
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+        except discord.HTTPException as exc:
+            Trace("setup", "Interaction acknowledgement").failure(exc)
+            self.done = False
+            return
+        trace, authorized, embed = Trace(), False, None
+        when = datetime.now(timezone.utc)
         try:
             await self.service.actor(self.guild, self.actor_id, administrator=True)
-            counts = await self.service.setup(self.guild)
-            panel = await self.service.config(self.guild)
-            result = f"Submission panel enabled in <#{panel.channel_id}>. Staff review: <#{panel.review_id}>.\n{sync_summary(counts)}"
-        except PUBLIC_ERRORS as exc:
-            result = error_text(exc)
+            trace.completed.append("Administrator validation")
+            authorized = True
+            counts = await self.service.setup(self.guild, trace)
+            result = f"Submission panel enabled in <#{trace.channel_id}>. Staff review: <#{trace.review_id}>.\n{sync_summary(counts)}"
+        except Exception as exc:
+            failure = trace.failure(exc)
+            if trace.saved == "Yes":
+                self.service.changed(self.guild.id)
+            if authorized or (interaction.permissions.administrator and not isinstance(exc, ProfileLinkError)):
+                embed = failure.embed()
+            result = None if embed else "Administrator access could not be confirmed."
         self.stop()
-        await interaction.followup.send(result, ephemeral=True, allowed_mentions=NO_MENTIONS)
+        if authorized:
+            attempt = (when, trace.reference, trace.stage if embed else None)
+            self.service.attempts[self.guild.id] = attempt
+            if trace.stage != "Database connection":
+                try:
+                    await asyncio.wait_for(asyncio.to_thread(save_attempt, self.guild.id, *attempt), timeout=8)
+                except Exception as exc:
+                    Trace("setup", "Attempt history persistence").failure(exc)
+        try:
+            await interaction.followup.send(result, embed=embed, ephemeral=True, allowed_mentions=NO_MENTIONS)
+        except discord.HTTPException as exc:
+            Trace("setup", "Private delivery").failure(exc)
+            if authorized:
+                try:
+                    actor = await self.service.actor(self.guild, self.actor_id, administrator=True)
+                    await actor.send(result, embed=embed, allowed_mentions=NO_MENTIONS)
+                except Exception as error:
+                    Trace("setup", "DM fallback").failure(error)
 
     @discord.ui.button(label="Cancel")
     async def cancel(self, interaction, button):
@@ -922,52 +1167,64 @@ def register_submission_commands(bot, is_staff, staff_role_names, verified_name)
     @commands.guild_only()
     @commands.has_guild_permissions(administrator=True)
     async def opggpanel(ctx, action="status"):
-        if action not in {"setup", "publish", "disable", "status"}:
-            await ctx.send("Use !opggpanel setup, publish, disable, or status.")
+        if action not in {"setup", "publish", "disable", "status", "diagnose"}:
+            await ctx.send("Use !opggpanel setup, publish, disable, status, or diagnose.")
             return
         configured = membership_guild_id()
         if configured and ctx.guild.id != configured:
             await ctx.send("OP.GG submissions can only be administered in the configured PCL server.")
             return
+        stage = "Administrator validation"
         try:
             await service.actor(ctx.guild, ctx.author.id, administrator=True)
+            stage = "Confirmation prompt"
             if action == "setup":
                 await ctx.send("Confirm creating any missing OP.GG role and private channels, enabling the panel, "
                                "and reconciling access. Existing resources are reused only if their permissions are safe.",
                                view=ConfirmSetup(service, ctx.guild, ctx.author.id))
                 return
-            panel = await service.config(ctx.guild)
-            if action == "status":
+            if action in {"diagnose", "status"}:
+                stage = "Diagnostic report"
+                report = await service.report(ctx.guild, action)
+                stage = "Administrator validation"
+                actor = await service.actor(ctx.guild, ctx.author.id, administrator=True)
                 try:
-                    await service.resources(ctx.guild, panel)
-                    diagnostic = "Channel and role checks passed."
-                except (ProfileLinkError, discord.HTTPException) as exc:
-                    diagnostic = str(exc) if isinstance(exc, ProfileLinkError) else type(exc).__name__
-                members = [member.id async for member in ctx.guild.fetch_members(limit=None)
-                           if not member.bot and any(role.name == verified_name for role in member.roles)]
-                state = await asyncio.to_thread(player_state, ctx.guild.id, members)
-                last = discord.utils.format_dt(panel.last_sync) if panel.last_sync else "Never"
-                await ctx.send(embed=discord.Embed(title="OP.GG panel status", description=(
-                    f"Enabled: **{panel.enabled}**\nRole ID: {panel.role_id}\nSubmission channel ID: {panel.channel_id}\n"
-                    f"Review channel ID: {panel.review_id}\nLast successful sync: {last}\n"
-                    f"Permissions: {diagnostic}\nSync errors: {panel.sync_error or 'None recorded'}\n\n{progress(state)}"
-                )), allowed_mentions=NO_MENTIONS)
+                    await actor.send(embed=report, allowed_mentions=NO_MENTIONS)
+                except discord.HTTPException as exc:
+                    Trace(action, "Private delivery").failure(exc)
+                    await ctx.send("Private delivery unavailable. Enable bot DMs and retry.")
+                else:
+                    await ctx.send("Sent the private OP.GG report by DM.")
                 return
+            stage = "Configuration lookup"
+            await service.config(ctx.guild)
             if action == "disable":
-                await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET enabled = FALSE WHERE guild_id = %s",
-                                        (ctx.guild.id,))
+                stage = "Disable intake"
+                async with service.lock(ctx.guild.id), discord_operation(ctx.guild.id, "role sync"):
+                    await asyncio.to_thread(execute, "UPDATE opgg_submission_panels SET enabled = FALSE WHERE guild_id = %s",
+                                            (ctx.guild.id,))
                 service.changed(ctx.guild.id)
                 await ctx.send("New OP.GG submissions are disabled. Existing reviews remain available.")
                 return
             async with ctx.typing():
+                stage = "Panel publication"
                 # Re-publishing also repairs manually deleted pending review messages.
                 await asyncio.to_thread(execute, """UPDATE opgg_player_submissions SET render_pending = TRUE
                     WHERE guild_id = %s AND status = 'pending'""", (ctx.guild.id,))
                 counts = await service.sync(ctx.guild)
             service.changed(ctx.guild.id)
             await ctx.send(f"OP.GG panel refreshed.\n{sync_summary(counts)}")
-        except PUBLIC_ERRORS as exc:
-            await ctx.send(error_text(exc))
+        except Exception as exc:
+            failure = Trace(action, stage).failure(exc)
+            if isinstance(exc, ProfileLinkError) and stage == "Administrator validation":
+                await ctx.send("Administrator access could not be confirmed.")
+                return
+            try:
+                actor = await service.actor(ctx.guild, ctx.author.id, administrator=True)
+                await actor.send(embed=failure.embed(), allowed_mentions=NO_MENTIONS)
+            except Exception as delivery:
+                Trace(action, "Private delivery").failure(delivery)
+                await ctx.send("Private report unavailable. Check administrator access and bot DMs.")
 
     @bot.command()
     @commands.guild_only()

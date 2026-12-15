@@ -16,6 +16,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 208 Python tests, frontend regression, compilation and diff checks passed. Disposable PostgreSQL exercised restart recovery, reminder deduplication, review blocking and private archival with simulated Discord.
 - Follow-up — Run [isolated reminder acceptance](../docs/native-tickets.md#isolated-reminder-acceptance). Obtain team approval before enabling inactivity closure.
 
+## 2026-12-14 — 70xrightt-opgg-setup-fix-01 — Diagnose and resume OP.GG panel setup
+- By — @70xrightt • 70xrightt-opgg-setup-fix-01
+- Changed — Added private administrator diagnosis and status, stage-specific failures with log references and independent attempt history. Serialize setup with synchronization, recheck private resources and keep intake paused until reconciliation and publication succeed.
+- Verified — 212 Python tests, frontend, compilation and diff checks passed. Disposable PostgreSQL 17 and simulated Discord covered lock contention, read-only grants, schema failures, interrupted publication, restart, preservation of pending and approved accounts, ticket lifecycle, countdown and ratings.
+- Follow-up — 70xrightt-opgg-setup-acceptance-01. Production cause remains unconfirmed. No live Discord or Railway tests.
+
 ## 2026-12-14 — 70xrightt-tickets-lifecycle-01 — Staff ticket management
 - By — @70xrightt • 70xrightt-tickets-lifecycle-01
 - Changed — Current claimants can release, transfer or rename a ticket. Confirmed closures can include a staff-only reason. Recovery reconciles interrupted renames without repeating them.
