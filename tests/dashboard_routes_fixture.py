@@ -54,6 +54,13 @@ async def exercise():
                 with patch.object(app.achievement_admin, "allowed", AsyncMock(return_value=True)):
                     await next(b for b in page.children if b.label == "Achievements").callback(i)
                     assert i.followup.send.await_args.kwargs["embed"].title == "Achievement administration"
+            if name == "Settings" and hasattr(app.bot, "staff_dashboard_seasonal_titles"):
+                guild.chunked, guild.unavailable = True, False
+                guild.roles.append(NS(name="Verified", members=[]))
+                guild.members = []
+                with patch("database.membership_guild_id", return_value=1):
+                    await next(b for b in page.children if b.label == "Seasonal titles").callback(i)
+                    assert any(f.name.startswith("Evidence") for f in i.followup.send.await_args.kwargs["embed"].fields)
             if name == "Statistics":
                 for label in ("Standings", "Results", "Leaderboard", "Win rate"):
                     await next(b for b in page.children if getattr(b,"label",None)==label).callback(i)

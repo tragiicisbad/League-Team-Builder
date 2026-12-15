@@ -247,11 +247,7 @@ async def statistics(p, i):
                                                    for r in rows[:10]) or "No results."
             more = len(rows)>10
         else:
-            def standings():
-                with database.connect() as db:
-                    return db.execute(f"""SELECT discord_id,rating,wins,losses,season_rating_change
-                        FROM players p WHERE {database.DISCORD_LEADERBOARD_PLAYER}""", (gid,)).fetchall()
-            detail.embed = season_standings.build_standings_embed(await asyncio.to_thread(standings))
+            detail.embed = await asyncio.to_thread(season_standings.build_standings_embed)
             more = False
         if n:
             detail.button("Previous", lambda k: board(k, name, n-1))

@@ -14,7 +14,7 @@ The configured PCL guild is the only supported guild. The server owner has effec
 | Team activity | When enabled | When enabled | Yes |
 | Individual staff metrics, action history, setup and configuration | No | No | Yes |
 | Historical identity review and undo | No | Yes | Yes |
-| Achievement status and console | No | No | Yes |
+| Seasonal title diagnostics and optional achievement hook | No | No | Yes |
 | Destructive season or database actions | No dashboard controls | Same | Same |
 
 A support-only role does not grant dashboard access. General staff roles alone do not grant private ticket access. A claimant must still have the configured ticket authority. Never grant a staff role to a player for troubleshooting. Staff cannot use this interface to review their own return or discipline. Solo historical approvals remain governed by the historical service.

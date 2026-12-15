@@ -36,9 +36,7 @@ from profile_accounts import ProfileLinkError, approve_profile, approved_profile
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 from opgg_submissions import register_submission_commands
-import achievement_discord
-import achievement_admin
-import achievement_notifications
+import seasonal_title_discord
 from history_recovery_discord import register_history
 from relationship_discord import PlayerView, register_relationships
 from player_analytics import AnalyticsView, display, load_player_matches, recent_form, win_rate
@@ -55,7 +53,6 @@ from database import (
     get_leaderboard,
     save_match,
     drop_all_role_ratings_to_nearest_hundred,
-    full_season_rollover,
     get_all_player_ids,
     get_player_coin_balance,
     reset_all_player_coins,
@@ -3518,7 +3515,6 @@ async def on_ready():
     setup_database()
     mayram_ratings.setup()
     riot.setup()
-    achievement_notifications.start(bot)
     start_native_tickets()
     start_membership_monitor()
     opgg_submission_service.start()
@@ -4297,10 +4293,10 @@ async def build_player_analytics(member, player, actor_id):
         embed.add_field(name="🔥 Mayrams",value=f"**{mayram['rating']} MMR** / {rank_for_rating(mayram['rating'])}\n{mayram['wins']}W / {mayram['losses']}L / {streak_display(mayram['streak'])}",inline=False)
 
     embed.add_field(name="Recent Form · Last 10", value=recent_form(records), inline=False)
-    from achievement_discord import profile_text
-    collection = await asyncio.to_thread(profile_text, member.id, getattr(member, "guild", None))
+    from seasonal_title_discord import profile_text
+    collection = await profile_text(member.id, getattr(member, "guild", None))
     if collection:
-        embed.add_field(name="Achievements", value=collection, inline=False)
+        embed.insert_field_at(0, name="Seasonal Titles", value=collection, inline=False)
     url = await asyncio.to_thread(approved_profile_url, member.id)
     if url:
         embed.description = f"[OP.GG]({url})"
@@ -5305,14 +5301,16 @@ async def season2ratings(ctx):
 
 @bot.command()
 async def seasonrollover(ctx, *, season_name: str = "Season 1"):
-    global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
-    global last_match_history_message_id, last_match_history_channel_id
-    global last_result_rollback
-
     if not await require_admin(ctx):
         return
 
-    result = full_season_rollover(season_name)
+    from seasonal_title_admin import rollover_preview
+    await rollover_preview(ctx, season_name, result_lock, finish_rollover)
+
+
+async def finish_rollover(ctx, result):
+    global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
+    global last_match_history_message_id, last_match_history_channel_id, last_result_rollback
     cancel_ready_check()
     player_queue.clear()
     waitlist_queue.clear()
@@ -7119,8 +7117,8 @@ async def standingspost(ctx):
     if not await require_admin(ctx):
         return
     if season_standings_board is not None:
-        await season_standings_board.update()
-        await ctx.send("Season accolades refreshed in #standings.")
+        updated = await season_standings_board.update()
+        await ctx.send("Seasonal titles refreshed in #standings." if updated else "Standings unavailable.")
 
 
 native_tickets = None
@@ -7295,8 +7293,8 @@ for removed_command in ("coins", "resetcoins", "coinleaderboard", "bethistory"):
 
 register_relationships(bot)
 register_history(bot)
-achievement_discord.register(bot)
-achievement_admin.register(bot)
+bot.seasonal_standings_service = lambda: season_standings_board
+seasonal_title_discord.register(bot)
 staff_dashboard.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)

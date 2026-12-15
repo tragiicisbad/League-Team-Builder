@@ -2,6 +2,8 @@
 
 The [ranked history handoff](ranked-history.md) describes the account links and sandbox fixtures. They need no new Railway variables. Live historical retrieval remains unconfigured pending an authorized source with adequate coverage.
 
+For the separate seasonal standings migration, see [deployment and startup](seasonal-title-administration.md#deployment-and-startup). Stop legacy workers before switching revisions. Ticket configuration is unchanged.
+
 ## AI HANDOFF — READ THIS FIRST
 
 League Team Builder runs a Discord bot with a native signup-ticket service and an administrator-only onboarding sandbox. Source reviewed at `8001c7d` on `main`, which includes the sandbox from [PR #11](https://github.com/tragiicisbad/League-Team-Builder/pull/11). GitHub recorded a successful Railway production deployment for this commit. That records a deployment outcome, not the effective variables, ticket readiness, or a successful Discord test.

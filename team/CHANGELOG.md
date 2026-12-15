@@ -13,8 +13,14 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## 2026-12-15 — 70xrightt-staff-dashboard-01 — Private Discord operations panel
 - By — @70xrightt • 70xrightt-staff-dashboard-01
 - Changed — Added opt-in staffpanel setup and recovery, private queue and match controls, member and ticket management, verification and account handoffs, moderation, history, statistics, audit, diagnostics and settings. Preserved original ticket and game service checks.
-- Verified — 360 Python tests, frontend, compilation, diff checks and disposable PostgreSQL fixtures including 5,000 fictional players and simulated Discord routes. No live publication or deployment.
+- Verified — 351 Python tests after seasonal title integration, frontend, compilation, diff checks and disposable PostgreSQL fixtures including 5,000 fictional players and simulated Discord routes. No live publication or deployment.
 - Follow-up — 70xrightt-staff-dashboard-acceptance-01. See [operations](../docs/staff-dashboard.md), [permissions](../docs/staff-dashboard-permissions.md) and [testing](../docs/staff-dashboard-testing.md).
+
+## 2026-12-15 — 70xrightt-seasonal-titles-01 — Exclusive seasonal titles and Hall of Fame
+- By — @70xrightt
+- Changed — Intentionally superseded PR #68. Retired collectible commands, workers and capture triggers while preserving legacy data. Added ten exclusive standings, automatic profile records, a permanent Hall of Fame, private evidence review, confirmed transactional rollover, archived corrections and controlled ceremony publication. See [administration](../docs/seasonal-title-administration.md).
+- Verified — 313 Python tests, frontend regressions, compilation and diff checks passed. Disposable PostgreSQL covered three seasons with 30 winners, concurrent and interrupted rollover, stale previews, identity reversal, legacy retirement, archived corrections, ceremony reservations, relationships, OP.GG, queue, returns, tickets and ratings. No live Discord or production changes.
+- Follow-up — 70xrightt-seasonal-titles-acceptance-01
 
 ## 2026-12-15 — 70xrightt-achievements-01 — Cosmetic achievements and collectible titles
 - By — @70xrightt • 70xrightt-achievements-01

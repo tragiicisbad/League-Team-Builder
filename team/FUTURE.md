@@ -131,15 +131,10 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Player profiles, statistics, and progression
 
-#### 70xrightt-achievements-acceptance-01 — Verify collection rollout in Discord
+#### 70xrightt-seasonal-titles-acceptance-01 — Verify seasonal standings and archives
 - Status — Isolated desktop and mobile acceptance pending.
-- Goal — Check historical preview, private notifications, approved firsts, equipped titles, eligibility and reconciliation with fictional data.
-- Done when — Complete the [achievement walkthrough](../docs/achievement-administration.md#isolated-discord-acceptance). Production import and announcements require separate approval.
-
-#### 70xrightt-achievements-evidence-01 — Competitive progression evidence
-- Status — Deferred pending an approved evidence model.
-- Goal — Evaluate an earned-only rating ledger, archived eligibility, final standing rules and explicit captain assignments.
-- Done when — Confirm provenance and correction handling before enabling any of the [deferred goals](../docs/achievement-catalog.md#deferred). Keep existing ratings and captain policies unchanged.
+- Goal — Check profile navigation, exclusive transfers, return eligibility, archive integrity, publication permissions and the optional dashboard capability.
+- Done when — Complete the [isolated walkthrough](../docs/seasonal-title-administration.md#acceptance-in-an-isolated-guild). Deployment, live archive import, ceremony publication and legacy data cleanup require separate approval.
 
 #### 70xrightt-stats-history-acceptance-01 — Validate private recovery and provisional relationships
 - Status — Isolated Discord acceptance pending.
@@ -170,9 +165,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 #### 70xrightt-stats-season-01 — Produce end-of-season summaries
 - Status — Proposed.
-- Goal — Build player and server summaries from final standings, rating gains, participation, improvement, and supported role achievements.
+- Goal — Build player and server summaries from final standings, rating gains, participation, improvement, and supported role statistics.
 - Done when — A completed season can be summarized from preserved records with clear rules for ties, minimum games, and missing metrics.
-- Notes — `season_standings.py` already publishes current accolades; `database.py` archives player and match history at rollover. Decide publication timing, improvement criteria, and whether to show opt-in public summaries.
+- Notes — [Seasonal titles](../docs/seasonal-titles.md) already cover server records, the Hall of Fame and optional ceremonies. Scope further proposals to opt-in personal summaries.
 
 #### 70xrightt-stats-boards-01 — Scope leaderboard filters and snapshots
 - Status — Proposed investigation.

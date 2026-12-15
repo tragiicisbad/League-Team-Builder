@@ -169,9 +169,14 @@ async def settings(p, i):
     if member.guild_permissions.administrator:
         p.admin = True
         titles = getattr(service.bot, "staff_dashboard_seasonal_titles", None)
-        if callable(titles) and prefs.get("titles", True):
-            p.button("Seasonal titles", lambda j: titles(j, guild), 0)
-        if callable(titles):
+        if callable(getattr(titles, "read", None)):
+            async def title_status(j):
+                boards = await titles.read(guild, save=False)
+                await p.guard(j)
+                await private(j, embed=titles.diagnostics(boards[0]))
+
+            if prefs.get("titles", True):
+                p.button("Seasonal titles", title_status, 0)
             visible = prefs.get("titles", True)
             p.button("Hide titles" if visible else "Show titles", lambda j: save(j, {"titles": not visible}), 2)
         p.form("Refresh & alerts", [("Seconds", str(prefs["interval"])), ("UTC offset hours", str(prefs["offset"])),

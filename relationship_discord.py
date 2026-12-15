@@ -1,7 +1,7 @@
 """Discord views over the read-only relationship service."""
 
 import asyncio
-import achievement_discord as achievements
+import seasonal_title_discord as titles
 import logging
 import re
 
@@ -146,7 +146,7 @@ def pair_embed(pair, first, second, together, links, scope):
 
 
 class PlayerView(AnalyticsView):
-    tabs = (*AnalyticsView.tabs, TAB, achievements.TAB)
+    tabs = (*AnalyticsView.tabs, TAB, titles.TAB)
 
     def __init__(self, actor_id, member, *, board="Overview", other=None, together=True, **kwargs):
         kwargs.setdefault("records", [])
@@ -162,8 +162,8 @@ class PlayerView(AnalyticsView):
             self.tab = TAB
 
     def switch(self, tab):
-        if tab == achievements.TAB:
-            self.category, self.sample = "Collection", "Any"
+        if tab == titles.TAB:
+            self.title_scope, self.titles_offset = None, 0
         if TAB in (tab, self.tab):
             self.season, self.archive_page = ALL, 0
             self.board = "Overview"
@@ -205,9 +205,9 @@ class PlayerView(AnalyticsView):
                   self.role, lambda role: self.filter_by(role=role))
 
     async def update(self, interaction):
-        if self.tab == achievements.TAB:
+        if self.tab == titles.TAB:
             await interaction.response.defer()
-            embed = await achievements.collection(self)
+            embed = await titles.collection(self)
             return await interaction.edit_original_response(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
         if self.tab not in (TAB, "Overview"):
             return await super().update(interaction)
@@ -221,13 +221,11 @@ class PlayerView(AnalyticsView):
             embed = self.render().copy()
             embed.description = None
             for index, field in enumerate(embed.fields):
-                if field.name == achievements.TAB:
-                    value = await asyncio.to_thread(achievements.profile_text, self.member.id, self.member.guild)
-                    if value:
-                        embed.set_field_at(index, name=achievements.TAB, value=value, inline=False)
-                    else:
-                        embed.remove_field(index)
+                if field.name == titles.TAB:
+                    embed.remove_field(index)
                     break
+            if value := await titles.profile_text(self.member.id, self.member.guild):
+                embed.insert_field_at(0, name=titles.TAB, value=value, inline=False)
             if url := links.get(self.member.id):
                 embed.description = f"[OP.GG]({url})"
                 if graphs := league_of_graphs_url(url):
