@@ -11,3 +11,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
+
+## 70xrightt-stats-history-recovery-01 — Historical identity recovery and provisional relationships
+- Owner and branch — @70xrightt • 70xrightt-stats-history-recovery-01
+- Status and last update — In progress • 2026-12-15
+- Scope — Private audit, scoped mappings and reversal, relationship reports and navigation, bot.py registration, database.py schema and rollover, tests and docs.
+- Handoff — No production recovery or deployment. Preserve all original results.
