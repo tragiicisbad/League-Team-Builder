@@ -36,6 +36,9 @@ class Channel:
         self.type = discord.ChannelType.text
         self.messages = {}
         self.overwrites = {}
+        self.sent_mentions = []
+        self.edited_mentions = []
+        self.can_mention = True
         self.lost = False
         self.private = cid == 11
         self.polls = True
@@ -43,6 +46,7 @@ class Channel:
 
     def permissions_for(self, m):
         p = discord.Permissions.all()
+        p.mention_everyone = self.can_mention
         p.send_polls = self.polls
         if self.private and m.id not in (21, 22, 99):
             p.view_channel = False
@@ -59,6 +63,9 @@ class Channel:
 
     async def send(self, content="", *, view=None, poll=None, allowed_mentions, **kw):
         assert allowed_mentions.to_dict()["parse"] == []
+        self.sent_mentions.append(allowed_mentions.to_dict())
+        if not self.private:
+            assert allowed_mentions.to_dict() == {"parse": []}
         self.counter += 1
         mid = self.id * 100 + self.counter
         now = discord.utils.utcnow()
@@ -78,6 +85,9 @@ class Channel:
         )
 
         async def edit(view, **kw):
+            if m.components:
+                self.edited_mentions.append(kw["allowed_mentions"].to_dict())
+                assert self.edited_mentions[-1] == {"parse": []}
             assert view.total_children_count <= 40 and view.content_length() <= 4000
             m.components = [
                 discord.components._component_factory(c) for c in view.to_components()
@@ -104,6 +114,7 @@ class Guild:
             NS(
                 id=i,
                 name=n,
+                mentionable=False,
                 permissions=discord.Permissions.none(),
                 is_bot_managed=lambda: False,
             )
@@ -200,6 +211,94 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         guild.channels[11].private = False
         with self.assertRaises(db.Invalid):
             await delivery.diagnose(guild, CFG)
+
+    async def test_initial_review_only(self):
+        guild = Guild()
+        ch = guild.channels[11]
+        attack = (
+            "<@&21> <@&22> <@&123456789123456789> <@123456789123456789> @everyone @here"
+        )
+        row = {
+            "num": 1,
+            "title": attack,
+            "display": attack,
+            "details": attack,
+            "delivery": {"notify": ["test", 1]},
+            "approvals": [],
+            "denials": 0,
+            "status": db.PENDING,
+            "deadline": None,
+            "closed": None,
+        }
+        with (
+            patch.object(db, "checkpoint"),
+            patch.object(db, "take_notification", return_value=True) as take,
+        ):
+            await delivery.reconcile(guild, CFG, row)
+            self.assertEqual(ch.sent_mentions, [{"parse": [], "roles": [21, 22]}])
+            message = next(iter(ch.messages.values()))
+            text = message.components[0].children[0].content
+            self.assertTrue(text.startswith("<@&21> <@&22>\n\n## "))
+            for token in ("<@", "@everyone", "@here"):
+                self.assertNotIn(token, text.split("\n", 1)[1])
+            row["approvals"] = [42]
+            await delivery.reconcile(guild, CFG, row)
+            row.update(approvals=[], denials=1)
+            await delivery.reconcile(guild, CFG, row)
+            row.update(status="STAFF_REJECTED")
+            await delivery.reconcile(guild, CFG, row)
+            self.assertEqual(ch.edited_mentions, [{"parse": []}] * 3)
+            ch.messages.clear()
+            await delivery.reconcile(guild, CFG, row)
+            self.assertEqual(ch.sent_mentions[-1], {"parse": []})
+            new_log = guild.channels[13] = Channel(guild, 13)
+            new_log.private = True
+            ch.messages.clear()
+            await delivery.reconcile(guild, dict(CFG, staff=13), row)
+            self.assertEqual(new_log.sent_mentions, [{"parse": []}])
+            take.assert_called_once()
+
+    async def test_legacy_retry_and_permission_warning(self):
+        guild = Guild()
+        ch = guild.channels[11]
+        ch.can_mention = False
+        guild.get_role(21).mentionable = True
+        self.assertIn("cannot notify Moderator", await delivery.diagnose(guild, CFG))
+        row = {
+            "num": 2,
+            "title": "New",
+            "display": "Player",
+            "details": "Idea",
+            "delivery": {},
+            "approvals": [],
+            "denials": 0,
+            "status": db.PENDING,
+            "deadline": None,
+            "closed": None,
+        }
+        with (
+            patch.object(db, "checkpoint"),
+            patch.object(db, "take_notification", return_value=True) as take,
+        ):
+            await delivery.reconcile(guild, CFG, row)
+            take.assert_not_called()
+            row.update(num=3, delivery={"notify": ["test", 1]})
+            ch.lost = True
+            with self.assertRaises(TimeoutError):
+                await delivery.reconcile(guild, CFG, row)
+            await delivery.reconcile(guild, CFG, row)
+            self.assertEqual(len(ch.messages), 2)
+            self.assertEqual(
+                ch.sent_mentions, [{"parse": []}, {"parse": [], "roles": [21, 22]}]
+            )
+            ch.messages.clear()
+            row["delivery"].pop("review")
+            row["delivery"]["review_intent"] = discord.utils.utcnow().timestamp()
+            await delivery.reconcile(guild, CFG, row)
+            self.assertEqual(ch.sent_mentions[-1], {"parse": []})
+            take.assert_called_once()
+        guild.get_role(22).mentionable = True
+        self.assertNotIn("cannot notify", await delivery.diagnose(guild, CFG))
 
     async def test_components_and_registry(self):
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
@@ -314,6 +413,12 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertIn(
                 "PCL-012", i.edit_original_response.await_args.kwargs["content"]
+            )
+            self.assertEqual(
+                i.edit_original_response.await_args.kwargs[
+                    "allowed_mentions"
+                ].to_dict(),
+                {"parse": []},
             )
             self.assertTrue(svc.wake.is_set())
 

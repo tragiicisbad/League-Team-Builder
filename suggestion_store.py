@@ -2,12 +2,15 @@
 
 from contextlib import contextmanager
 from datetime import timedelta
+from uuid import uuid4
 
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import database
 
+# A recovered worker must never notify for submissions from a previous process.
+SESSION = uuid4().hex
 PENDING = "PENDING_REVIEW"
 PUBLISH = "POLL_PUBLISHING"
 ACTIVE = "COMMUNITY_VOTING"
@@ -144,11 +147,33 @@ def submit(g, actor, name, title, details, revision, mid, request):
             (g,),
         ).fetchone()["seq"]
         c.execute(
-            "INSERT INTO suggestions(guild,num,author,display,title,details,status) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-            (g, n, actor, name, title, details, PENDING),
+            "INSERT INTO suggestions(guild,num,author,display,title,details,status,delivery) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                g,
+                n,
+                actor,
+                name,
+                title,
+                details,
+                PENDING,
+                Jsonb({"notify": [SESSION, revision]}),
+            ),
         )
         event(c, g, n, actor, "submit", request=request)
         return n
+
+
+def take_notification(g, n, revision):
+    """Consume once before any Discord call, even when the first attempt fails."""
+    with tx() as c:
+        return bool(
+            c.execute(
+                """UPDATE suggestions SET delivery=delivery-'notify'
+               WHERE guild=%s AND num=%s AND status=%s AND failures=0
+               AND delivery=%s AND revision=0 RETURNING num""",
+                (g, n, PENDING, Jsonb({"notify": [SESSION, revision]})),
+            ).fetchone()
+        )
 
 
 def act(g, n, actor, action, revision, request, note="", mid=None):

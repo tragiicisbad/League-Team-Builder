@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-dev-hour-01 — Automated patch notes and winning polls (PCL-5249b52a)
-- Owner and branch — @cxal-dev • cxal-dev/cxal-dev-hour-01
-- Status and last update — In progress • 2026-12-15
-- Scope — dev_hour modules, bot startup, staff dashboard, suggestion results, tests and docs. Private weekly approvals and separate winning poll updates.
-- Handoff — Implementation PR to follow. Live acceptance pending.

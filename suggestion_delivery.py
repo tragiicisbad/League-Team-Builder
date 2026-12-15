@@ -67,7 +67,11 @@ def review(r):
     approvals = r["approvals"]
     count = len(approvals)
     voters = ", ".join(f"<@{a}>" for a in approvals)
-    text = f"## 💡 Community Suggestion · {tag(r['num'])}\n{submission(r)}\n\n"
+    roles = d.get("review_roles", [])
+    header = " ".join(f"<@&{rid}>" for rid in roles)
+    text = (
+        header + "\n\n" if header else ""
+    ) + f"## 💡 Community Suggestion · {tag(r['num'])}\n{submission(r)}\n\n"
     text += f"**Staff approval**  {'🟩' * count}{'⬜' * (3 - count)} {count}/3 • {r['denials']} against"
     if voters:
         text += f"\nApproved by {voters}"
@@ -177,13 +181,25 @@ async def diagnose(guild, cfg):
         raise Invalid("Select three channels and all three PCL roles.")
     if len({cfg[k] for k in CHANNELS}) != 3:
         raise Invalid("Select three distinct channels.")
+    warning = ""
     for key in CHANNELS:
         ch = await destination(guild, cfg, key)
+        if key == "staff" and not ch.permissions_for(guild.me).mention_everyone:
+            blocked = [
+                ROLES[k]
+                for k in ("admin", "moderator")
+                if not guild.get_role(cfg[k]).mentionable
+            ]
+            if blocked:
+                warning = (
+                    f"\n⚠ Reviews still post, but the bot cannot notify {', '.join(blocked)}. "
+                    f"Grant the bot Mention Everyone in <#{ch.id}> to notify staff."
+                )
     return (
         "Native polls"
         if native(ch)
         else "Button votes • native polls need a regular text channel and Send Polls."
-    )
+    ) + warning
 
 
 def tally(raw):
@@ -227,7 +243,7 @@ def matches(msg, bot_id, marker, r, mode):
     return pcl_ui.marked(msg, marker)
 
 
-async def sync_message(guild, cfg, r, key, view=None):
+async def sync_message(guild, cfg, r, key, view=None, *, notify=False):
     n = r["num"]
     g = guild.id
     d = r["delivery"]
@@ -288,6 +304,13 @@ async def sync_message(guild, cfg, r, key, view=None):
         await asyncio.to_thread(db.checkpoint, g, n, d, "send " + key)
         nonce = hashlib.sha256(f"{marker}:{d[intent]}".encode()).hexdigest()[:24]
         kwargs = {"allowed_mentions": NONE, "nonce": nonce}
+        if notify and target == "staff" and r["status"] == db.PENDING:
+            kwargs["allowed_mentions"] = discord.AllowedMentions(
+                everyone=False,
+                users=False,
+                replied_user=False,
+                roles=[discord.Object(id=cfg[k]) for k in ("admin", "moderator")],
+            )
         if mode == "native":
             ballot = discord.Poll(
                 question="Should PCL implement this suggestion?",
@@ -381,6 +404,12 @@ async def reconcile(guild, cfg, r):
         await sync_message(guild, cfg, r, "poll")
         r["delivery"]["disabled"] = True
         await asyncio.to_thread(db.checkpoint, g, n, r["delivery"], "ballot disabled")
+    notify = False
+    delivery = r["delivery"]
+    if delivery.pop("notify", None) and not delivery and r["status"] == db.PENDING:
+        notify = await asyncio.to_thread(db.take_notification, g, n, cfg["revision"])
+        if notify:
+            delivery["review_roles"] = [cfg["admin"], cfg["moderator"]]
     final = r["status"] in (db.FINAL, "DEFERRED")
     actions = list(db.DECISIONS) if final else ["approve", "deny", "veto"]
     await sync_message(
@@ -389,6 +418,7 @@ async def reconcile(guild, cfg, r):
         r,
         "review",
         card(marker, review(r), actions, not final and r["status"] != db.PENDING),
+        notify=notify,
     )
     if r["status"] == db.ACTIVE:
         return max(1, min(90, (r["deadline"] - discord.utils.utcnow()).total_seconds()))

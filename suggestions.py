@@ -152,6 +152,8 @@ class Suggestions:
                     jobs = await asyncio.to_thread(db.due, g)
                     for n in jobs:
                         await process(guild, n)
+                        if n and hasattr(self.dashboard, "dev_hour_wake"):
+                            self.dashboard.dev_hour_wake.set()
                     if jobs:
                         self.dashboard.wake.set()
                     if len(jobs) == 25:
@@ -259,9 +261,11 @@ class Suggestions:
                     inputs[0] if inputs else "",
                     mid,
                 )
+                if action in db.DECISIONS and hasattr(self.dashboard, "dev_hour_wake"):
+                    self.dashboard.dev_hour_wake.set()
                 message = f"{tag(r['num'])} • {LABELS[action]} recorded."
             self.wake.set()
-            await i.edit_original_response(content=message)
+            await i.edit_original_response(content=message, allowed_mentions=NONE)
         except Exception as e:  # noqa: BLE001 - sanitize at the Discord boundary
             await self.error(i, e)
 
