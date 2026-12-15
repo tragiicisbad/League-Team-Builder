@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-staff-rank-01 — Staff leaderboard rank display
+- By — @70xrightt • Claim #102
+- Changed — Staff leaderboard rows derive the rank and emoji from the current overall rating using the public leaderboard helpers. Sorting, membership filters, pagination and stored peak ranks are unchanged.
+- Verified — Both new regression tests failed before the fix and passed afterward. All 479 Python tests, disposable PostgreSQL dashboard smoke, frontend checks, compilation and whitespace checks passed. Other dashboard rank displays reviewed. No live Discord test.
+- Follow-up — Existing 70xrightt-staff-dashboard-acceptance-01
+
 ## 2026-12-15 — 70xrightt-staff-audit-01 — Staff Activity & Audit Center
 - By — @70xrightt • Claim #99
 - Changed — Added [private audit search](../docs/staff-audit.md), individual staff activity, filtered CSV, silent self-action records, linked editor reversals and two-calendar-month retention. Connected Season Management receipts and existing operational sources.

@@ -110,6 +110,58 @@ class TicketDashboard(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await t.tickets(NS(app=s.app, guild=g, guard=AsyncMock()), Mock())
 
+class StaffLeaderboard(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import staff_dashboard_analytics as analytics
+        from pcl_ratings import rank_for_rating
+        from staff_dashboard_views import Page
+        from test_staff_dashboard_lifecycle import interaction
+
+        service, guild, _ = fixture()
+        service.authorize = AsyncMock()
+        service.routes = {}
+        service.app.season_standings_board = None
+        service.app.rank_for_rating = rank_for_rating
+        service.app.rank_emoji = lambda rank: f":{rank.split()[0].lower()}:"
+        self.query = service.app.get_leaderboard_page = Mock()
+        self.scope = self.enterContext(patch.object(analytics.seasonal, "scope", return_value=(1,)))
+        self.click = interaction()
+        with (patch.object(analytics.store, "config", return_value={"preferences": {}}),
+              patch.object(analytics.store, "summary", return_value={}),
+              patch.object(analytics.store, "rows", side_effect=[
+                  [dict(players=0, samples=0, frequent=None)], [dict(total=0)]])):
+            await analytics.statistics(Page(service, guild, 6, "Statistics"), self.click)
+
+    async def press(self, label):
+        response = self.click.edit_original_response
+        view = response.await_args.kwargs["view"]
+        response.reset_mock()
+        await next(b for b in view.walk_children() if getattr(b, "label", None) == label).callback(self.click)
+        return str(response.await_args.kwargs["view"].to_components())
+
+    async def test_current_rating_overrides_stored_rank_at_thresholds(self):
+        cases = [(2800, "Master"), (2799, "Diamond I"), (2400, "Diamond IV"),
+                 (2399, "Emerald I"), (2000, "Emerald IV"), (1999, "Platinum I")]
+        self.query.return_value = [(f"Player {rating}", "Gold III", rating, "Mid", "Top", 7, 3)
+                                   for rating, _ in cases]
+        text = await self.press("Leaderboard")
+        self.assertNotIn("Gold III", text)
+        for pos, (rating, rank) in enumerate(cases, 1):
+            emoji = f":{rank.split()[0].lower()}:"
+            self.assertIn(f"{pos}. Player {rating} · {emoji} {rank} · {rating}", text)
+
+    async def test_page_boundary_and_membership_guard(self):
+        rows = [(f"P{i}", "Master", 1000-i, "Top", "Mid", 5, 5) for i in range(11)]
+        self.query.side_effect = [rows, rows[10:]]
+        self.assertNotIn("P10", await self.press("Leaderboard"))
+        self.query.assert_called_once_with(11, 0)
+        self.assertIn("11. P10 · :silver: Silver III · 990", await self.press("Next"))
+        self.query.assert_called_with(11, 10)
+        self.scope.return_value = None
+        self.assertIn("Standings paused", await self.press("Previous"))
+        self.assertEqual(self.query.call_count, 2)
+
+
 class Diagnostics(unittest.IsolatedAsyncioTestCase):
     async def test_ranges(self):
         import staff_dashboard_diagnostics as health

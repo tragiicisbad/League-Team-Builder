@@ -198,8 +198,11 @@ async def statistics(p, i):
             more = bool(await asyncio.to_thread(a.get_winrate_page, 1, (n+1)*a.WINRATE_PLAYERS_PER_PAGE))
         elif name == "Leaderboard":
             rows = await asyncio.to_thread(a.get_leaderboard_page, 11, n*10)
-            detail.embed.description = "\n".join(f"{idx}. {r[0]} · {r[1]} · {r[2]}" for idx, r in
-                                                  enumerate(rows[:10], n*10+1)) or "No qualifying players."
+            lines = []
+            for idx, r in enumerate(rows[:10], n*10+1):
+                rank = a.rank_for_rating(r[2])
+                lines.append(f"{idx}. {r[0]} · {a.rank_emoji(rank)} {rank} · {r[2]}")
+            detail.embed.description = "\n".join(lines) or "No qualifying players."
             more = len(rows)>10
         elif name == "Results":
             rows = await asyncio.to_thread(store.rows, """SELECT id,date_played,winner,season FROM (
