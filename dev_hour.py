@@ -188,4 +188,3 @@ def install(service):
 
     service.bot.add_listener(ready, "on_ready")
     service.bot.add_listener(ready, "on_resumed")
-

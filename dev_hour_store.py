@@ -217,4 +217,3 @@ def finish(row, message=None, error=None):
                 THEN now()+make_interval(secs=>least(600,15*attempts)) ELSE NULL END
             WHERE guild=%s AND key=%s AND attempts=%s""",
                   (message, error, row["status"], bool(error), row["guild"], row["key"], row["attempts"] + 1))
-
