@@ -17,9 +17,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — Suggestion modules, PostgreSQL, dashboard routes, directory metadata, tests and docs. Register through staff dashboard wiring to avoid leaderboard startup and result edits.
 - Handoff — Codex is implementing private staff review and public voting. Disabled until configured. DevHub tools unavailable in this session.
-
-## cxal-leaderboard-post-01 — Permanent Discord leaderboard
-- Owner and branch — @cxal-dev • cxal-dev/cxal-leaderboard-post-01
-- Status and last update — In review • 2026-12-15
-- Scope — Managed #leaderboard top ten, private controls and recovery. bot.py startup/results/rollback, interactive_board.py, leaderboard_post.py, tests and docs. No rating or verification writes.
-- Handoff — 533 tests passed. Review the linked branch and check PostgreSQL, Discord restart and private interactions in staging. [Branch](https://github.com/tragiicisbad/League-Team-Builder/tree/cxal-dev/cxal-leaderboard-post-01)
