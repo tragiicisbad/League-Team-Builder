@@ -16,4 +16,4 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Owner and branch — @70xrightt • 70xrightt-queue-buttons-01
 - Status and last update — In progress • 2026-12-15
 - Scope — bot.py draft dispatch and queue controls, pcl_ui.py, staff dashboard queue hooks, ready recovery and permissions, tests, docs and obsolete signup instructions in website/index.html and website/previous-design.html. No frontend/src changes.
-- Handoff — Preserve unrelated reactions, queue priority, draft rules and enforcement policy.
+- Handoff — Additional scope in isolated 70xrightt-queue-buttons-01-history worktree owns match-history result routing, post-match launcher, dashboard result links and their tests. Integrate into queue-buttons PR before merging. Draft agent retains draft controls and readiness. Preserve unrelated reactions, queue priority, draft rules and enforcement policy.
