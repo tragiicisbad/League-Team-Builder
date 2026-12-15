@@ -19,6 +19,7 @@ SECTIONS = (
     ("Health", "System Health", "Details"),
 )
 ACTIONS = {
+    "Community Statistics": "Community Statistics",
     "Suggestions": "Community Suggestions",
     "Season Management": "Season Management",
     "Settings": "Settings & configuration", "Activity": "Staff activity",
@@ -31,6 +32,7 @@ ACTIONS = {
     "Cleanup": "Recovery & cleanup", "Rank review": "Rank review",
 }
 CATEGORIES = (
+    ("Community", "failures", "Community statistics", "Community Statistics"),
     ("Suggestions", "failures", "Suggestion deliveries", "Suggestions"),
     ("Suggestions", "AWAITING_FINAL_DECISION", "Implementation decisions", "Suggestions"),
     ("Result", "failures", "Repair match-history", "Matches"),

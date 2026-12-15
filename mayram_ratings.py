@@ -26,7 +26,7 @@ def next_result(rating, streak, won, calculate_change):
     return updated, next_streak
 
 
-def record(message_id, blue, red, winner, calculate_change, *, guild=None, actor=None):
+def record(message_id, blue, red, winner, calculate_change, *, guild=None, actor=None, community_roster=None):
     if not message_id or winner not in ('blue','red') or len(blue) != 5 or len(red) != 5 or len(set(blue+red)) != 10:
         raise ValueError('A valid 5v5 Mayrams match is required.')
     with connect() as conn:
@@ -46,6 +46,9 @@ def record(message_id, blue, red, winner, calculate_change, *, guild=None, actor
             conn.execute('UPDATE mayram_players SET rating=%s,streak=%s,wins=wins+%s,losses=losses+%s WHERE discord_id=%s',(updated,next_streak,int(won),int(not won),uid))
             changes.append({'id':str(uid),'rating':updated,'change':updated-rating,'streak':next_streak})
         conn.execute('UPDATE mayram_results SET changes=%s WHERE message_id=%s',(json.dumps(changes),message_id))
+        if guild and community_roster:
+            import community_store
+            community_store.game(conn, guild, message_id, "mayram", winner, community_roster, None, None, None)
         if guild:
             import staff_audit
             staff_audit.record(conn, guild, actor, "Matches", "Mayrams result", game=message_id,

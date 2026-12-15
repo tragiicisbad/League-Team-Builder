@@ -276,6 +276,8 @@ def setup_database():
     wrapped_store.setup(cursor)
     import season_management
     season_management.setup(cursor)
+    import community_store
+    cursor.execute(community_store.SCHEMA)
     conn.commit()
     conn.close()
 
@@ -335,6 +337,9 @@ def save_player(discord_id, name, rank, rating, primary_role, secondary_role, av
               primary_role, secondary_role, avoided_role))
         created = cursor.rowcount == 1
         if created:
+            import community_store
+            if community_store.eligible(discord_id):
+                community_store.record(conn, membership_guild_id(), "signup", discord_id, {})
             cursor.execute('INSERT INTO mayram_players (discord_id,name) VALUES (%s,%s) ON CONFLICT (discord_id) DO UPDATE SET name=EXCLUDED.name', (discord_id,name))
         else:
             # This update locks the existing row through the overall rating write.
@@ -512,7 +517,10 @@ def full_season_rollover(*, gid, members, token, actor):
         if result["archived_players"] != len(plan["rows"]) or result["archived_matches"] != plan["matches"]:
             raise titles.Changed("Archive size changed")
         wrapped_store.begin(conn)
-        return seasons.activate(conn, plan, result, gid, actor)
+        ending = seasons.activate(conn, plan, result, gid, actor)
+        import community_store
+        community_store.activate(conn, gid, ending, members, name, stamp)
+        return ending
 
 
 def _archive_season(conn, season_name, archived_at, projections):

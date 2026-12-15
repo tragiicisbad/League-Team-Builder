@@ -26,6 +26,8 @@ def workers(s):
         "OP.GG": getattr(a.opgg_submission_service, "task", None),
         "Queue snapshots": a.queue_snapshot_task, "Panel": s.task,
     }
+    if hasattr(s.bot, "community_stats"):
+        tasks["Community Statistics"] = s.bot.community_stats.task
     if hasattr(s.bot, "suggestions"):
         tasks["Suggestions"] = s.bot.suggestions.task
     if hasattr(s.bot, "achievement_worker"):
