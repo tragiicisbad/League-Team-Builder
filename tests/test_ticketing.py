@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
+import ticket_completion as completion
+
 from ticketing import PeakRatingView, TicketConfig, TicketError, TicketService, TicketStore
 from opgg_profiles import parse_profile, profiles_from_message
 from profile_accounts import setup_approved_profiles
@@ -226,7 +228,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temp.cleanup)
         path = Path(temp.name) / "tickets.db"
         self.connect = lambda: sqlite3.connect(path, factory=SQLiteConnection)
-        for target, value in (("ticketing.connect", self.connect), ("ticket_intake.connect", self.connect),
+        for target, value in (("ticketing.connect", self.connect), ("ticket_completion.connect", self.connect), ("ticket_intake.connect", self.connect),
                               ("ticketing.discord.TextChannel", Channel),
                               ("ticketing.discord.CategoryChannel", Category)):
             patcher = patch(target, value)
@@ -271,6 +273,89 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         message.channel = channel
         channel.messages[uid] = message
         return message
+
+    async def verified_job(self):
+        self.player.return_value = dict(primary_role="Mid", secondary_role="Bot", avoided_role="Jungle",
+                                        rating=1800, role_ratings=dict(Top=1500, Jungle=1500, Mid=1900,
+                                                                       ADC=1700, Support=1500))
+        ticket = await self.create_ticket()
+        with self.connect() as conn, patch.object(completion, "time", return_value=1800000000):
+            for _ in range(2):
+                completion.schedule(conn, ticket, self.guild.staff.id, self.player.return_value, "private")
+        with patch.object(completion, "time", return_value=1800000000):
+            await completion.tick(self.service, self.guild)
+        with self.connect() as conn:
+            job = completion.load(conn, ticket)
+            self.assertEqual(conn.execute("SELECT count(*) FROM native_ticket_completion").fetchone(), (1,))
+        channel = self.guild.channels[ticket.channel_id]
+        return ticket, channel.messages[job.message_id]
+
+    async def test_completion_summary_and_persistent_staff_controls(self):
+        ticket, message = await self.verified_job()
+        self.assertTrue(message.view.is_persistent())
+        text = str(message.embeds[0].to_dict())
+        for expected in ("Overall — Platinum II (1800)", "Mid — Platinum I (1900)", "ADC — Platinum III (1700)",
+                         "Top — Gold I (1500)", "Support — Gold I (1500)", "Jungle — Gold I (1500)",
+                         "Primary Role", "Secondary Role", "<t:1800000300:R>"):
+            self.assertIn(expected, text)
+        self.assertNotIn("private", text)
+        click = self.interaction(ticket.channel_id, message.id, self.guild.owner)
+        for member in (self.guild.owner, self.guild.outsider):
+            click.user = member
+            for action in ("cancel", "resume", "close"):
+                with self.assertRaises(TicketError):
+                    await completion.control(click, self.service, action)
+        click.user = self.guild.staff
+        await message.view.cancel.callback(click)
+        self.assertIn("stay open", str(message.embeds[0].to_dict()))
+        with self.assertRaises(TicketError):
+            await completion.control(click, self.service, "cancel")
+        with patch.object(completion, "time", return_value=1800000999):
+            await message.view.resume.callback(click)
+        self.assertIn("<t:1800001299:R>", str(message.embeds[0].to_dict()))
+        _, confirm = await completion.control(click, self.service, "close")
+        self.assertEqual(self.store.active(10)[0].status, "open")
+        await confirm.confirm.callback(click)
+        with self.connect() as conn:
+            self.assertEqual(completion.load(conn, ticket).state, "superseded")
+        self.assertNotIn(ticket.channel_id, self.guild.channels)
+        with self.assertRaises(TicketError):
+            await completion.control(click, self.service, "cancel")
+
+    async def test_completion_departure_and_return_invalidate_controls(self):
+        ticket, message = await self.verified_job()
+        click = self.interaction(ticket.channel_id, message.id, self.guild.staff)
+        self.store.set_departure(ticket, "pending")
+        for state in ("pending", "cancelled"):
+            self.store.set_departure(ticket, state)
+            with self.assertRaises(TicketError):
+                await completion.control(click, self.service, "resume")
+        with patch.object(completion, "time", return_value=1800000500):
+            await completion.tick(self.service, self.guild)
+        self.assertIsNone(self.store.close_job(ticket))
+        self.assertIn(ticket.channel_id, self.guild.channels)
+
+    async def test_completion_missing_role_or_changed_channel_blocks_cleanup(self):
+        ticket, message = await self.verified_job()
+        channel = self.guild.channels[ticket.channel_id]
+        with patch.object(completion, "time", return_value=1800000301):
+            await completion.tick(self.service, self.guild)
+        channel.topic = "replacement"
+        self.guild.owner.roles = (Role(111, "Verified"),)
+        with patch.object(completion, "time", return_value=1800000400):
+            await completion.tick(self.service, self.guild)
+        self.assertIsNone(self.store.close_job(ticket))
+        with self.connect() as conn:
+            self.assertEqual(conn.execute("SELECT failures FROM native_ticket_completion").fetchone(), (2,))
+        self.assertIn(ticket.channel_id, self.guild.channels)
+
+    async def test_legacy_verification_does_not_create_countdown(self):
+        ticket = await self.create_ticket()
+        await self.service.verification_completed(10, ticket.owner_id, self.guild.staff.id)
+        self.store.setup()
+        await completion.tick(self.service, self.guild)
+        with self.connect() as conn:
+            self.assertIsNone(completion.load(conn, ticket))
 
     async def test_single_profile_intake_dedup_and_signup_order(self):
         ticket = await self.create_ticket()

@@ -15,6 +15,8 @@ from typing import NamedTuple
 import discord
 import psycopg
 
+import ticket_completion as completion
+from ticket_completion import TicketError
 from database import connect, get_player, membership_guild_id
 from membership import is_present
 from pcl_ratings import DIVISIONS, MASTER_TIERS, STANDARD_TIERS, calculate_peak_proposal
@@ -49,10 +51,6 @@ async def channels_with_marker(guild, marker):
         ]
     return [channel for channel in channels
             if isinstance(channel, discord.TextChannel) and channel.topic == marker]
-
-
-class TicketError(Exception):
-    """A ticket operation that can be explained to a Discord user."""
 
 
 @dataclass(frozen=True)
@@ -147,6 +145,7 @@ class TicketStore:
             """)
             setup_activity(conn)
             setup_intake(conn)
+            completion.setup(conn)
             conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_departures (
                 ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id), status TEXT NOT NULL,
                 requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TIMESTAMPTZ
@@ -199,8 +198,12 @@ class TicketStore:
             cursor.executemany("INSERT INTO native_ticket_transcript_parts VALUES (%s, %s, %s)",
                                [(ticket.id, number, data) for number, data in parts])
 
-    def begin_close(self, ticket, actor_id, archive_id):
+    def begin_close(self, ticket, actor_id, archive_id, *, automatic=None):
         with connect() as conn:
+            if automatic:
+                completion.commit_due(conn, ticket, automatic)
+            else:
+                completion.supersede(conn, ticket, "Staff confirmed closure", actor_id)
             row = conn.execute(f"""UPDATE native_tickets SET status='closing', closed_by=%s,
                 close_requested_at=CURRENT_TIMESTAMP WHERE id=%s AND guild_id=%s AND channel_id=%s
                 AND welcome_id=%s AND status='open' RETURNING {self.columns}""",
@@ -233,9 +236,16 @@ class TicketStore:
                  ticket.channel_id, ticket.closed_by, ticket.status))
             if updated.rowcount != 1:
                 raise TicketError("Ticket cleanup changed. Deletion stopped.")
+            automatic = conn.execute("""UPDATE native_ticket_completion SET state=%s
+                WHERE ticket_id=%s AND state='closing' AND %s IN ('deleted','missing')""",
+                (status, ticket.id, status)).rowcount
             if status == "deleted":
+                if automatic:
+                    ticket_event(conn, ticket, "auto-complete", "Automatic closure completed",
+                                 {"Actor": "System", "Reason": "Verification complete"})
                 ticket_event(conn, ticket, "deleted", "Ticket deleted",
-                             {"Closed by": f"<@{ticket.closed_by}>", "Reason": "Staff confirmed closure and transcript archived"})
+                             {"Closed by": f"<@{ticket.closed_by}>",
+                              "Reason": "Verified signup archived" if automatic else "Staff confirmed closure and transcript archived"})
             elif status == "missing":
                 if ticket.status != "closed":
                     conn.execute("UPDATE native_tickets SET status='missing' WHERE id=%s", (ticket.id,))
@@ -305,6 +315,7 @@ class TicketStore:
                 ON CONFLICT (ticket_id) DO UPDATE SET status = EXCLUDED.status, deleted_at = EXCLUDED.deleted_at""",
                          (ticket.id, state, state))
             if state == "pending":
+                completion.supersede(conn, ticket, "Member departure")
                 ticket_event(conn, ticket, "departure", "Member departure cleanup queued", {"Action": "Automatic"})
             elif state == "deleted":
                 ticket_event(conn, ticket, "deleted", "Ticket deleted", {"Reason": "Member left; transcript archived"})
@@ -335,7 +346,7 @@ def welcome_embed(ticket, signed_up, profiles=(), reasons=(), verified=False, re
         embed.title = "✅ Verification Complete"
         embed.description = f"Welcome <@{ticket.owner_id}>! You are verified and ready for custom games."
     if override and verified:
-        opgg = "⚠️ OP.GG requirement overridden by staff"
+        opgg = "✅ Account review complete"
     elif valid:
         opgg = "✅ OP.GG received" + (" — Staff submitted" if staff_profile else "")
     else:
@@ -961,6 +972,8 @@ class TicketService:
         self.store.setup()
         self.bot.add_view(self.panel_view)
         self.bot.add_view(self.ticket_view)
+        self.bot.add_view(completion.CompletionView(self))
+        self.completion_task = asyncio.create_task(completion.recover(self))
         self.recovery_task = asyncio.create_task(self.recover())
 
     def guild_for(self, interaction):
@@ -1278,7 +1291,7 @@ class TicketService:
         return channel
 
     async def finish_staff_close(self, guild, ticket):
-        """Resume only an explicit confirmation, including a crash after Discord deleted the channel."""
+        """Resume a committed close, including a crash after Discord deleted the channel."""
         current = self.store.find("guild_id=%s AND id=%s", guild.id, ticket.id)
         if not current:
             raise TicketError("Ticket record missing.")
@@ -1461,7 +1474,7 @@ class TicketService:
         if changed:
             await self.signup_saved(ticket.owner_id)
 
-    async def scan_submissions(self, guild, ticket):
+    async def scan_submissions(self, guild, ticket, *, complete=False):
         if not ticket.channel_id or ticket.status != "open":
             return
         channel = await self.channel(guild, ticket.channel_id, discord.TextChannel)
@@ -1469,7 +1482,7 @@ class TicketService:
             ensure_intake(conn, ticket.id)
             cursor = conn.execute("SELECT scan_cursor FROM ticket_intake WHERE ticket_id = %s", (ticket.id,)).fetchone()[0]
         after = discord.Object(cursor) if cursor else ticket.created_at
-        async for message in channel.history(limit=40, oldest_first=True, after=after):
+        async for message in channel.history(limit=None if complete else 40, oldest_first=True, after=after):
             if message.author.id == ticket.owner_id and not message.author.bot:
                 save_submission(ticket, message, existing_verified=any(
                     role.name == "Verified" for role in getattr(message.author, "roles", ())
@@ -1481,8 +1494,8 @@ class TicketService:
         # Also revisit known sources in small batches to catch offline edits/deletions.
         with connect() as conn:
             sources = conn.execute("""SELECT message_id, edited FROM ticket_profile_sources
-                WHERE ticket_id = %s AND NOT deleted ORDER BY checked_at NULLS FIRST, message_id LIMIT 3""",
-                                   (ticket.id,)).fetchall()
+                WHERE ticket_id = %s AND NOT deleted ORDER BY checked_at NULLS FIRST, message_id"""
+                                   + ("" if complete else " LIMIT 3"), (ticket.id,)).fetchall()
         for message_id, edited in sources:
             try:
                 message = await channel.fetch_message(message_id)

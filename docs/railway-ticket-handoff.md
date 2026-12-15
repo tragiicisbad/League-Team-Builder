@@ -19,6 +19,12 @@ Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot
 
 Core database setup also creates `pending_rating_sync` and ensures `ticket_activity` exists. Native intake creates `ticket_ratings` and adds `review_key` to earlier pilot tables. Staff must review older proposals again if they lack this checkpoint. The same schema privileges apply. Previewing is read-only. Real staff approval requires Manage Roles above rank and Verified roles. The administrator sandbox simulates these operations using only its existing session table. See [staff ratings and recovery](native-tickets.md#staff-ratings-and-verification). Earlier deployment observations below describe the original incident.
 
+## Verified signup countdown rollout
+
+No new variables or Discord permissions are required. After merge and deployment approval, run the reviewed worker with the existing private destinations and schema privileges. Ticket setup creates native_ticket_completion and its due index without queuing existing tickets. Confirm the table, persistent controls and private activity delivery in the [isolated countdown walkthrough](native-tickets.md#isolated-discord-acceptance). The worker checks deadlines every five seconds. Do not diagnose an interrupted role sync as a successful verification. Check **Automatic closure blocked**, **Transcript archival failure** and **Ticket cleanup failure** in private activity.
+
+For rollback, cancel pending countdowns in Discord while controls are available. Allow committed archives and cleanup to finish where safe. With authorization, stop the updated worker and redeploy the previous approved revision against the same database. Preserve the additive table and all archives. Older code does not process countdowns, but can still resume committed cleanup. Uncancelled timers can become overdue and will be revalidated on upgrade. Disabling only the panel does not stop recovery. For an emergency pause use the full service disable procedure below.
+
 ## From deployment to command execution
 
 1. [Procfile](../Procfile) declares `worker: python bot.py`. Confirm the actual Railway start command, as a service setting can override the repository. [requirements.txt](../requirements.txt) pins `discord.py==2.7.1` and includes `psycopg[binary]` and `python-dotenv`. The bot loads its token and sync setting in `bot.py` and connects to Discord with `bot.run(TOKEN)`.
@@ -140,7 +146,7 @@ SELECT object_name, to_regclass(object_name) IS NOT NULL AS visible_on_search_pa
 FROM unnest(ARRAY[
     'players', 'pcl_membership', 'native_ticket_panels', 'native_tickets',
     'native_tickets_one_active', 'native_ticket_transcript_parts',
-    'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'ticket_intake',
+    'native_ticket_departures', 'native_ticket_channel_tokens', 'native_ticket_close_cleanup', 'native_ticket_completion', 'ticket_intake',
     'ticket_profiles', 'ticket_profile_sources', 'ticket_review_reasons',
     'ticket_activity', 'signup_test_sessions'
 ]) AS expected(object_name);

@@ -82,6 +82,7 @@ async def exercise():
     with database.connect() as conn:
         version = conn.execute("SELECT xmin::text FROM players").fetchone()
         assert conn.execute("SELECT verified_by FROM ticket_intake").fetchone() == (None,)
+        assert conn.execute("SELECT count(*) FROM native_ticket_completion").fetchone() == (0,)
     assign.side_effect = None
     restarted = application()
     pending = await restarted.peak_context(click, ticket)
@@ -93,6 +94,7 @@ async def exercise():
     with database.connect() as conn:
         assert conn.execute("SELECT xmin::text FROM players").fetchone() == version
         assert conn.execute("SELECT verified_by FROM ticket_intake").fetchone() == (55,)
+        assert conn.execute("SELECT ticket_id, deadline-verified_at FROM native_ticket_completion").fetchall() == [(ticket.id, 300)]
         assert conn.execute("SELECT peak FROM ticket_ratings").fetchone() == ("Platinum I",)
         assert conn.execute("SELECT count(*) FROM pending_rating_sync").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Verification completed'").fetchone() == (1,)
@@ -146,6 +148,8 @@ async def exercise():
     override_ticket = store.update(store.reserve(10, 123), "status='open',channel_id=35,welcome_id=46")
     context = await restarted.peak_context(click, override_ticket)
     await restarted.apply(click, override_ticket, context, proposal, ratings, None, False)
+    with database.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s", (override_ticket.id,)).fetchone()
     context = await restarted.peak_context(click, override_ticket)
     with check.assertRaisesRegex(ValueError, "Confirm manual verification"):
         await restarted.apply(click, override_ticket, context, proposal, ratings, None, True)
@@ -161,6 +165,8 @@ async def exercise():
     await application().apply(click, override_ticket, pending, None, {}, None, True)
     with database.connect() as conn:
         assert conn.execute("SELECT xmin::text FROM players WHERE discord_id=123").fetchone() == before_retry
+        assert conn.execute("SELECT moderator FROM native_ticket_completion WHERE ticket_id=%s",
+                            (override_ticket.id,)).fetchone() == (55,)
         assert conn.execute("SELECT manual_override FROM ticket_ratings WHERE ticket_id=%s",
                             (override_ticket.id,)).fetchone() == (True,)
         assert conn.execute("SELECT count(*) FROM ticket_activity WHERE title='Manual Verification Override'").fetchone() == (1,)
