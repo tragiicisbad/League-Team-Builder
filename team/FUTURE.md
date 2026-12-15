@@ -143,7 +143,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 #### 70xrightt-stats-relationships-acceptance-01 — Verify Synergy & Rivals in Discord
 - Status — Isolated desktop and mobile acceptance pending for 70xrightt-stats-relationships-01.
-- Goal — Verify four profile buttons, all relationship views, filters, low samples, historical exclusions, membership and public-link changes.
+- Goal — Verify [five integrated profile destinations](../docs/player-analytics.md#desktop-and-mobile-acceptance) for 70xrightt-profile-v2-01, all relationship views, filters, low samples, historical exclusions, membership and public-link changes.
 - Done when — Complete the [relationship walkthrough](../docs/player-relationships.md#desktop-and-mobile-acceptance) using fictional history. Preserve the separate profile comparison and progression proposals.
 
 #### 70xrightt-opgg-setup-acceptance-01 — Verify setup recovery in an isolated guild

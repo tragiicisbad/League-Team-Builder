@@ -85,13 +85,12 @@ async def profile_text(uid, guild):
     except (AttributeError, store.Changed, psycopg.Error, RuntimeError) as exc:
         logging.getLogger(__name__).warning("Seasonal overview unavailable (%s)", type(exc).__name__)
         return ""
-    history = [f"{label(b)} — {TITLES[k][0]} · {v}" for b in past for k, v in owned(b, uid)]
+    # Compact header. The paginated record retains every result and archive timestamp.
+    past_lines = [f"{display(b['name'], 36)} — {TITLES[k][0]} · {v}" for b in past for k, v in owned(b, uid)]
     current = [f"{TITLES[k][0]} · {v}" for k, v in owned(live, uid)]
-    lines = history[:3]
+    lines = past_lines[:1 if current else 2]
     if current:
-        lines += ["**Currently holding · Provisional**", *current[:3]]
-    if len(current) > 3 or len(history) > 3:
-        lines.append("See Seasonal Titles for the full record.")
+        lines.append(f"Provisional · {display(live['name'], 36)} — {current[0]}")
     return "\n".join(lines)
 
 
@@ -271,11 +270,21 @@ class BoardView(AnalyticsView):
         return board_embed(past[idx])
 
 
-def register(bot):
+def register(bot, open_card=None):
     @bot.command(name="titles", aliases=["title"])
     @commands.guild_only()
     async def titles(ctx, member: discord.Member = None):
-        view = BoardView(ctx, "live", member)
+        if member:
+            if open_card and await open_card(ctx, member, TAB):
+                return
+            # Historical title holders without a current profile still get an integrated record.
+            from profile_card import ProfileCard
+            view = ProfileCard(ctx.author.id, member)
+            view.switch(TAB)
+            await view.refresh()
+            view.message = await ctx.send(view=view, allowed_mentions=NO_MENTIONS)
+            return
+        view = BoardView(ctx, "live")
         view.message = await ctx.send(embed=await view.show(), view=view, allowed_mentions=NO_MENTIONS)
 
     @bot.command(name="halloffame", aliases=["hof"])

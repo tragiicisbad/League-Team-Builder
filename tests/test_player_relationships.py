@@ -181,11 +181,13 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         return next(child for child in view.children if getattr(child, "label", None) == label)
 
     async def choose(self, view, placeholder, label):
-        menu = next(child for child in view.children if getattr(child, "placeholder", None) == placeholder)
+        menu = next(child for child in view.walk_children() if getattr(child, "placeholder", None) == placeholder)
         option = next(o for o in menu.options if o.label.startswith(label))
         menu._refresh_state(NS(), {"values": [option.value]})
         click = self.click()
         await menu.callback(click)
+        if isinstance(view, discord.ui.LayoutView):
+            return view.to_components()
         return click.edit_original_response.await_args.kwargs["embed"]
 
     async def command(self, key, *targets):
@@ -250,25 +252,25 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         self.assertIn(url, description)
         self.assertIn("League of Graphs", description)
         result = await self.command("duo", "<@2>")
-        self.assertIn(url, result.kwargs["embed"].description)
+        self.assertIn(url, str(result.kwargs["view"].to_components()))
         self.urls.clear()
         embed = await self.choose(result.kwargs["view"], "Season", "Current Season")
-        self.assertNotIn("op.gg", str(embed.to_dict()))
+        self.assertNotIn("op.gg", str(embed))
         self.assertEqual(self.links.call_count, 3)
 
     async def test_departure_registration_and_return_no_name_matching(self):
         self.members.pop(2)
         self.registered.remove(3)
         message = await self.command("synergy")
-        shown = str(message.kwargs["embed"].to_dict())
+        shown = str(message.kwargs["view"].to_components())
         self.assertNotIn("Member2", shown)
         self.assertNotIn("Member3", shown)
         self.assertIn("Unavailable players hidden", shown)
         self.members[2] = NS(id=2, display_name="NewName", guild=self.guild)
-        embed = await message.kwargs["view"].relationships()
-        self.assertIn("NewName", str(embed.to_dict()))
+        await message.kwargs["view"].relationships()
+        self.assertIn("NewName", str(message.kwargs["view"].to_components()))
         result = await self.command("duo", "<@3>")
-        self.assertIn("registration", result.kwargs["embed"].description)
+        self.assertIn("registration", str(result.kwargs["view"].to_components()))
         self.links.assert_not_called()
 
     async def test_safe_names_and_command_variants(self):
@@ -276,14 +278,14 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         for key in ("synergy", "rivals"):
             for args in ((), ("<@2>",)):
                 message = await self.command(key, *args)
-                text = str(message.kwargs["embed"].to_dict())
+                text = str(message.kwargs["view"].to_components())
                 for unsafe in ("@everyone", "<@99>", "https://evil", "**x**"):
                     self.assertNotIn(unsafe, text)
         for key, second in (("duo", 2), ("versus", 6)):
             for args in ((f"<@{second}>",), ("<@1>", f"<@!{second}>")):
                 message = await self.command(key, *args)
-                self.assertIn("10", str(message.kwargs["embed"].to_dict()))
-                self.assertIn("All Time", message.kwargs["embed"].description)
+                self.assertIn("10", str(message.kwargs["view"].to_components()))
+                self.assertIn("All Time", str(message.kwargs["view"].to_components()))
                 self.assertEqual(self.reader.call_args.args[3:], (second, key == "duo"))
 
     async def test_invalid_commands_and_deleted_member(self):
@@ -293,8 +295,8 @@ class RelationshipInteractions(unittest.IsolatedAsyncioTestCase):
         self.reader.assert_not_called()
         result = await self.command("versus", "6")
         self.members.pop(6)
-        embed = await result.kwargs["view"].relationships()
-        self.assertEqual(embed.title, "Player unavailable")
+        await result.kwargs["view"].relationships()
+        self.assertIn("Player unavailable",str(result.kwargs["view"].to_components()))
 
     async def test_failure_does_not_leak_and_profile_can_navigate_back(self):
         self.reader.side_effect = RuntimeError("SECRET")

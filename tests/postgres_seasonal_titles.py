@@ -171,8 +171,11 @@ async def discrepancy():
         bot.mayram_ratings.setup()
         member = NS(id=other, guild=guild, display_name="Member A")
         view = await bot.build_player_analytics(member, db.get_player(other), other)
-        assert any("49 games" in f.value for f in view.overview.fields if f.name == "Current Season")
-        assert any("49 games" in f.value for f in (await ui.collection(view)).fields)
+        view.render()
+        assert "49 games" in str(view.to_components())
+        view.switch(ui.TAB)
+        await view.refresh()
+        assert "49 games" in str(view.to_components())
         assert [(r[-1], r[5] + r[6]) for r in bot.get_winrate_page()] == [(other, 49), (UID, 48)]
         with db.connect() as c:
             c.execute(
