@@ -144,8 +144,30 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approved_profile_url'].assert_called_with(2)
         linked = ctx.send.call_args.kwargs
         self.assertEqual(linked['embed'].to_dict()['fields'], legacy['embed'].to_dict()['fields'][:-1])
-        self.assertEqual([child.url for child in linked['view'].children if child.url],
-                         [url, 'https://www.leagueofgraphs.com/summoner/euw/Target-EUW'])
+        self.assertEqual(linked['embed'].description,
+                         f'[OP.GG]({url}) • [League of Graphs](https://www.leagueofgraphs.com/summoner/euw/Target-EUW)')
+        self.assertEqual([child.label for child in linked['view'].children],
+                         ['Overview', 'Role Statistics', 'Match History'])
+        self.assertTrue(all(child.url is None for child in linked['view'].children))
+
+    async def test_only_opgg_when_graphs_cannot_represent_the_approved_name(self):
+        url = 'https://op.gg/lol/summoners/na/Example%2BName-NA1'
+        self.namespace['approved_profile_url'].return_value = url
+        ctx = SimpleNamespace(author=self.author, send=AsyncMock())
+        await self.namespace['profile'](ctx, self.target)
+        self.assertEqual(ctx.send.call_args.kwargs['embed'].description, f'[OP.GG]({url})')
+
+    async def test_unapproved_account_data_never_appears_on_profile(self):
+        private = 'https://op.gg/lol/summoners/na/Private-NA1'
+        self.namespace['get_player'].return_value.update(
+            pending_profile=private, rejected_profile=private, ticket_profiles=[private])
+        ctx = SimpleNamespace(author=self.author, send=AsyncMock())
+        await self.namespace['profile'](ctx, self.target)
+        self.namespace['approved_profile_url'].assert_called_once_with(self.target.id)
+        embed = ctx.send.call_args.kwargs['embed']
+        self.assertIsNone(embed.description)
+        self.assertNotIn(private, str(embed.to_dict()))
+        self.assertEqual((embed.fields[-1].name, embed.fields[-1].value), ('OP.GG', 'Not linked'))
 
     async def test_private_peak_without_profile_or_ticket(self):
         view = self.namespace["EditRatingsView"](self.target)

@@ -4080,16 +4080,15 @@ def build_player_analytics(member, player, actor_id):
 
     embed.add_field(name="Recent Form · Last 10", value=recent_form(records), inline=False)
     url = approved_profile_url(member.id)
-    links = []
     if url:
-        links.append(("View OP.GG", url))
+        embed.description = f"[OP.GG]({url})"
         graphs = league_of_graphs_url(url)
         if graphs:
-            links.append(("View League of Graphs", graphs))
+            embed.description += f" • [League of Graphs]({graphs})"
     else:
         embed.add_field(name="OP.GG", value="Not linked", inline=True)
     return AnalyticsView(actor_id, overview=embed, member_name=display(member.display_name), player=player,
-                         records=records, profile_links=links)
+                         records=records)
 
 
 @profile.error

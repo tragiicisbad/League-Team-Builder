@@ -61,9 +61,8 @@ class AnalyticsInteractionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tabs_filters_pagination_and_stale_click(self):
         rows = [record(i, season=ARCHIVED if i < 3 else CURRENT) for i in range(12, 0, -1)]
-        view = AnalyticsView(42, overview=discord.Embed(title="Profile"), member_name="Example", records=rows,
-                             profile_links=[("View OP.GG", "https://op.gg"), ("View League of Graphs",
-                                                                             "https://leagueofgraphs.com")])
+        overview = discord.Embed(title="Profile", description="[OP.GG](https://op.gg/lol/summoners/na/Example-NA1)")
+        view = AnalyticsView(42, overview=overview, member_name="Example", records=rows)
         self.addCleanup(view.stop)
         view.render()
         roles = self.button(view, "Role Statistics")
@@ -85,20 +84,26 @@ class AnalyticsInteractionTests(unittest.IsolatedAsyncioTestCase):
         second.response.send_message.assert_awaited_once()
         view.filter_by(role="Mid")
         self.assertIn("No completed matches", view.render().description)
-        await self.button(view, "Overview").callback(self.interaction())
+        back = self.interaction()
+        await self.button(view, "Overview").callback(back)
         self.assertEqual(view.tab, "Overview")
+        self.assertEqual(back.response.edit_message.call_args.kwargs["embed"].description, overview.description)
+        self.assertEqual([item.label for item in view.children], ["Overview", "Role Statistics", "Match History"])
 
     async def test_no_matches_and_expiry_leave_approved_links_available(self):
-        view = AnalyticsView(42, overview=discord.Embed(title="Profile"), member_name="Example", records=[],
-                             profile_links=[("View OP.GG", "https://op.gg")])
+        links = "[OP.GG](https://op.gg/lol/summoners/na/Example-NA1)"
+        view = AnalyticsView(42, overview=discord.Embed(title="Profile", description=links),
+                             member_name="Example", records=[])
         view.render()
         view.message = SimpleNamespace(edit=AsyncMock())
         await self.button(view, "Match History").callback(self.interaction())
         self.assertTrue(self.button(view, "Next").disabled)
+        back = self.interaction()
+        await self.button(view, "Overview").callback(back)
         await view.on_timeout()
-        view.message.edit.assert_awaited_once()
-        self.assertTrue(self.button(view, "Overview").disabled)
-        self.assertFalse(self.button(view, "View OP.GG").disabled)
+        view.message.edit.assert_awaited_once_with(view=view)
+        self.assertEqual(back.response.edit_message.call_args.kwargs["embed"].description, links)
+        self.assertTrue(all(item.disabled for item in view.children))
         view.stop()
         expired = self.interaction()
         await self.button(view, "Overview").callback(expired)
