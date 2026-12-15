@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-dev-hour-01 — Dev Hour announcements (PCL-5249b52a)
+- By — @cxal-dev • Codex
+- Changed — Private weekly drafts from staff-confirmed live changes, credits, stable versioning, approval, opt-in role notifications and separate winning poll results with same-message decisions. Disabled until configured.
+- Verified — 571 unit tests passed including 25 command directory checks. Disposable PostgreSQL Dev Hour and Suggestions suites passed with simulated Discord. Live Discord and Railway unverified.
+- Follow-up — cxal-dev-hour-acceptance-01. See [setup and acceptance](../docs/dev-hour.md).
+
 ## 2026-12-15 — 70xrightt-community-stats-01 — Community Statistics
 - By — @70xrightt • Codex • [Claim #128](https://github.com/tragiicisbad/League-Team-Builder/pull/128)
 - Changed — Added a managed Verified overview, ten private reports, local charts, staff settings and recoverable community milestones. Tracking starts at the next authorized rollover after setup. No legacy import.
