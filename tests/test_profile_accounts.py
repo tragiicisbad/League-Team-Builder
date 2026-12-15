@@ -10,6 +10,7 @@ import discord
 import psycopg
 
 import profile_accounts
+from player_analytics import AnalyticsView, display, recent_form, win_rate
 from opgg_profiles import league_of_graphs_url
 import riot_integration
 from test_ticketing import SQLiteConnection, SQLiteCursor
@@ -89,7 +90,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         definitions = [node for node in tree.body if getattr(node, 'name', '') in
-                       ('profile', 'ManageOPGGModal', 'EditRatingsView')]
+                       ('profile', 'build_player_analytics', 'send_analytics', 'ManageOPGGModal', 'EditRatingsView')]
         next(node for node in definitions if node.name == 'profile').decorator_list = []
         self.guild = SimpleNamespace(id=100, fetch_member=AsyncMock(return_value=SimpleNamespace(id=99)))
         self.author = SimpleNamespace(id=1, display_name='Author', guild=self.guild)
@@ -100,6 +101,8 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),
                           'league_of_graphs_url': league_of_graphs_url,
+                          'AnalyticsView': AnalyticsView, 'load_player_matches': Mock(return_value=[]),
+                          'display': display, 'recent_form': recent_form, 'win_rate': win_rate,
                           'COLOR_PROFILE': 1, 'ROLES': roles, 'role_emoji': str, 'role_display_name': str,
                           'calculate_overall_from_selected_roles': lambda player: 800, 'rank_for_rating': lambda rating: 'Silver IV',
                           'rank_emoji': str, 'streak_display': str, 'avoid_role_display': str,
@@ -114,7 +117,8 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.namespace['profile'](ctx)
         self.namespace['approved_profile_url'].assert_called_once_with(1)
         legacy = ctx.send.call_args.kwargs
-        self.assertNotIn('view', legacy)
+        self.assertEqual([child.label for child in legacy['view'].children],
+                         ['Overview', 'Role Statistics', 'Match History'])
         self.assertEqual(legacy['embed'].fields[-1].value, 'Not linked')
         url = 'https://op.gg/lol/summoners/euw/Target-EUW'
         self.namespace['approved_profile_url'].return_value = url
@@ -122,8 +126,8 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approved_profile_url'].assert_called_with(2)
         linked = ctx.send.call_args.kwargs
         self.assertEqual(linked['embed'].to_dict()['fields'], legacy['embed'].to_dict()['fields'][:-1])
-        self.assertEqual(linked['view'].children[0].url, url)
-        self.assertEqual(linked['view'].children[1].url, 'https://www.leagueofgraphs.com/summoner/euw/Target-EUW')
+        self.assertEqual([child.url for child in linked['view'].children if child.url],
+                         [url, 'https://www.leagueofgraphs.com/summoner/euw/Target-EUW'])
 
     async def test_private_peak_without_profile_or_ticket(self):
         view = self.namespace["EditRatingsView"](self.target)
