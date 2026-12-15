@@ -222,20 +222,7 @@ async def matches(page, i):
                 if not await a.swap_players(ctx, *pair, react=False):
                     raise Denied("Swap rejected. Check game state.")
                 return "Swap applied"
-            if origin:
-                game = origin
-                if game["status"] in ("processing", "needs_review"):
-                    raise Denied("Result pending or requires review.")
-                await a.record_tournament_result(ctx, action, game)
-            else:
-                await a.record_result(ctx, action)
-            if a.last_teams_message_id == mid and a.queue_locked:
-                raise Denied("Result not confirmed. Inspect match state.")
-            try:
-                await (await dest.fetch_message(mid)).edit(view=None)
-            except discord.HTTPException:
-                pass
-            return f"Recorded {action} victory"
+            raise Denied("Record the result on the match-history post.")
 
     async def request(j, action, pair=()):
         text = (f"Reverse regular match #{old} and restore its teams, ratings, history and betting state."
@@ -254,13 +241,25 @@ async def matches(page, i):
         if not origin and a.active_queue_type != "mayram":
             page.select("Swap two players · active bets refunded", options,
                         lambda j, x, y: request(j, "Swap", (x, y)), 0, count=2)
-        if not origin or origin['status'] not in ("processing", "needs_review"):
-            for side in ("blue", "red"):
-                page.button(side.title() + " victory", lambda j, side=side: request(j, side), 1)
+        if a.last_match_history_message_id and a.last_match_history_channel_id:
+            link = f"https://discord.com/channels/{page.guild.id}/{a.last_match_history_channel_id}/{a.last_match_history_message_id}"
+            page.embed.add_field(name="Result", value=f"[Open #match-history]({link})", inline=False)
+        else:
+            page.embed.add_field(name="Result pending", value="Check #match-history permissions and repair the post.")
     elif a.queue_message_id and not a.captain_draft and not a.queue_locked and len(a.player_queue) == 10:
         page.button("Generate teams", lambda j: request(j, "Generate"), 1)
     elif reversible(a, last):
         page.button("Rollback latest result", lambda j: request(j, "Rollback"), 1)
+    if active or getattr(a,"pending_results",None):
+        async def repair(j):
+            async with a.result_lock:
+                await page.guard(j)
+                check(a,expected)
+                await a.flush_results(page.guild)
+                if (active and not await a.sync_history(page.guild)) or a.pending_results:
+                    raise Denied("Check bot View Channel, Send Messages and Read Message History in #match-history.")
+            await page.service.open(j,page.guild,"Matches")
+        page.button("Repair result post",repair,1)
     page.button("Queue", lambda j: page.service.open(j, page.guild, "Queue"), 1)
     await page.show(i)
 

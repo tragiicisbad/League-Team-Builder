@@ -137,14 +137,20 @@ async def verify_result_writer():
     assert all(bot.bot.get_command(name) for name in ("move","recall","vcsetup","vclobby","vcstatus","repairvc","resetvc"))
     before = report().summary.games
     roster = [dict(database.get_player(p["discord_id"]), assigned_role=p["assigned_role"]) for p in TEAM]
-    ctx = SimpleNamespace(guild=None, channel=None, send=AsyncMock())
+    from queue_history_fixture import Server
+    server = Server()
+    ctx = server.context(server.history)
+    post = await server.history.send()
+
     def counters():
         with database.connect() as conn:
             return conn.execute("""SELECT discord_id,wins,losses,season_rating_change,streak,
                  season_best_win_streak,season_best_loss_streak FROM players ORDER BY discord_id""").fetchall()
     prior=counters()
-    with patch.multiple(bot, last_blue_team=roster[:5], last_red_team=roster[5:], last_teams_message_id=12345, active_queue_type="captains",
-                        sync_member_rank_role=AsyncMock(), send_promotion_announcement=AsyncMock(),
+    with patch.multiple(bot, membership_guild_id=lambda:42, queue_locked=True,
+                        last_match_history_message_id=post.id, last_match_history_channel_id=server.history.id,
+                        ensure_queue_launcher=AsyncMock(), last_blue_team=roster[:5], last_red_team=roster[5:], last_teams_message_id=12345, active_queue_type="captains",
+                        sync_member_rank_role=AsyncMock(),
                         delete_queue_message=AsyncMock(), create_queue_message=AsyncMock(),
                         update_winrate_channel=AsyncMock(), settle_active_betting=AsyncMock(return_value=None)):
         with patch.object(bot, "voice_game", {"id":12345}), patch.object(bot.bot.voice_service, "result", return_value=1999999999) as signal:
@@ -152,7 +158,7 @@ async def verify_result_writer():
             signal.assert_not_called()
             await bot.record_result(ctx, "red")
             signal.assert_called_once_with({"id":12345})
-            assert "<t:1999999999:R>" in str(ctx.send.await_args.kwargs["view"].to_components())
+            assert "<t:1999999999:R>" in str(post.view.to_components())
         mid = bot.last_result_rollback["match_id"]
         with database.connect() as conn:
             ids, roles, mode = conn.execute("""SELECT relationship_ids, relationship_roles, relationship_mode
@@ -163,6 +169,7 @@ async def verify_result_writer():
         assert after != prior
         bot.last_blue_team, bot.last_red_team = roster[:5], roster[5:]
         bot.last_teams_message_id = 12345
+        bot.queue_locked = True
         with patch.object(bot,"voice_game",{"id":12345}), patch.object(bot.bot.voice_service,"result") as signal:
             await bot.record_result(ctx, "red")
             signal.assert_not_called()

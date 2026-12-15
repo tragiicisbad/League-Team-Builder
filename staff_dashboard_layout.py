@@ -30,6 +30,7 @@ ACTIONS = {
     "Cleanup": "Recovery & cleanup", "Rank review": "Rank review",
 }
 CATEGORIES = (
+    ("Result", "failures", "Repair match-history", "Matches"),
     ("Transition", "attention", "Season deadline or delivery", "Season Management"),
     ("Directory", "failures", "Command directory", "Command Directory"),
     ("Voice", "failures", "Voice lobbies", "Voice Management"),

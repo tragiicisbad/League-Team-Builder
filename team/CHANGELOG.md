@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-queue-buttons-01-history — Post-match launcher and history-only results
+- By — @70xrightt • Follow-up to #106 and #107
+- Changed — Staff confirm results in #match-history. The managed roster becomes the final card there, including test notices and rank changes. Matches links to the result and can repair delivery. Idle queues get a new five-option launcher. Waiting players retain priority. Restart recovery uses the existing queue snapshot and Mayrams result records.
+- Verified — 491 Python tests, 25 directory checks within that suite, frontend regression, compilation and diff checks passed. All 17 isolated PostgreSQL scripts passed, including simulated balanced, draft, Mayrams, test, Riot, cancellation, interrupted delivery and waitlist paths. No live Discord or Riot verification.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01. The separate match-card work can reuse the result marker and controller.
+
 ## 2026-12-15 — 70xrightt-queue-buttons-01 — Captains Draft and button-only Discord queues
 - By — @70xrightt • Claims #104 and #105
 - Changed — Draft interactions defer before waiting for the lock. Rating and approved-link lookups run off the event loop. Edits preserve callback delivery and failed transitions can be retried. All modes use JOIN, LEAVE, READY and DECLINE. Recovery verifies enabled controls and persisted confirmations, exempts uncertain checks and retains FIFO priority. Website participation remains available.

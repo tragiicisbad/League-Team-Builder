@@ -68,7 +68,7 @@ The public season countdown and administrative setup and readiness checks link t
 
     PCL | Game Operations
     Queue & Match Management
-    !result blue — Record Blue or Red victory. Tournament checks apply
+    !result blue — Record Blue or Red victory in #match-history
     Voice Management
     🔒 !vcsetup — Configure voice lobbies
 
