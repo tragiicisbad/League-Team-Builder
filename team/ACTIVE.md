@@ -14,18 +14,18 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-stats-profile-01 — Season and recent player profiles
 - Owner and branch — @70xrightt • 70xrightt-stats-profile-01
-- Status and last update — In progress
+- Status and last update — In review • 2026-12-14
 - Scope — Profile overview and private-approved links; shared read-only match presentation and tests.
-- Handoff — Combined review because all three share the same navigation and match read model.
+- Handoff — Implementation on `70xrightt-stats-profile-01`. 157 Python tests and isolated PostgreSQL passed. Live Discord acceptance remains pending.
 
 ## 70xrightt-stats-roles-01 — Assigned-role statistics
 - Owner and branch — @70xrightt • 70xrightt-stats-profile-01
-- Status and last update — In progress
+- Status and last update — In review • 2026-12-14
 - Scope — Season and all-time role results; shared read-only match presentation and tests.
-- Handoff — Combined review because all three share the same navigation and match read model.
+- Handoff — Implementation on `70xrightt-stats-profile-01`. 157 Python tests and isolated PostgreSQL passed. Live Discord acceptance remains pending.
 
 ## 70xrightt-stats-history-01 — Paginated Discord match history
 - Owner and branch — @70xrightt • 70xrightt-stats-profile-01
-- Status and last update — In progress
+- Status and last update — In review • 2026-12-14
 - Scope — Archived seasons, details and supported filters; shared read-only match presentation and tests.
-- Handoff — Combined review because all three share the same navigation and match read model.
+- Handoff — Implementation on `70xrightt-stats-profile-01`. 157 Python tests and isolated PostgreSQL passed. Live Discord acceptance remains pending.
