@@ -96,12 +96,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Each approved type has a defined welcome message, permissions, staff routing, workflow and retention policy. Split approved types into independently claimable implementation tasks.
 - Notes — Build on `ticketing.py` and native pilot findings. Decide which type to launch first and how to handle sensitive reports or appeals.
 
-#### 70xrightt-tickets-lifecycle-01 — Add staff lifecycle controls
-- Status — Proposed.
-- Goal — Allow authorized staff to reopen or rename tickets, unclaim or reassign them, and record a closure reason.
-- Done when — Approved controls retain history, enforce ownership and permissions, and record the correct actor and reason in activity logs. Reopening respects archival state and duplicate-ticket limits.
-- Notes — Claim and confirmed close already exist. Review `ticketing.py` and `ticket_activity.py`. Decide which staff may reopen, rename, or override an assignment.
-
 #### 70xrightt-tickets-access-01 — Add participant controls and category-specific access
 - Status — Proposed.
 - Goal — Let staff add or remove approved participants and route ticket types to the appropriate staff roles.
