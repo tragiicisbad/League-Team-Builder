@@ -112,7 +112,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### 70xrightt-staff-dashboard-acceptance-01 — Private dashboard acceptance
 - Status — Pending authorized isolated Discord acceptance.
 - Goal — Validate mobile navigation, permissions, recovery, audit and cross-feature controls using fictional operations.
-- Done when — Include the existing-message interaction recovery checks for 70xrightt-staff-dashboard-fix-01. Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
+- Done when — Include interaction recovery for 70xrightt-staff-dashboard-fix-01 and the in-place upgrade, mobile layout, Review counts and redaction checks for 70xrightt-staff-dashboard-v2-01. Complete [the dashboard walkthrough](../docs/staff-dashboard-testing.md), record redacted results and obtain separate production approval.
 - Notes — The dashboard covers the reporting investigation in 70xrightt-tickets-metrics-01. First response, original registration dates and moderator activity season boundaries lack authoritative timestamps. Agree on prospective measurement before adding them.
 
 ### Matchmaking quality

@@ -9,7 +9,8 @@ import discord
 from discord.ext import commands
 
 import staff_dashboard as sd
-from staff_dashboard_views import MODULES, Panel, Denied
+from staff_dashboard_views import MODULES, Dashboard, Denied
+from test_staff_dashboard_lifecycle import model
 
 IDS = itertools.count(100)
 
@@ -44,7 +45,7 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
             self.bot._connection._view_store.dispatch_view(item.type.value, item.custom_id, i)
             calls.append(i)
         await asyncio.sleep(0)
-        self.assertEqual(sum(i.response.defer.await_count for i in calls), 13)
+        self.assertEqual(sum(i.response.defer.await_count for i in calls), 14)
         for i in calls:
             i.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
         return calls
@@ -83,17 +84,20 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
         guild = NS(id=1, fetch_channel=AsyncMock(return_value=channel))
         self.s.owned = AsyncMock(side_effect=lambda ch, mid: message())
         with (patch.object(sd.store, "exclusive", exclusive), patch.object(sd, "validate", return_value=channel),
-              patch.object(sd, "overview", AsyncMock(side_effect=lambda *_: sd.card("PCL", str(next(IDS))))),
+              patch.object(sd, "overview", AsyncMock(side_effect=lambda *_: model(str(next(IDS)), [("Ticket exceptions", 2, "Exceptions")]))),
               patch.object(self.bot.http, "edit_message", side_effect=edit) as edits):
             for kwargs in ({}, {"actor": 6}, {}):
                 await self.s.publish(guild, **kwargs)
-                self.assertTrue(self.s.controls_current(message()))
+                self.assertTrue(self.s.controls_current(message(), cfg["digest"]))
                 await self.dispatch()
             self.assertEqual(edits.call_count, 3)
-            payload["components"][0]["components"][0]["disabled"] = True
-            self.assertFalse(self.s.controls_current(message()))
+            self.assertTrue(message().flags.components_v2)
+            self.assertFalse(message().embeds)
+            self.assertFalse(message().content)
+            payload["components"][0]["components"][1]["accessory"]["disabled"] = True
+            self.assertFalse(self.s.controls_current(message(), cfg["digest"]))
             await self.s.publish(guild)
-            self.assertTrue(self.s.controls_current(message()))
+            self.assertTrue(self.s.controls_current(message(), cfg["digest"]))
         channel.send.assert_not_awaited()
         worker = self.s.task
         for event in ("on_connect", "on_ready", "on_resumed", "on_ready"):
@@ -104,17 +108,17 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
 
         # A new process can dispatch the existing wire IDs without touching Discord.
         await self.start()
-        self.assertTrue(self.s.controls_current(message()))
-        for row in message().components:
-            for item in row.children:
+        self.assertTrue(self.s.controls_current(message(), cfg["digest"]))
+        for item in discord.ui.LayoutView.from_message(message()).walk_children():
+            if item.is_dispatchable():
                 self.bot._connection._view_store.dispatch_view(item.type.value, item.custom_id, click())
         await asyncio.sleep(0)
-        self.assertEqual(self.s.open.await_count, 13)
+        self.assertEqual(self.s.open.await_count, 8)
 
     async def test_repeated_simultaneous_users(self):
         await asyncio.gather(*(self.dispatch(actor) for actor in (6, 7, 6, 8)))
-        self.assertEqual(self.s.open.await_count, 52)
-        self.assertEqual(self.s.authorize.await_count, 52)
+        self.assertEqual(self.s.open.await_count, 56)
+        self.assertEqual(self.s.authorize.await_count, 56)
         self.assertIn("success", self.s.health.last)
 
     async def test_dropdown_keeps_concurrent_selections_separate(self):
@@ -182,10 +186,10 @@ class Dispatch(unittest.IsolatedAsyncioTestCase):
         self.assertIn("registration_failed", self.s.health.summary())
         await self.bot.extra_events["on_resumed"][0]()
         await self.dispatch()
-        old = Panel(self.s, actor=6)
+        old = Dashboard(self.s, model("A"), actor=6)
         old.stop()
         i = click()
         with self.assertLogs("discord.pcl.staffpanel"):
             await old.dispatch(i, "Refresh")
-        self.assertEqual(self.s.open.await_count, 13)
+        self.assertEqual(self.s.open.await_count, 14)
         self.assertEqual(self.s.health.last["failure"]["event"], "authorization_failed")

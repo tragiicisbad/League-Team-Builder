@@ -9,6 +9,7 @@ from staff_dashboard import accounts
 from staff_dashboard_tickets import tickets
 from staff_dashboard_views import Page, Denied, private
 import staff_dashboard_storage as store
+from staff_dashboard_layout import registration
 
 
 def child(page, name):
@@ -30,6 +31,7 @@ async def players(page, i):
         await listing.show(j)
 
     page.form("Search registrations", [("Name or ID", None)], search, 1)
+    page.button("OP.GG management", lambda j: page.service.open(j, page.guild, "OP.GG", parent=page.refresh), 1)
     await page.show(i)
 
 
@@ -180,7 +182,9 @@ async def opgg(page, i):
     svc = a.opgg_submission_service
     actor = await svc.actor(g, uid)
     try:
-        page.embed.description = submissions.progress(await accounts(a, g))
+        state = await accounts(a, g)
+        pending_count = sum(review and not linked for linked, review in state.values())
+        page.embed.description = registration(state) + f"\nVerified members awaiting review · {pending_count}"
     except Denied as exc:
         page.embed.description = str(exc)
     panels = await asyncio.to_thread(store.rows, """SELECT enabled,channel_id,message_id,last_sync,

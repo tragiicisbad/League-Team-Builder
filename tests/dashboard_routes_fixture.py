@@ -38,10 +38,10 @@ async def exercise():
 
     def check():
         kwargs = i.edit_original_response.await_args.kwargs
-        embed, view = kwargs["embed"], kwargs["view"]
-        assert len(embed) <= 6000 and len(embed.fields) <= 25, embed.title
-        assert all(len(f.value) <= 1024 for f in embed.fields)
-        assert len(view.to_components()) <= 5
+        view = kwargs["view"]
+        assert view.has_components_v2() and len(view.children) == 1
+        assert view.total_children_count <= 40 and view.content_length() <= 4000
+        assert not kwargs.get("embed")
         i.edit_original_response.reset_mock()
         return view
 
@@ -53,23 +53,23 @@ async def exercise():
                                                 is_staff=lambda actor: True)),
           patch.object(staff_dashboard, "validate", return_value=dest),
           patch("history_recovery_discord.authorized", AsyncMock(return_value=True))):
-        for name in (*MODULES, "Action log", "History"):
+        for name in dict.fromkeys((*MODULES, *service.routes)):
             await service.open(i, guild, name)
             page = check()
             if name == "Settings" and native:
                 with patch.object(app.achievement_admin, "allowed", AsyncMock(return_value=True)):
-                    await next(b for b in page.children if b.label == "Achievements").callback(i)
+                    await next(b for b in page.walk_children() if getattr(b,"label",None) == "Achievements").callback(i)
                     assert i.followup.send.await_args.kwargs["embed"].title == "Achievement administration"
             if name == "Settings" and hasattr(app.bot, "staff_dashboard_seasonal_titles"):
                 with patch("database.membership_guild_id", return_value=1):
-                    await next(b for b in page.children if b.label == "Seasonal titles").callback(i)
+                    await next(b for b in page.walk_children() if getattr(b,"label",None) == "Seasonal titles").callback(i)
                     assert any(f.name.startswith("Evidence") for f in i.followup.send.await_args.kwargs["embed"].fields)
             if name == "Statistics":
                 for label in ("Standings", "Results", "Leaderboard", "Win rate"):
-                    await next(b for b in page.children if getattr(b,"label",None)==label).callback(i)
+                    await next(b for b in page.walk_children() if getattr(b,"label",None)==label).callback(i)
                     check()
         await player(Page(service, guild, 6, "Players"), i, 99)
         page = check()
-        await next(b for b in page.children if getattr(b,"label",None)=="Ratings & peak rank").callback(i)
+        await next(b for b in page.walk_children() if getattr(b,"label",None)=="Ratings & peak rank").callback(i)
         assert isinstance(i.followup.send.await_args.kwargs.get("view"), app.EditRatingsView)
         print("Offline dashboard routes, navigation and rating editor passed")

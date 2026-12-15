@@ -64,12 +64,12 @@ class Foundation(unittest.IsolatedAsyncioTestCase):
     async def test_view_limits(self):
         s, g, ch = fixture()
         self.assertTrue(s.view.is_persistent())
-        self.assertEqual(len(set(x.custom_id for x in s.view.children)), 13)
+        self.assertEqual(len(set(x.custom_id for x in s.view.children)), 14)
         self.assertLessEqual(len(s.view.to_components()), 5)
 
     async def test_unrelated_message(self):
         s, g, ch = fixture()
-        ch.fetch_message.return_value = NS(author=g.me, content="other")
+        ch.fetch_message.return_value = NS(id=99, author=g.me, content="other")
         with self.assertRaises(Denied):
             await s.owned(ch, 99)
 
