@@ -78,10 +78,13 @@ async def overview(service, guild, prefs):
     embed.add_field(name="🎫 Tickets & verification", value=fields(data, "Tickets", "Returns"), inline=False)
     embed.add_field(name="🔗 OP.GG registration", value=progress + "\n" + fields(data, "Accounts"))
     embed.add_field(name="🛡️ Operations", value=fields(data, "Moderation", "Season", "Games"))
-    if attention:
+    if attention and prefs.get("notifications", True):
         level = "🔴" if len(attention) >= prefs.get("threshold", 4) else "🟡"
         embed.add_field(name=level + " Attention required", value="\n".join(attention), inline=False)
-    embed.add_field(name="⚙️ System", inline=False, value="Database responded · See Health for worker checks")
+    from staff_dashboard_diagnostics import workers
+    running = list(workers(service).values())
+    embed.add_field(name="⚙️ System", inline=False, value=f"Database responded · Workers {running.count(True)} running "
+                    f"· {running.count(False)} stopped · {running.count(None)} unavailable")
     return embed
 
 
@@ -342,6 +345,8 @@ class Service:
 
 def register(bot, app):
     service = Service(bot, app)
+    import staff_dashboard_diagnostics
+    staff_dashboard_diagnostics.install(service)
     import staff_dashboard_analytics
     staff_dashboard_analytics.install(service)
     import staff_dashboard_queue
@@ -365,5 +370,10 @@ def register(bot, app):
         service.wake.set()
 
     bot.add_listener(startup, "on_ready")
-    for event in ("on_guild_channel_update", "on_guild_role_update", "on_member_remove"):
+    async def reaction(payload):
+        if payload.message_id in (app.queue_message_id, getattr((app.ready_check or {}).get("message"), "id", None)):
+            service.wake.set()
+
+    bot.add_listener(reaction, "on_raw_reaction_add")
+    for event in ("on_guild_channel_update", "on_guild_role_update", "on_member_remove", "on_signup_saved"):
         bot.add_listener(changed, event)

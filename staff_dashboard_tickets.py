@@ -34,7 +34,9 @@ BASE = """WITH active AS (
     """ + store.TICKETS.replace(" WHERE t.guild_id", """ LEFT JOIN (
         SELECT guild_id,split_part(event_key,':',2) tid,max(created_at) activity,bool_or(title='Transcript archival failure') archive_failure,
         bool_or(title='Ticket cleanup failure') cleanup_failure FROM ticket_activity
-        WHERE event_key LIKE 'ticket:%%' GROUP BY guild_id,tid
+        WHERE event_key LIKE 'ticket:%%' AND split_part(event_key,':',2) IN
+        (SELECT id::text FROM native_tickets WHERE status IN ('open','closing','creating'))
+        GROUP BY guild_id,tid
     ) events ON events.guild_id=t.guild_id AND events.tid=t.id::text WHERE t.guild_id""") + " AND t.kind='signup') "
 
 

@@ -33,6 +33,7 @@ async def exercise():
             record_event(db, actor, 1, "Ticket claimed", {"Moderator": actor, "Claimed by": "<@9>"})
         db.execute("""INSERT INTO ticket_activity(event_key,guild_id,title,details,notify_staff)
             SELECT 'ticket:'||n||':event',1,'System','{}',false FROM generate_series(1,10000) n""")
+        db.execute("ANALYZE native_tickets, ticket_activity, players, matches")
     panel.setup()
     panel.setup()
     async with panel.exclusive(1) as (cfg, save):
@@ -43,6 +44,8 @@ async def exercise():
                 raise AssertionError("second publisher admitted")
         except RuntimeError:
             pass
+    from staff_dashboard_diagnostics import probe
+    assert probe(1)[1]["message"] == 8
     assert panel.config(1)["preferences"]["interval"] == 65
     panel.reserve(1, 1, 9, "Test", "Test", 55, None, None)
     panel.finish(1, "success", "Updated")

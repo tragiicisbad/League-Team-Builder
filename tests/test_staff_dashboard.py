@@ -97,3 +97,25 @@ class TicketDashboard(unittest.IsolatedAsyncioTestCase):
         s.app.native_tickets = NS(config=NS(guild_id=1), is_staff=lambda actor: False)
         with self.assertRaises(Denied):
             await t.tickets(NS(app=s.app, guild=g, guard=AsyncMock()), Mock())
+
+class Diagnostics(unittest.IsolatedAsyncioTestCase):
+    async def test_ranges(self):
+        import staff_dashboard_diagnostics as health
+        self.assertEqual(health.options("60", "-8", "3")["offset"], -8)
+        for args in [(1, 0, 1), (120, 42, 1), (120, 1, 0), ("abc", 0, 2)]:
+            with self.assertRaises(Denied):
+                health.options(*args)
+
+    async def test_achievements_capability(self):
+        import staff_dashboard_diagnostics as health
+        s, g, ch = fixture()
+        cfg = dict(preferences={}, channel=8, revision=5, enabled=True)
+        for present in (False, True):
+            page = sd.Page(s, g, 6, "Settings")
+            page.guard = AsyncMock(return_value=NS(guild_permissions=NS(administrator=True)))
+            if present:
+                s.bot.staff_dashboard_achievements = AsyncMock()
+            with patch.object(sd.store, "config", return_value=cfg):
+                await health.settings(page, AsyncMock())
+            self.assertEqual("Achievements" in [b.label for b in page.children], present)
+            self.assertLessEqual(len(page.to_components()), 5)
