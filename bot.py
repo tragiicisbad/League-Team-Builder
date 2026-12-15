@@ -6133,6 +6133,11 @@ async def generate_teams(ctx, drafted=None):
 
 @bot.command()
 async def swap(ctx, player_one_arg: str, player_two_arg: str):
+    async with result_lock:
+        await swap_players(ctx, player_one_arg, player_two_arg)
+
+
+async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
     """
     Lets staff manually adjust generated teams.
     Active bets are refunded because team membership or roles may change.
@@ -6216,13 +6221,15 @@ async def swap(ctx, player_one_arg: str, player_two_arg: str):
     updated = await update_teams_message(embed)
 
     if updated:
-        await ctx.message.add_reaction("✅")
+        if react:
+            await ctx.message.add_reaction("✅")
     else:
         msg = await ctx.send(embed=embed)
         last_teams_message_id = msg.id
         last_teams_channel_id = ctx.channel.id
 
     await open_betting_for_current_match(ctx.guild)
+    return True
 
 def format_result_change_lines(player_changes, sign):
     lines = []
@@ -6559,6 +6566,11 @@ async def record_result(ctx, winner: str):
 
 @bot.command()
 async def rollback(ctx):
+    async with result_lock:
+        await rollback_latest(ctx)
+
+
+async def rollback_latest(ctx):
     """
     Reverses the most recent result recorded during this bot process.
     Restores teams/queue state, rating changes, match history, betting, and coin rewards.

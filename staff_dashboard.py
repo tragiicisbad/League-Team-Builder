@@ -342,6 +342,8 @@ class Service:
 
 def register(bot, app):
     service = Service(bot, app)
+    import staff_dashboard_queue
+    staff_dashboard_queue.install(service)
     bot.staff_dashboard = service
 
     @bot.command(name="staffpanel")

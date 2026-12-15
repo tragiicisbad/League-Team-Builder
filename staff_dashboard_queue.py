@@ -1,0 +1,241 @@
+"""Queue and game adapters. Only the existing match services write competitive data."""
+import asyncio
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import discord
+import staff_dashboard_storage as store
+from staff_dashboard_views import Denied, private
+
+
+def snapshot(a):
+    return (a.queue_message_id, a.queue_channel_id, a.active_queue_type, tuple(a.player_queue),
+            tuple(a.waitlist_queue), a.queue_locked, (a.ready_check or {}).get("id"), a.queue_expire_at,
+            a.last_teams_message_id, a.last_teams_channel_id, a.queue_test_mode,
+            tuple(tuple((p["discord_id"], p.get("assigned_role")) for p in team or ())
+                  for team in (a.last_blue_team, a.last_red_team)), id(a.captain_draft))
+
+
+def check(a, expected):
+    if expected != snapshot(a):
+        raise Denied("Queue or match changed. Refresh before continuing.")
+
+
+def channel(page, cid):
+    if cid:
+        dest = page.service.bot.get_channel(cid)
+        if dest and dest.guild.id == page.guild.id:
+            return dest
+    raise Denied("Original game channel unavailable.")
+
+
+def mentions(ids):
+    return " ".join(f"<@{uid}>" for uid in ids) or "—"
+
+
+async def queue(page, i):
+    a = page.app
+    expected = snapshot(a)
+    panel = a.queue_message_id
+    size = len(a.player_queue)
+    waiting = list(a.waitlist_queue)
+    mode = a.QUEUE_TYPES[a.active_queue_type]
+    if panel:
+        channel(page, a.queue_channel_id)
+    ready = a.ready_check or {}
+    confirmed = ready.get("confirmed", set())
+    started = f"<t:{int(a.queue_started_at.timestamp())}:R>" if a.queue_started_at else "—"
+    page.embed.description = (f"{mode if panel else 'No queue'} · {'Locked' if a.queue_locked else 'Unlocked'}"
+        f" · Test {a.queue_test_mode}\nStarted {started} · Ends {a.queue_expiration_text() or '—'}\n"
+        f"Panel {panel or '—'} · Check {ready.get('id', 'inactive')}\n"
+        f"**Active {size}/10**\n{mentions(a.player_queue)}\n**Waiting {len(waiting)}**\n{mentions(waiting[:15])}")
+    if ready:
+        page.embed.add_field(name=f"Confirmed {len(confirmed)}/10", value=mentions(confirmed))
+        page.embed.add_field(name="Waiting for", value=mentions(uid for uid in a.player_queue if uid not in confirmed))
+
+    async def apply(j, action, value=None):
+        async with a.result_lock:
+            await page.guard(j)
+            check(a, expected)
+            if action == "Create":
+                dest = discord.utils.get(page.guild.text_channels, name=a.GAMETIME_CHANNEL_NAME)
+                if not dest or not await a.create_queue_message(dest, replace_existing=False, queue_type=value):
+                    raise Denied("Check #queues and current signup.")
+                return f"Created {a.QUEUE_TYPES[value]} in {dest.mention}"
+            dest = channel(page, a.queue_channel_id)
+            if action == "Clear":
+                await a.clear_5v5_queue_state_unlocked("Staff dashboard clear")
+                await a.delete_queue_message()
+                await a.update_queue_message()
+                await a.ensure_queue_launcher(repost=True)
+                return "Queue cleared"
+            if action == "Refresh queue":
+                await a.update_queue_message()
+                return "Queue panel updated"
+            if a.last_teams_message_id or a.captain_draft:
+                raise Denied("A draft or game is in progress.")
+            if action == "Start ready check":
+                await a.start_ready_check(dest)
+                if not a.ready_check:
+                    raise Denied("Check eligibility, ten-player roster and queue status.")
+                return "Ready check active"
+            if action == "Duration":
+                seconds = a.parse_queue_duration(value)
+                if not seconds or seconds <= 0:
+                    raise Denied("Use a positive duration such as 30m or 2h.")
+                expires = datetime.now() + timedelta(seconds=seconds)
+                a.cancel_ready_check()
+                a.queue_expire_at = expires
+                a.restart_queue_expire_task()
+            elif action == "Lock":
+                a.cancel_ready_check()
+                a.queue_locked = True
+                a.stop_queue_expire_task()
+            elif action == "Unlock":
+                a.queue_locked = False
+                a.touch_queue_activity()
+                a.refill_active_queue_from_waitlist()
+            await a.update_queue_message()
+            return f"{action} applied · {a.queue_expiration_text() or 'No timer'}"
+
+    async def request(j, action, value=None):
+        await page.confirm(j, action, f"{value or mode} · {size} active · {len(waiting)} waiting\n"
+            f"Panel {panel or 'new'} · Lock or timer changes interrupt the current check."
+            + ("\nClearing resets the game and refunds active bets." if action == "Clear" else ""),
+            lambda k: apply(k, action, value), panel or value, mode)
+
+    async def waitlist(j, n=0):
+        from staff_dashboard_views import Page
+        detail = Page(page.service, page.guild, page.actor, "Queue", parent=page.refresh)
+        detail.embed.description = "\n".join(f"{k}. <@{uid}>" for k, uid in enumerate(waiting[n:n+20], n+1))
+        if n:
+            detail.button("Previous", lambda k: waitlist(k, n-20))
+        if n+20 < len(waiting):
+            detail.button("Next", lambda k: waitlist(k, n+20))
+        await detail.show(j)
+
+    if not panel and not a.queue_locked:
+        page.select("Create queue", a.QUEUE_TYPES, lambda j, key: request(j, "Create", key), 0)
+    if panel:
+        try:
+            data = await asyncio.to_thread(store.rows, """SELECT details::jsonb->>'Retained' retained
+                FROM ticket_activity WHERE guild_id=%s AND title='Priority requeue completed'
+                AND details::jsonb->>'Panel'=%s ORDER BY created_at DESC LIMIT 1""", page.guild.id, str(panel))
+            if data:
+                page.embed.add_field(name="Last priority recovery", value=f"{data[0]['retained']} retained")
+        except Exception:
+            page.embed.add_field(name="Priority history", value="⚪ unavailable")
+        for label in ("Refresh queue", "Clear"):
+            page.button(label, lambda j, label=label: request(j, label), 1)
+        if not a.last_teams_message_id and not a.captain_draft:
+            action = "Unlock" if a.queue_locked else "Lock"
+            page.button(action, lambda j: request(j, action), 1)
+            if not a.queue_locked:
+                page.form("Set duration", [("Duration", "30m")], lambda j, v: request(j, "Duration", v), 1)
+                if not ready and size == 10 and not a.queue_test_mode:
+                    page.button("Start ready check", lambda j: request(j, "Start ready check"), 1)
+    if waiting:
+        page.button("Waitlist", waitlist, 2)
+    for name in ("Matches", "Moderation"):
+        page.button(name, lambda j, name=name: page.service.open(j, page.guild, name), 2)
+    await page.show(i)
+
+
+def source(a):
+    game = a.riot.pending_game() if a.active_queue_type != "mayram" else None
+    return (game["code"], game["status"]) if game else None
+
+
+async def matches(page, i):
+    a = page.app
+    expected = snapshot(a)
+    mid = a.last_teams_message_id
+    last = a.last_result_rollback or {}
+    old = last.get("match_id")
+    active = mid and a.last_blue_team and a.last_red_team and a.queue_locked
+    origin = source(a) if active else None
+    label = f"Match {mid} · Manual" + (f" · Riot {origin[1]}" if origin else "")
+    if active:
+        channel(page, a.last_teams_channel_id)
+        page.embed = a.build_teams_embed(title=label)
+        page.embed.add_field(name=a.QUEUE_TYPES[a.active_queue_type],
+                             value=f"Generated <t:{int(discord.utils.snowflake_time(mid).timestamp())}:R>")
+    elif a.captain_draft:
+        page.embed = a.captain_draft.embed()
+    else:
+        page.embed.description = "No active match. Team generation follows the current ready check."
+    page.embed.add_field(name="Latest regular result this process", value=(
+        f"#{old} · {last.get('winner')}" if old else "Unavailable after restart or rollback"), inline=False)
+
+    async def execute(j, action, pair=()):
+        async with a.result_lock:
+            actor = await page.guard(j)
+            check(a, expected)
+            if active and source(a) != origin:
+                raise Denied("Tournament status changed.")
+            dest = channel(page, a.last_teams_channel_id if active else
+                           last.get("queue_channel_id") if action == "Rollback" else a.queue_channel_id)
+            ctx = SimpleNamespace(guild=page.guild, author=actor, channel=dest, send=dest.send)
+            if action == "Generate":
+                async with a.team_generation_lock:
+                    check(a, expected)
+                    await a.generate_teams(ctx)
+                if not (a.ready_check or a.last_teams_message_id or a.captain_draft):
+                    raise Denied("Unable to generate. Check the signup panel.")
+                return "Check game channel for ready check, draft or teams"
+            if action == "Rollback":
+                if a.last_result_rollback is not last or not old or mid or a.queue_message_id:
+                    raise Denied("Rollback unavailable after a new queue or restart.")
+                if last.get("last_teams_channel_id"):
+                    channel(page, last["last_teams_channel_id"])
+                await a.rollback_latest(ctx)
+                return f"Rolled back #{old}"
+            if action == "Swap":
+                if not await a.swap_players(ctx, *pair, react=False):
+                    raise Denied("Swap rejected. Check game state.")
+                return "Swap applied"
+            if origin:
+                game = a.riot.pending_game()
+                if game["status"] in ("processing", "needs_review"):
+                    raise Denied("Result pending or requires review.")
+                await a.record_tournament_result(ctx, action, game)
+            else:
+                await a.record_result(ctx, action)
+            if a.last_teams_message_id == mid and a.queue_locked:
+                raise Denied("Result not confirmed. Inspect match state.")
+            try:
+                await (await dest.fetch_message(mid)).edit(view=None)
+            except discord.HTTPException:
+                pass
+            return f"Recorded {action} victory"
+
+    async def request(j, action, pair=()):
+        text = (f"Reverse regular match #{old} and restore its teams, ratings, history and betting state."
+                if action == "Rollback" else f"{label}\n{rosters}\n**{action}** " +
+                (" ↔ ".join(options[x] for x in pair) if pair else ""))
+        await page.confirm(j, action, text, lambda k: execute(k, action, pair), old if action == "Rollback"
+                           else mid or a.queue_message_id, rosters)
+
+    options = {}
+    rosters = ""
+    if active:
+        for side, team in (("Blue", a.last_blue_team), ("Red", a.last_red_team)):
+            rosters += f"**{side}** {mentions(p['discord_id'] for p in team)}\n"
+            for p in team:
+                options[str(p["discord_id"])] = f"{side} · {p.get('assigned_role', '')} · {p['name']}"
+        if not origin and a.active_queue_type != "mayram":
+            page.select("Swap two players · active bets refunded", options,
+                        lambda j, x, y: request(j, "Swap", (x, y)), 0, count=2)
+        if not origin or origin[1] not in ("processing", "needs_review"):
+            for side in ("blue", "red"):
+                page.button(side.title() + " victory", lambda j, side=side: request(j, side), 1)
+    elif a.queue_message_id and not a.captain_draft and not a.queue_locked and len(a.player_queue) == 10:
+        page.button("Generate teams", lambda j: request(j, "Generate"), 1)
+    elif old and not mid and not a.queue_message_id and not a.queue_locked:
+        page.button("Rollback latest result", lambda j: request(j, "Rollback"), 1)
+    page.button("Queue", lambda j: page.service.open(j, page.guild, "Queue"), 1)
+    await page.show(i)
+
+
+def install(service):
+    service.routes.update({"Queue": queue, "Open queue": queue, "Matches": matches})

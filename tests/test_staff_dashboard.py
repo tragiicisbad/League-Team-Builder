@@ -60,3 +60,22 @@ class Foundation(unittest.IsolatedAsyncioTestCase):
         ch.fetch_message.return_value = NS(author=g.me, content="other")
         with self.assertRaises(Denied):
             await s.owned(ch, 99)
+
+class Games(unittest.TestCase):
+    def test_stale_queue_match_and_swap(self):
+        from staff_dashboard_queue import snapshot, check
+        a = NS(queue_message_id=4, queue_channel_id=8, active_queue_type="open",
+               player_queue={1: {}, 2: {}}, waitlist_queue={}, queue_locked=False,
+               ready_check={"id": "first"}, queue_expire_at=None, last_teams_message_id=9,
+               last_teams_channel_id=3, queue_test_mode=False, captain_draft=None,
+               last_blue_team=[dict(discord_id=1, assigned_role="Top")], last_red_team=[])
+        before = snapshot(a)
+        check(a, before)
+        for key, value in (("queue_message_id", 5), ("ready_check", {"id": "second"}),
+                           ("waitlist_queue", {4: {}}), ("queue_locked", True),
+                           ("last_teams_message_id", 10), ("player_queue", {2: {}, 1: {}})):
+            with self.subTest(key=key), patch.object(a, key, value), self.assertRaises(Denied):
+                check(a, before)
+        a.last_blue_team[0]["assigned_role"] = "Mid"
+        with self.assertRaises(Denied):
+            check(a, before)
