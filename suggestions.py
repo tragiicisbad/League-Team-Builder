@@ -265,7 +265,7 @@ class Suggestions:
                     self.dashboard.dev_hour_wake.set()
                 message = f"{tag(r['num'])} • {LABELS[action]} recorded."
             self.wake.set()
-            await i.edit_original_response(content=message)
+            await i.edit_original_response(content=message, allowed_mentions=NONE)
         except Exception as e:  # noqa: BLE001 - sanitize at the Discord boundary
             await self.error(i, e)
 

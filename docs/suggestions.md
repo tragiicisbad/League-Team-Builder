@@ -15,6 +15,10 @@ The feature starts unconfigured. Railway uses the bot's existing PostgreSQL conn
 
 Only Verified members may submit. A private modal takes a title of 1–80 characters and details of 1–700 characters after trimming. Members receive a private numbered receipt. Display names are captured at submission and credited publicly only after staff approval. There are no status DMs. Submission text cannot trigger mentions.
 
+The first private review card mentions the configured Admin and Moderator roles above the heading. Only those roles can receive a notification. Check `!suggestionstatus` for blocked roles. If needed, grant the bot **Mention @everyone, @here, and All Roles** only in the private review channel. The bot never changes permissions. Reviews still post when mentions are blocked.
+
+The bot consumes the notification before sending. A failed attempt, restart, configuration change before delivery or pickup by another process can leave a silent review. This prevents repeated alerts after uncertain sends. Votes, repairs, migrations, polls and older submissions stay silent.
+
 Each reviewer has one changeable vote. Denials record opposition. Three affirmative staff votes close review and queue a public poll. An Admin can instead confirm a veto with a required private reason while review is pending. The database serializes the deciding actions. Staff losing authorization cannot submit an old form.
 
 Voting is single choice for 24 hours in the selected channel. The button fallback permits changing the choice until the deadline. Discord handles participation for native polls. No turnout threshold applies. A No majority closes the suggestion. A tie, including zero votes, is inconclusive. A Yes majority returns the original review to Admins for confirmation with optional private notes. Approve Implementation adds to the internal backlog. Defer allows later review. Reject closes the proposal. There is no external issue creation, automation, development commitment or release date.
