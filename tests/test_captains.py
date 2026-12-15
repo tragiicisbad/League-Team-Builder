@@ -33,7 +33,6 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         ratings = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'captain_ratings')
         start = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'start_captain_draft')
         clear = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'clear_5v5_queue_state_unlocked')
-        option_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_option')
         role_view = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainRoleView')
         line_helper = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_player_line')
         display_helpers = [node for node in tree.body if getattr(node, "name", "") in
@@ -52,7 +51,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'bot':SimpleNamespace(get_emoji=Mock(return_value=None)),
                      'approved_profile_urls':Mock(return_value={}),
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
-        exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear, option_helper,
+        exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear,
                                       line_helper, role_view, cls], type_ignores=[]), 'bot.py', 'exec'), namespace)
         namespace['stored_captain_ratings'] = namespace['captain_ratings']
         namespace['captain_ratings'] = lambda roster: {uid: players[uid].get('rating') for uid in roster}
@@ -100,29 +99,31 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         options = view.children[0].options
         self.assertEqual([option.value for option in options], ["0", "1", "2", "3", "6", "7", "8", "9"])
         self.assertEqual([option.label for option in options if option.value in ("1", "6")], ["Same Name"] * 2)
-        self.assertEqual(options[1].description, "Diamond II • 2600 PCL • ID 1")
-        self.assertEqual(options[4].description, "Diamond II • 2600 PCL • ID 6")
+        self.assertEqual(options[1].description, "Diamond II • ID 1")
+        self.assertEqual(options[4].description, "Diamond II • ID 6")
         self.assertEqual(options[1].emoji.name, "diamond")
         self.assertTrue(lines[1].startswith(namespace["RANK_EMOJIS"]["Diamond"]))
-        self.assertEqual(options[5].description, "Iron IV • 0 PCL")
+        self.assertEqual(options[5].description, "Iron IV")
         self.assertIsNone(options[5].emoji)
-        self.assertIn("Master +201 (3001)", lines[0])
-        self.assertEqual(options[2].description, "Master • 2800 PCL")
-        self.assertEqual(options[3].description, "Master +200 • 3000 PCL")
+        self.assertTrue(lines[0].endswith("— Master +201"))
+        self.assertEqual(options[2].description, "Master")
+        self.assertEqual(options[3].description, "Master +200")
         self.assertEqual(len(options[0].label), 100)
         self.assertTrue(all(len(option.description) <= 100 for option in options))
         self.assertLessEqual(len(field.value), 1024)
         for line, option in zip(lines, options):
-            rank, points = option.description.split(" • ")[:2]
-            self.assertTrue(line.endswith(f"— {rank} ({points.split()[0]})"))
+            rank = option.description.split(" • ")[0]
+            self.assertTrue(line.endswith(f"— {rank}"))
         channel.permissions_for.return_value.external_emojis = False
         view.refresh_controls()
         self.assertIsNone(view.children[0].options[1].emoji)
-        self.assertIn("Same Name — Diamond II (2600)", view.embed().fields[-1].value)
+        self.assertIn("Same Name — Diamond II", view.embed().fields[-1].value)
+        self.assertEqual(view.roster[1]["rating"], 2600)
         lookup.assert_called_once()
         later_draft = namespace["CaptainDraftView"](channel)
         self.addCleanup(later_draft.stop)
-        self.assertEqual(later_draft.available_player_display(1)[1:3], (700, "Bronze I"))
+        self.assertEqual(later_draft.roster[1]["rating"], 700)
+        self.assertEqual(later_draft.available_player_display(1)[1], "Bronze I")
 
     async def test_approved_links_follow_picks_and_refresh_after_revocation_or_failure(self):
         namespace = self.draft_namespace()
@@ -135,21 +136,26 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(view.stop)
         namespace["captain_draft"] = view
         setup = view.embed()
-        self.assertIn(f"[OP.GG]({profiles[0]})", setup.fields[0].value)
-        self.assertIn(f"[OP.GG]({profiles[1]})", setup.fields[1].value)
+        self.assertIn(f"Iron IV • [OP.GG]({profiles[0]})", setup.fields[0].value)
+        self.assertIn(f"Iron III • [OP.GG]({profiles[1]})", setup.fields[1].value)
+        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", setup.fields[2].value)
         view.started, view.priority_captain, view.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
         view.refresh_controls()
         before = view.embed()
-        self.assertIn(f"Iron II (200) • [OP.GG]({profiles[2]})", before.fields[-1].value)
-        self.assertIn(f"Iron I (300) • [OP.GG]({profiles[3]})", before.fields[-1].value)
+        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", before.fields[-1].value)
+        self.assertIn(f"Iron I • [OP.GG]({profiles[3]})", before.fields[-1].value)
         self.assertIn("Same \\*Name\\*", before.fields[-1].value)
-        self.assertIn("Bronze IV (400)\n", before.fields[-1].value)
+        self.assertIn("Bronze IV\n", before.fields[-1].value)
         namespace["player_queue"][2]["rating"] = 2600
         pick = self.interaction(0)
         view.children[0]._values = ["2"]
         await view.children[0].callback(pick)
         after = pick.response.edit_message.call_args.kwargs["embed"]
-        self.assertIn(f"Iron II (200) • [OP.GG]({profiles[2]})", after.fields[0].value)
+        self.assertIn(f"Iron II • [OP.GG]({profiles[2]})", after.fields[0].value)
+        self.assertIn(f"Iron III • [OP.GG]({profiles[1]})", after.fields[1].value)
+        for embed in (setup, before, after):
+            for field in embed.fields:
+                self.assertNotRegex(field.value, r"\(\d+\)")
         self.assertNotIn(profiles[2], after.fields[-1].value)
         self.assertEqual(lookup.call_count, 3)
         lookup.assert_called_with(view.roster)
@@ -195,11 +201,15 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
     async def test_lowest_captains_and_draft_controls(self):
         namespace = self.draft_namespace()
         players = namespace['player_queue']
-        option = namespace['captain_player_option'](1,dict(players[1],primary_role='Mid',secondary_role='Top',avoided_role='Support'))
+        players[1].update(primary_role='Mid', secondary_role='Top', avoided_role='Support')
+        view = namespace['CaptainDraftView'](self.draft_channel())
+        option = view.draft_player_option(1, show_preferences=True)
+        self.assertEqual(option.label, "Player 1")
+        self.assertTrue(option.description.startswith("Iron III • "))
+        self.assertNotIn("100", option.description)
         self.assertIn('Primary: Mid',option.description)
         self.assertIn('Secondary: Top',option.description)
         self.assertIn('Avoid: Support',option.description)
-        view = namespace['CaptainDraftView'](self.draft_channel())
         self.assertEqual(len(set(view.captains)),2)
         self.assertTrue(set(view.captains) <= set(players))
         self.assertLessEqual(players[view.captains[0]]['rating'], players[view.captains[1]]['rating'])
