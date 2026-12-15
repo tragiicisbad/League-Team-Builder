@@ -1,3 +1,4 @@
+import pcl_ui
 import ast
 import asyncio
 import json
@@ -14,7 +15,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
     def setup_flow(self, queue_type='open'):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         nodes = [node for node in tree.body if isinstance(node,(ast.ClassDef,ast.AsyncFunctionDef)) and node.name in {'confirm_match_result','MatchResultConfirmView','MatchResultView'}]
-        self.namespace = {'discord':discord,'SimpleNamespace':SimpleNamespace,'logging':logging,
+        self.namespace = {'pcl_ui':pcl_ui,'discord':discord,'SimpleNamespace':SimpleNamespace,'logging':logging,
             'result_lock':asyncio.Lock(),'is_admin_member':lambda member:member.staff,
             'last_teams_message_id':123,'queue_locked':True,'last_blue_team':[1],'last_red_team':[2],
             'active_queue_type':queue_type,'riot':SimpleNamespace(pending_game=Mock(return_value=None)),
@@ -42,7 +43,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
                   mayram_ratings=Mock(), calculate_streak_rating_change=Mock(),
                   refund_active_betting=AsyncMock(), update_queue_message=AsyncMock(),
                   send_embed=AsyncMock(), COLOR_SUCCESS=1, queue_creation_lock=asyncio.Lock(),
-                  datetime=Mock(), build_queue_embed=Mock(), QueueTeamsView=Mock(), JOIN_EMOJI='+')
+                  datetime=Mock(), build_queue_embed=lambda: discord.Embed(title="Queue"), QueueTeamsView=discord.ui.View, JOIN_EMOJI='+')
         async def delete():
             ns['queue_message_id'] = None
         ns['delete_queue_message'] = delete

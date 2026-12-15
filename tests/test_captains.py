@@ -1,3 +1,4 @@
+import pcl_ui
 import ast
 import asyncio
 from pathlib import Path
@@ -41,7 +42,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                              and any(isinstance(target, ast.Name) and target.id == "RANK_EMOJIS"
                                      for target in node.targets))
         players = {uid:{'name':f'Player {uid}','rating':uid*100} for uid in range(10)}
-        namespace = {'discord':discord,'random':random,'itertools':itertools,'asyncio':asyncio,'psycopg':psycopg,
+        namespace = {'pcl_ui':pcl_ui,'discord':discord,'random':random,'itertools':itertools,'asyncio':asyncio,'psycopg':psycopg,
                      'player_queue':players,'ROLES':['Top','Jungle','Mid','ADC','Support'],
                      'role_display_name':lambda role:role, 'role_emoji':lambda role:f'[{role}]',
                      'QUEUE_THEMES':{'captains':('',0xFACC15)}, 'COLOR_WARNING':0xFACC15,
@@ -153,7 +154,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         pick = self.interaction(0)
         view.children[0]._values = ["2"]
         await view.children[0].callback(pick)
-        after = pick.response.edit_message.call_args.kwargs["embed"]
+        after = pick.response.edit_message.call_args.kwargs["view"]._presentation["embed"]
         self.assertIn(f"Iron II - [Gold III]({profiles[2]})", after.fields[0].value)
         self.assertIn(f"Iron III - [Gold III]({profiles[1]})", after.fields[1].value)
         for embed in (setup, before, after):
@@ -171,7 +172,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view.children[0]._values = ["3"]
         await view.children[0].callback(next_pick)
         self.assertEqual(view.turn, 2)
-        failed_render = str(next_pick.response.edit_message.call_args.kwargs["embed"].to_dict())
+        failed_render = str(next_pick.response.edit_message.call_args.kwargs["view"]._presentation["embed"].to_dict())
         self.assertIn("Iron I", failed_render)
         self.assertNotIn("https://op.gg", failed_render)
 
@@ -197,6 +198,11 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                 view.turn = 8
             embed = view.embed()
             self.assertLessEqual(len(embed), 6000)
+            layout = pcl_ui.layout(embed=embed, controller=view, split=True)
+            self.assertLessEqual(layout.content_length(), 4000)
+            self.assertLessEqual(layout.total_children_count, 40)
+            for url in profiles.values():
+                self.assertIn(url, str(layout.to_components()))
             self.assertLessEqual(len(embed.fields), 25)
             self.assertTrue(all(len(field.value) <= 1024 and len(field.name) <= 256 for field in embed.fields))
             displayed = "\n".join(field.value for field in embed.fields)
@@ -442,7 +448,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         first, second = self.interaction(99), self.interaction(99)
         await asyncio.gather(excuse_first.callback(first), excuse_second.callback(second))
         self.assertEqual(view.captains, [2, 1])
-        self.assertEqual(first.response.edit_message.call_args.kwargs['content'], '<@2> <@1>')
+        self.assertEqual(first.response.edit_message.call_args.kwargs['view']._presentation['content'], '<@2> <@1>')
         second.response.send_message.assert_awaited_once()
         stale_start = self.interaction(99)
         await start.callback(stale_start)
@@ -472,7 +478,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view = namespace['captain_draft']
         self.addCleanup(view.stop)
         self.assertEqual(view.captains, [])
-        self.assertIn('Paused', channel.send.call_args.kwargs['embed'].title)
+        self.assertIn('Paused', channel.send.call_args.kwargs['view']._presentation['embed'].title)
         namespace['stop_queue_expire_task'].assert_called_once()
 
     async def test_transient_rating_lookup_failure_has_a_staff_recovery_path(self):
@@ -524,7 +530,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await view.on_timeout()
         self.assertIsNone(namespace['captain_draft'])
         namespace['clear_5v5_queue_state'].assert_awaited_once_with('Captains draft timed out.')
-        view.message.edit.assert_awaited_once_with(content='Draft timed out. Queue canceled.', view=None)
+        self.assertIn('Draft timed out. Queue canceled.', str(view.message.edit.await_args.kwargs['view'].to_components()))
         expired = self.interaction(99)
         await retry.callback(expired)
         expired.response.send_message.assert_awaited_once()
@@ -590,7 +596,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(namespace['captain_draft'])
         namespace['clear_5v5_queue_state'].assert_awaited_once_with('Captains draft timed out.')
         namespace['ensure_queue_launcher'].assert_awaited_once_with(repost=True)
-        view.message.edit.assert_awaited_once_with(content='Draft timed out. Queue canceled.', view=None)
+        self.assertIn('Draft timed out. Queue canceled.', str(view.message.edit.await_args.kwargs['view'].to_components()))
         stale = self.interaction(other)
         await side_button.callback(stale)
         stale.response.send_message.assert_awaited_once()
@@ -627,7 +633,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         expected_sides = [first_side, 1 - first_side, 1 - first_side, first_side,
                           first_side, 1 - first_side, 1 - first_side, first_side]
         self.assertEqual(view.order, expected_sides)
-        self.assertIn(f'<@{first_captain}>,', side_choice.response.edit_message.call_args.kwargs['content'])
+        self.assertIn(f'<@{first_captain}>,', side_choice.response.edit_message.call_args.kwargs['view']._presentation['content'])
         self.assertIn('Pick 1/8', view.embed().description)
         self.assertEqual(view.embed().fields[-1].name, 'Available Players (8 Remaining)')
 
@@ -671,7 +677,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(view.turn, turn + 1)
             self.assertEqual(view.teams[side][-1], player)
             self.assertTrue(all(len(team) <= 5 for team in view.teams))
-            message = picker.response.edit_message.call_args.kwargs['content']
+            message = picker.response.edit_message.call_args.kwargs['view']._presentation['content']
             if turn < 7:
                 next_side = expected_sides[turn + 1]
                 self.assertIn(f'<@{view.captains[next_side]}>,', message)

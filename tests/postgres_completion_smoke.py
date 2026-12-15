@@ -72,7 +72,7 @@ async def exercise(clock):
     await completion.tick(service, guild)
     assert job().message_id
     click.message = channel.messages[job().message_id]
-    assert sum(any(e.footer.text == completion.marker(ticket) for e in m.embeds)
+    assert sum(completion.pcl_ui.marked(m, completion.marker(ticket))
                for m in channel.messages.values()) == 1
     check = TestCase()
     with store.guard(guild.id), check.assertRaises(TicketError):

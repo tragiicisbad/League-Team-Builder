@@ -235,10 +235,10 @@ class PrivateReview(unittest.IsolatedAsyncioTestCase):
             a.groups[m.season, m.team[i].name, c] = [(1,i)]
         await self.session.show("review", excluded=(1, 2))
         result = self.session.message.edit.call_args.kwargs
-        self.assertEqual(len(result["embed"].fields), 10)
-        self.assertLess(len(result["embed"]), 6000)
+        self.assertEqual(len(result["view"]._presentation["embed"].fields), 10)
+        self.assertLess(len(result["view"]._presentation["embed"]), 6000)
         self.assertFalse(result["allowed_mentions"].users)
-        self.assertIn("Self-confirmation", str(result["embed"].to_dict()))
+        self.assertIn("Self-confirmation", str(result["view"]._presentation["embed"].to_dict()))
         self.assertLessEqual(len(result["view"].to_components()), 5)
         plan = h.page_preview(a, 1, [(g, i not in (1,2)) for i,g in enumerate(a.groups)])
         self.assertEqual(sum(enabled for _,enabled in plan.selections), 8)

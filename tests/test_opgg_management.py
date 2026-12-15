@@ -199,4 +199,4 @@ class ManagementDiscordTests(unittest.IsolatedAsyncioTestCase):
             with patch("opgg_management.approved_profile_url", return_value=URL) as read:
                 await bot.get_command("opgg").callback(ctx, self.verified)
                 read.assert_called_once_with(1)
-            self.assertEqual(ctx.send.call_args.kwargs["view"].children[0].url, URL)
+            self.assertEqual(ctx.send.call_args.kwargs["view"].children[0].children[-1].children[0].url, URL)

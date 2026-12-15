@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
+import pcl_ui
 
 import ticket_completion as completion
 import ticket_reminders as reminders
@@ -112,9 +113,19 @@ class Message:
         self.edited_at = None
         self.jump_url = f"https://example.test/{uid}"
 
+    @property
+    def components(self):
+        return [discord.components._component_factory(c) for c in self.view.to_components()] if self.view else []
+
+    def control(self, suffix):
+        return next(b for b in self.view.walk_children()
+                    if (getattr(b, "custom_id", None) or "").endswith(":" + suffix))
+
     async def edit(self, **kwargs):
         if "embed" in kwargs:
-            self.embeds = [kwargs["embed"]]
+            self.embeds = [kwargs["embed"]] if kwargs["embed"] else []
+        if "content" in kwargs:
+            self.content = kwargs["content"] or ""
         self.view = kwargs.get("view")
 
     async def pin(self, **kwargs):
@@ -310,7 +321,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
     async def test_completion_summary_and_persistent_staff_controls(self):
         ticket, message = await self.verified_job()
         self.assertTrue(message.view.is_persistent())
-        text = str(message.embeds[0].to_dict())
+        text = pcl_ui.text(message)
         for expected in ("Overall — Platinum II (1800)", "Mid — Platinum I (1900)", "ADC — Platinum III (1700)",
                          "Top — Gold I (1500)", "Support — Gold I (1500)", "Jungle — Gold I (1500)",
                          "Primary Role", "Secondary Role", "<t:1800000300:R>"):
@@ -324,14 +335,14 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
                     await completion.control(click, self.service, action)
         click.user = self.guild.staff
         click.id = 101
-        await message.view.cancel.callback(click)
-        self.assertIn("stay open", str(message.embeds[0].to_dict()))
+        await message.control("cancel").callback(click)
+        self.assertIn("stay open", pcl_ui.text(message))
         with self.assertRaises(TicketError):
             await completion.control(click, self.service, "cancel")
         with patch.object(completion, "time", return_value=1800000999):
             click.id = 102
-            await message.view.resume.callback(click)
-        self.assertIn("<t:1800001299:R>", str(message.embeds[0].to_dict()))
+            await message.control("resume").callback(click)
+        self.assertIn("<t:1800001299:R>", pcl_ui.text(message))
         _, confirm = await completion.control(click, self.service, "close")
         self.assertEqual(self.store.active(10)[0].status, "open")
         await confirm.confirm.callback(click)
@@ -373,7 +384,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         restarted = TicketService(self.bot, self.config, self.signup, self.store)
         with patch.object(completion, "time", return_value=1800000999):
             await completion.tick(restarted, self.guild)
-        self.assertIn("stay open", str(message.embeds[0].to_dict()))
+        self.assertIn("stay open", pcl_ui.text(message))
         self.assertIsNone(self.store.close_job(ticket))
 
     async def test_completion_departure_and_return_invalidate_controls(self):
@@ -417,19 +428,19 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         invalid = self.player_message(ticket, 1, "https://op.gg/lol/leaderboards/tier")
         await self.service.submit_message(invalid)
         await self.service.submit_message(self.player_message(ticket, 2, "https://op.gg/lol/summoners/na/Other-NA1", self.guild.staff))
-        self.assertIn("⬜ OP.GG received", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("⬜ OP.GG received", pcl_ui.text(channel.messages[ticket.welcome_id]))
         valid = self.player_message(ticket, 3, "My best account: <https://www.op.gg/lol/summoners/NA/My%20Name-NA1/?q=5>.")
         equivalent = self.player_message(ticket, 4, "https://na.op.gg/summoners/na/my%20name%23na1")
         await asyncio.gather(self.service.submit_message(valid), self.service.submit_message(equivalent))
-        embed = channel.messages[ticket.welcome_id].embeds[0]
-        self.assertIn("one profile only", embed.description)
-        self.assertIn("Competitive Integrity Warning", embed.description)
-        self.assertIn("✅ OP.GG received", embed.fields[0].value)
-        self.assertIn("⬜ Signup completed", embed.fields[0].value)
+        embed = pcl_ui.text(channel.messages[ticket.welcome_id])
+        self.assertIn("one profile only", embed)
+        self.assertIn("Competitive Integrity Warning", embed)
+        self.assertIn("✅ OP.GG received", embed)
+        self.assertIn("⬜ Signup completed", embed)
         self.player.return_value = {"primary_role": "Mid"}
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
         await restarted.signup_saved(ticket.owner_id)
-        self.assertIn("✅ Signup completed", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("✅ Signup completed", pcl_ui.text(channel.messages[ticket.welcome_id]))
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_profiles WHERE profile_url IS NOT NULL").fetchone(), (1,))
             self.assertEqual(conn.execute("SELECT count(*) FROM ticket_review_reasons").fetchone(), (0,))
@@ -458,12 +469,12 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
                 FROM ticket_intake WHERE ticket_id=%s""", (ticket.id,))
         await self.service.refresh(self.guild, channel, ticket)
         message = channel.messages[ticket.welcome_id]
-        embed = str(message.embeds[0].to_dict())
+        embed = pcl_ui.text(message)
         for text in ("Verification Complete", "✅ Verified", "✅ Ratings assigned", "Platinum I (1900)"):
             self.assertIn(text, embed)
-        self.assertTrue(message.view.peak.disabled)
-        self.assertFalse(message.view.close.disabled)
-        self.assertFalse(message.view.claim.disabled)
+        self.assertTrue(message.control("peak").disabled)
+        self.assertFalse(message.control("close").disabled)
+        self.assertFalse(message.control("claim").disabled)
         self.assertFalse(self.service.ticket_view.peak.disabled)
 
     async def test_ticket_peak_calculation_is_staff_only_read_only_and_refreshable(self):
@@ -546,7 +557,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         del channel.messages[source.id]
         await self.service.scan_submissions(self.guild, ticket)
         await self.service.restore(self.guild, ticket)
-        self.assertIn("✅ OP.GG received", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("✅ OP.GG received", pcl_ui.text(channel.messages[ticket.welcome_id]))
         with self.connect() as conn:
             self.assertEqual(conn.execute("SELECT deleted FROM ticket_profile_sources WHERE message_id = 5").fetchone(), (1,))
             self.assertEqual(conn.execute("SELECT reason FROM ticket_review_reasons").fetchone(),
@@ -563,7 +574,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         await self.service.submission_deleted(10, ticket.channel_id, (source.id,))
         await self.service.submission_deleted(10, ticket.channel_id, (source.id,))
         channel = self.guild.channels[ticket.channel_id]
-        self.assertTrue(any("Multiple Accounts" in field.name for field in channel.messages[ticket.welcome_id].embeds[0].fields))
+        self.assertTrue("Multiple Accounts" in pcl_ui.text(channel.messages[ticket.welcome_id]))
         with self.connect() as conn:
             reasons = {row[0] for row in conn.execute("SELECT reason FROM ticket_review_reasons").fetchall()}
             self.assertIn("Multiple distinct accounts", reasons)
@@ -640,7 +651,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.guild.outsider, channel.overwrites)
         welcome = channel.messages[ticket.welcome_id]
         self.assertTrue(welcome.pinned)
-        self.assertIn("<@&20>", welcome.content)
+        self.assertIn("<@&20>", pcl_ui.text(welcome))
         message, _ = await self.service.create(self.panel_click())
         self.assertIn(f"<#{channel.id}>", message)
         self.assertEqual(len(self.guild.created), 1)
@@ -701,7 +712,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.player.return_value = {"rating": 1800}
         ticket = await self.create_ticket()
         channel = self.guild.channels[ticket.channel_id]
-        self.assertIn("✅ Signup completed", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("✅ Signup completed", pcl_ui.text(channel.messages[ticket.welcome_id]))
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
         for view in (restarted.panel_view, restarted.ticket_view):
             self.assertTrue(view.is_persistent())
@@ -719,11 +730,11 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
 
         self.player.return_value = None
         await restarted.signup_saved(ticket.owner_id)
-        self.assertIn("⬜ Signup completed", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("⬜ Signup completed", pcl_ui.text(channel.messages[ticket.welcome_id]))
         self.player.return_value = {"rating": 1800, "season_rating_change": 150}
         await restarted.signup_saved(ticket.owner_id)
-        self.assertIn("✅ Signup completed", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
-        self.assertIn("⬜ OP.GG received", channel.messages[ticket.welcome_id].embeds[0].fields[0].value)
+        self.assertIn("✅ Signup completed", pcl_ui.text(channel.messages[ticket.welcome_id]))
+        self.assertIn("⬜ OP.GG received", pcl_ui.text(channel.messages[ticket.welcome_id]))
         self.store.update(ticket, "status = 'closing'")
         self.assertFalse(self.signup.call_args.kwargs["can_continue"]())
 
@@ -824,7 +835,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
             await self.recover_once()
         await self.recover_once()
         self.assertEqual(self.wait_state(ticket).stage, 1)
-        self.assertEqual(sum(m.content == "<@30>" for m in channel.messages.values()), 1)
+        self.assertEqual(sum("Signup reminder" in pcl_ui.text(m) and "<@30>" in pcl_ui.text(m) for m in channel.messages.values()), 1)
         self.clock.return_value += 86400
         await self.recover_once()
         self.assertEqual(self.wait_state(ticket).stage, 2)
@@ -996,7 +1007,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         modal = staff.response.send_modal.call_args.args[0]
         modal.note._value = "Private fixture rationale"
         await modal.on_submit(staff)
-        self.assertNotIn(modal.note.value, staff.response.edit_message.call_args.kwargs["content"])
+        self.assertNotIn(modal.note.value, str(staff.response.edit_message.call_args.kwargs["view"].to_components()))
         with self.connect() as conn:
             self.assertIsNone(conn.execute("SELECT 1 FROM ticket_activity WHERE title='Staff confirmed closure'").fetchone())
         await view.confirm.callback(staff)
@@ -1242,6 +1253,7 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(TicketError, "pending"):
             await self.service.restore(self.guild, pending)
         self.assertEqual(len(archive.uploads), 1)
+        self.assertIn("Verification Progress", archive.uploads[0])
         self.assertIn("Original transcript text", archive.uploads[0])
         self.assertIn("Test Owner (30)", archive.uploads[0])
         restarted = TicketService(self.bot, self.config, self.signup, TestStore())
@@ -1253,12 +1265,30 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(channel.overwrites[self.guild.owner].send_messages)
         self.assertNotIn(channel.id, self.guild.channels)
         self.assertFalse(self.store.transcript_parts(closed))
-        self.assertIsNone(channel.messages[ticket.welcome_id].view)
+        self.assertFalse(channel.messages[ticket.welcome_id].view.is_dispatchable())
         with self.connect() as conn:
             event_titles = {row[0] for row in conn.execute("SELECT title FROM ticket_activity").fetchall()}
         self.assertTrue({"Ticket created", "Ticket claimed", "Transcript archival failure", "Ticket closed"} <= event_titles)
         with self.assertRaises(TicketError):
             await restarted.close(staff, ticket)
+
+    async def test_legacy_signup_restores_once_and_respects_disable(self):
+        from ticketing import PANEL_MARKER
+        channel = self.guild.channels[11]
+        mid = self.store.panel(10)
+        post = await channel.fetch_message(mid)
+        await post.edit(embed=discord.Embed().set_footer(text=PANEL_MARKER))
+        with patch.object(post, "edit", wraps=post.edit) as edit:
+            await self.service.restore_panel(self.guild)
+            await self.service.restore_panel(self.guild)
+            edit.assert_awaited_once()
+        self.assertEqual(self.store.panel(10), mid)
+        self.assertTrue(pcl_ui.marked(post, PANEL_MARKER))
+        self.assertFalse(post.control("create").disabled)
+        await self.service.manage_panel(self.admin, "disable")
+        await self.service.restore_panel(self.guild)
+        self.assertIn("paused", pcl_ui.text(post))
+        self.assertEqual(len(channel.messages), 1)
 
     async def test_panel_disable_leaves_existing_tickets(self):
         ticket = await self.create_ticket()

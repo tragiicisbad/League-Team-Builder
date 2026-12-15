@@ -1,5 +1,6 @@
 """Opt-in OP.GG intake for registered, verified guild members."""
 
+import pcl_ui
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -179,10 +180,15 @@ def progress(state):
     pending = sum(review and not approved for approved, review in state.values())
     total = len(state)
     fraction = linked / total if total else 0
-    bar = "█" * round(20 * fraction) + "░" * (20 - round(20 * fraction))
-    return (f"Verified Players: **{total}**\nAccounts Linked: **{linked}**\nPending Review: **{pending}**\n"
-            f"Missing Accounts: **{total - linked - pending}**\n\n{bar} "
-            + (f"**{fraction:.0%} Complete**" if total else "**No eligible players**"))
+    if not total:
+        return "No verified players yet."
+    details = [f"{pcl_ui.progress(linked, total)}  **{fraction:.0%} complete**",
+               f"{linked:,} of {total:,} linked"]
+    if total - linked - pending:
+        details.append(f"Missing Accounts: **{total - linked - pending}**")
+    if pending:
+        details.append(f"Pending review: **{pending}**")
+    return "\n".join(details)
 
 
 def submit_account(guild_id, player_id, url, consent):
@@ -377,16 +383,22 @@ def check_channel(channel, guild, staff_roles, missing_role=None):
 
 
 def panel_embed(panel, state):
-    embed = discord.Embed(title="PCL — Link Your OP.GG", color=discord.Color.teal(), description=(
-        "Already verified? Click **Submit OP.GG** and send your highest-ranked main account for staff review. "
-        "Submit your main account only. Knowingly misrepresenting your rank may result in moderation action.\n\n"
-        "Approved profiles are publicly visible in supported PCL features. Linking does not change your PCL ratings, "
-        "match history, or statistics. This channel disappears after approval.\n\n"
-        + ("**New submissions are disabled.**" if not panel.enabled else "**Check My Status** shows private feedback.")
+    return discord.Embed(title="PCL | Link Your Account", colour=pcl_ui.TEAL, description=(
+        progress(state) + "\n\nSubmit your highest-ranked main account only. Staff review every submission. "
+        "Knowingly misrepresenting your rank may result in moderation action.\n\n"
+        "Approved profiles are public in supported PCL features. Linking leaves ratings, match history "
+        "and statistics unchanged. This channel disappears after approval."
+        + ("\n**New submissions are disabled.**" if not panel.enabled else "")
     ))
-    embed.add_field(name="PCL Account Registration", value=progress(state), inline=False)
-    embed.set_footer(text=PANEL_MARK)
-    return embed
+
+
+def panel_layout(service, panel, state):
+    controls = PlayerPanel(service)
+    controls.submit.disabled = not panel.enabled
+    return pcl_ui.layout(panel_embed(panel, state), controls, marker=PANEL_MARK, actions={
+        "pcl_opgg_submit_v1": "**Main account**\nSubmit your OP.GG link for review.",
+        "pcl_opgg_status_v1": "**Your submission**\nView feedback privately.",
+    })
 
 
 class SubmissionService:
@@ -582,20 +594,17 @@ class SubmissionService:
         return len(members), assigned, removed, failures
 
     async def render_panel(self, message, panel, state):
-        view = PlayerPanel(self)
-        view.submit.disabled = not panel.enabled
-        await message.edit(embed=panel_embed(panel, state), view=view, allowed_mentions=NO_MENTIONS)
+        await message.edit(content=None, embed=None, view=panel_layout(self, panel, state),
+                           allowed_mentions=NO_MENTIONS)
 
     async def publish(self, channel, panel, state, trace):
         existing = await self.find_message(channel, panel.message_id, PANEL_MARK)
-        new_embed = panel_embed(panel, state)
-        view = PlayerPanel(self)
-        view.submit.disabled = not panel.enabled
+        view = panel_layout(self, panel, state)
         if existing:
-            if existing.embeds[0].to_dict() != new_embed.to_dict() or not existing.components:
-                await existing.edit(embed=new_embed, view=view, allowed_mentions=NO_MENTIONS)
+            if not pcl_ui.current(existing, view):
+                await existing.edit(content=None, embed=None, view=view, allowed_mentions=NO_MENTIONS)
         else:
-            existing = await channel.send(embed=new_embed, view=view, allowed_mentions=NO_MENTIONS)
+            existing = await channel.send(view=view, allowed_mentions=NO_MENTIONS)
         if existing.id != panel.message_id:
             trace.completed.append("Panel located or sent")
             trace.stage = "Panel message persistence"
@@ -605,8 +614,7 @@ class SubmissionService:
 
     async def find_message(self, channel, message_id, marker, *, after=None):
         def own_message(message):
-            return (message.author.id == self.bot.user.id and message.embeds
-                    and message.embeds[0].footer.text == marker)
+            return message.author.id == self.bot.user.id and pcl_ui.marked(message, marker)
         if message_id:
             try:
                 message = await channel.fetch_message(message_id)
@@ -635,9 +643,9 @@ class SubmissionService:
                         for item in public_link_view(submission.url).children:
                             view.add_item(discord.ui.Button(label=item.label, url=item.url, row=1))
                     if existing:
-                        await existing.edit(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+                        await existing.edit(**pcl_ui.card(embed, view, marker=marker, edit=True))
                     else:
-                        existing = await review.send(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+                        existing = await review.send(**pcl_ui.card(embed, view, marker=marker))
                     await asyncio.to_thread(execute, """UPDATE opgg_player_submissions
                         SET review_channel_id = %s, review_message_id = %s,
                             render_pending = (status <> %s) WHERE id = %s""",
@@ -661,9 +669,9 @@ class SubmissionService:
         verified = discord.utils.get(guild.roles, name=self.verified_name)
         verification = "Verified" if member and verified in member.roles else "Rechecked at approval"
         embed = discord.Embed(title="PCL — OP.GG Submission", color=discord.Color.teal(), description=(
-            f"Player: <@{submission.player_id}>\nDiscord ID: {submission.player_id}\n"
+            f"<@{submission.player_id}> • {verification}\n"
             f"Riot ID: {safe_feedback(profile.name)}#{profile.tag}\n"
-            f"Region: {profile.region.upper()}\nCurrent PCL Rank: {rank}\nVerification: {verification}\n"
+            f"Region: {profile.region.upper()}\nCurrent PCL Rank: {rank}\n"
             f"Status: **{submission.status.title()}**\nSubmitted: {discord.utils.format_dt(submission.created_at)}"
         ))
         if submission.reviewer_id:
@@ -1088,7 +1096,7 @@ def sync_summary(counts):
             f"Already correct: {checked - assigned - removed - failed}\nFailures: {failed}")
 
 
-class ConfirmSetup(discord.ui.View):
+class ConfirmSetup(pcl_ui.View):
     def __init__(self, service, guild, actor_id):
         super().__init__(timeout=180)
         self.service, self.guild, self.actor_id = service, guild, actor_id
@@ -1156,10 +1164,11 @@ class ConfirmSetup(discord.ui.View):
             return
         self.done = True
         self.stop()
-        await interaction.response.edit_message(content="OP.GG setup cancelled.", view=None)
+        await interaction.response.edit_message(**pcl_ui.card(content='OP.GG setup cancelled.',
+            edit=True))
 
 
-class PendingView(discord.ui.View):
+class PendingView(pcl_ui.View):
     def __init__(self, service, guild, staff_id):
         super().__init__(timeout=300)
         self.service, self.guild, self.staff_id = service, guild, staff_id
@@ -1198,7 +1207,10 @@ class PendingView(discord.ui.View):
         async with self.lock:
             self.page = max(0, self.page + step)
             try:
-                await interaction.response.edit_message(embed=await self.render(), view=self, allowed_mentions=NO_MENTIONS)
+                await interaction.response.edit_message(**pcl_ui.card(embed=await self.render(),
+                    view=self,
+                    allowed_mentions=NO_MENTIONS,
+                    edit=True))
             except PUBLIC_ERRORS as exc:
                 await interaction.response.send_message(error_text(exc), ephemeral=True)
 
@@ -1243,9 +1255,8 @@ def register_submission_commands(bot, is_staff, staff_role_names, verified_name)
             await service.actor(ctx.guild, ctx.author.id, administrator=True)
             stage = "Confirmation prompt"
             if action == "setup":
-                await ctx.send("Confirm creating any missing OP.GG role and private channels, enabling the panel, "
-                               "and reconciling access. Existing resources are reused only if their permissions are safe.",
-                               view=ConfirmSetup(service, ctx.guild, ctx.author.id))
+                await ctx.send(**pcl_ui.card(content='Confirm creating any missing OP.GG role and private channels, enabling the panel, and reconciling access. Existing resources are reused only if their permissions are safe.',
+                    view=ConfirmSetup(service, ctx.guild, ctx.author.id)))
                 return
             if action in {"diagnose", "status"}:
                 stage = "Diagnostic report"
@@ -1307,7 +1318,9 @@ def register_submission_commands(bot, is_staff, staff_role_names, verified_name)
         try:
             await service.actor(ctx.guild, ctx.author.id)
             view = PendingView(service, ctx.guild, ctx.author.id)
-            await ctx.author.send(embed=await view.render(), view=view, allowed_mentions=NO_MENTIONS)
+            await ctx.author.send(**pcl_ui.card(embed=await view.render(),
+                view=view,
+                allowed_mentions=NO_MENTIONS))
         except discord.Forbidden:
             await ctx.send("Enable bot DMs or use the configured private review channel.")
         except PUBLIC_ERRORS as exc:

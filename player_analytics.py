@@ -7,6 +7,7 @@ import json
 import re
 
 import discord
+import pcl_ui
 
 from database import connect
 from pcl_ratings import ROLES, rank_for_rating
@@ -180,7 +181,7 @@ def role_counts(records):
     return Counter((row.participant.role, row.won) for row in records if row.participant.role)
 
 
-class AnalyticsView(discord.ui.View):
+class AnalyticsView(pcl_ui.View):
     tabs = ("Overview", "Role Statistics", "Match History")
 
     def __init__(self, actor_id, *, overview=None, member_name=None, player=None, records=None, page=0):
@@ -235,8 +236,14 @@ class AnalyticsView(discord.ui.View):
         component.callback = callback
         self.add_item(component)
 
+    def page_payload(self, embed):
+        # Retain compatibility with legacy callers until their session ends.
+        if self.has_components_v2():
+            return pcl_ui.card(embed, self, edit=True)
+        return dict(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
+
     async def update(self, interaction):
-        await interaction.response.edit_message(embed=self.render(), view=self, allowed_mentions=NO_MENTIONS)
+        await interaction.response.edit_message(**self.page_payload(self.render()))
 
     async def on_timeout(self):
         async with self.lock:

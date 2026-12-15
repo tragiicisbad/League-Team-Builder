@@ -116,7 +116,8 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.author = SimpleNamespace(id=1, display_name='Author', guild=self.guild)
         self.target = SimpleNamespace(id=2, display_name='Target', guild=self.guild)
         roles = ('Top', 'Jungle', 'Mid', 'ADC', 'Support')
-        self.namespace = {'discord': discord, 'psycopg': psycopg, 'ProfileLinkError': profile_accounts.ProfileLinkError,
+        import pcl_ui
+        self.namespace = {"pcl_ui": pcl_ui, 'discord': discord, 'psycopg': psycopg, 'ProfileLinkError': profile_accounts.ProfileLinkError,
                           'get_player': Mock(return_value={'name': 'Player','rating':800, 'role_ratings': dict.fromkeys(roles, 800),
                               'wins': 3, 'losses': 2, 'primary_role': 'Top', 'secondary_role': 'ADC'}),
                           'approved_profile_url': Mock(return_value=None), 'approve_profile': Mock(),

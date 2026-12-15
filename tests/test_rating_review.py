@@ -1,3 +1,4 @@
+import pcl_ui
 import ast
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -90,11 +91,11 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
         names = {"assign_verified", "sync_member_rank_role", "rank_role_name", "rating_service"}
         definitions = [node for node in ast.parse(Path("bot.py").read_text(encoding="utf8")).body
                        if getattr(node, "name", None) in names]
-        namespace = dict(discord=discord, VERIFIED_ROLE_NAME="Verified", RANK_ROLE_NAMES=["Gold", "Platinum"],
+        namespace = dict(pcl_ui=pcl_ui, discord=discord, VERIFIED_ROLE_NAME="Verified", RANK_ROLE_NAMES=["Gold", "Platinum"],
                          rank_for_rating=rank_for_rating, TicketError=TicketError, native_tickets=None,
                          os=NS(getenv=lambda *args: "false"), RatingApplication=RatingApplication,
                          is_admin_member=Mock(), refresh_player_in_queues=Mock(), get_player=Mock(),
-                         build_edit_ratings_embed=Mock(), EditRatingsView=Mock(), update_queue_message=AsyncMock(),
+                         build_edit_ratings_embed=lambda *_: discord.Embed(title="Ratings"), EditRatingsView=lambda *_: pcl_ui.View(), update_queue_message=AsyncMock(),
                          refresh_membership_boards=AsyncMock())
         exec(compile(ast.Module(body=definitions, type_ignores=[]), "bot.py", "exec"), namespace)
         gold, platinum, verified = [NS(name=name) for name in ("Gold", "Platinum", "Verified")]

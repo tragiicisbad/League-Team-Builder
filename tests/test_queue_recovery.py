@@ -1,3 +1,4 @@
+import pcl_ui
 from contextlib import nullcontext
 import ast
 import asyncio
@@ -48,7 +49,7 @@ class Ordering(unittest.TestCase):
 
 def bot_functions():
     functions = set("""
-        check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
+        ReadyControls check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
         queue_snapshot save_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
@@ -101,6 +102,25 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         check["event"].set()
         await check["task"]
 
+    async def test_nested_ready_and_decline_current_message_only(self):
+        check = await self.start()
+        payload = self.message.edit.await_args.kwargs["view"].to_components()
+        actions = [item["custom_id"] for item in pcl_ui.walk(payload) if "custom_id" in item]
+        self.assertEqual(actions, ["pcl:ready:confirm", "pcl:ready:decline"])
+        controls = self.ns["ReadyControls"]()
+        i = NS(user=NS(id=91), message=NS(id=49), channel_id=8,
+               response=NS(defer=AsyncMock()), followup=NS(send=AsyncMock()))
+        await controls.respond(i, True)
+        self.assertFalse(check["confirmed"])
+        i.message = self.message
+        await controls.respond(i, True)
+        self.assertEqual(check["confirmed"], {91})
+        await controls.respond(i, False)
+        self.assertNotIn(91, self.ns["player_queue"])
+        self.assertIn(WAIT[0], self.ns["player_queue"])
+        self.assertIsNone(self.ns["ready_check"])
+        self.assertEqual(i.response.defer.await_count, 3)
+
     async def test_timeout_recovery_persisted_before_new_signup_and_reconfirmation(self):
         check = await self.start()
         for uid in reversed(ORDER[1:]):
@@ -112,7 +132,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(map(int, state["players"])), expected)
         self.assertEqual(tuple(map(int, state["waitlist"])), WAIT[1:])
         self.assertIsNone(state["ready"])
-        self.assertIn("Incomplete", self.message.edit.await_args.kwargs["embed"].title)
+        self.assertIn("Incomplete", str(self.message.edit.await_args.kwargs["view"].to_components()))
         self.channel.send.return_value = NS(id=51, edit=AsyncMock(), add_reaction=AsyncMock())
         fresh = await self.start()
         self.assertEqual(fresh["deadline"], 1600)

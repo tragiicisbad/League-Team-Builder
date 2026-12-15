@@ -1,5 +1,6 @@
 """Requester-bound DM sessions for historical relationship recovery."""
 
+import pcl_ui
 import asyncio
 from collections import Counter
 from dataclasses import replace
@@ -141,7 +142,7 @@ class Inputs(discord.ui.Modal):
         await self.panel.dispatch(interaction, lambda: self.submit_action(*(c.value.strip() for c in self.children)))
 
 
-class GuildPicker(discord.ui.View):
+class GuildPicker(pcl_ui.View):
     """Optional guild bridge. Only the authorized requester sees the member select."""
 
     def __init__(self, panel, slots):
@@ -159,7 +160,7 @@ class GuildPicker(discord.ui.View):
         await interaction.response.defer(ephemeral=True)
         if not await self.allowed(interaction):
             return await interaction.followup.send("Private or expired.", ephemeral=True)
-        view = discord.ui.View(timeout=90)
+        view = pcl_ui.View(timeout=90)
         select = discord.ui.UserSelect(placeholder="Choose a registered server member")
 
         async def choose(click):
@@ -176,7 +177,8 @@ class GuildPicker(discord.ui.View):
                 await click.followup.send("Review the correction in your DM.", ephemeral=True)
         select.callback = choose
         view.add_item(select)
-        await interaction.followup.send("Search server members", view=view, ephemeral=True)
+        await interaction.followup.send(ephemeral=True, **pcl_ui.card(content='Search server members',
+            view=view))
 
 
 class Session:
@@ -187,12 +189,13 @@ class Session:
         self.current = self.audit = None
 
     async def run(self, function, *args):
-        await self.message.edit(content="Checking historical results privately…", embed=None, view=None)
+        await self.message.edit(**pcl_ui.card(content='Checking historical results privately…',
+            edit=True))
         task = asyncio.create_task(asyncio.to_thread(function, *args))
         start = time.monotonic()
         while not (await asyncio.wait([task], timeout=12))[0]:
             with suppress(discord.HTTPException):
-                await self.message.edit(content=f"Still processing · {int(time.monotonic()-start)}s elapsed")
+                await self.message.edit(**pcl_ui.card(content=f"Still processing · {int(time.monotonic()-start)}s elapsed", edit=True))
         return task.result()
 
     async def show(self, screen="audit", **kwargs):
@@ -201,7 +204,10 @@ class Session:
         if self.current:
             self.current.stop()
         self.current = view
-        await self.message.edit(content=None, embed=embed, view=view, allowed_mentions=NO_MENTIONS)
+        await self.message.edit(**pcl_ui.card(embed=embed,
+            view=view,
+            allowed_mentions=NO_MENTIONS,
+            edit=True))
 
     async def refresh(self, target="audit", batch=None):
         if getattr(self.guild, "chunked", True) is False:
@@ -247,7 +253,7 @@ class Session:
         await self.show("notice", reason=reason)
 
 
-class Panel(discord.ui.View):
+class Panel(pcl_ui.View):
     def __init__(self, session):
         super().__init__(timeout=recovery.TTL)
         self.s, self.a = session, session.audit
@@ -274,7 +280,8 @@ class Panel(discord.ui.View):
         async with self.s.lock:
             if self.s.current is self:
                 with suppress(discord.HTTPException):
-                    await self.s.message.edit(content="Private review expired.", embed=None, view=None)
+                    await self.s.message.edit(**pcl_ui.card(content='Private review expired.',
+                        edit=True))
 
     def button(self, label, action, *, modal=False, danger=False):
         b = discord.ui.Button(label=label, style=discord.ButtonStyle.danger if danger else discord.ButtonStyle.secondary)
@@ -445,8 +452,9 @@ class Panel(discord.ui.View):
                             f" · …{str(u)[-6:]}") for j,u in enumerate(shown)], choose)
         if self.s.channel:
             async def open_server():
-                await self.s.channel.send(view=GuildPicker(self, slots), delete_after=90, allowed_mentions=NO_MENTIONS)
-                await self.s.message.edit(content="Open private player search in the original channel within 90 seconds.")
+                await self.s.channel.send(delete_after=90, **pcl_ui.card(content="**Staff tools** • Member search", view=GuildPicker(self, slots),
+                    allowed_mentions=NO_MENTIONS))
+                await self.s.message.edit(**pcl_ui.card(content="Open private player search in the original channel within 90 seconds.", edit=True))
             self.button("Post search button in server", open_server)
         self.button("Search by name", lambda: Inputs(self, "Find registration",
             [("Part of a name", query or None, 64, False)],

@@ -312,3 +312,7 @@ Dashboard ticket decisions use the existing guild guard, managed channel, suppor
 For staff panel timeouts after a Railway restart, use [the delivery checks](staff-dashboard-testing.md#interaction-recovery-regression-and-smoke-test) on the existing post. Check the process-local interaction sequence in `!staffpanel diagnose`. Successful background edits alone do not establish callback delivery.
 
 The dashboard worker upgrades an existing private staff post to Components V2 in place. No new Railway setting is required. Keep one bot worker active and follow the [V2 migration and rollback instructions](staff-dashboard.md#components-v2-migration-and-rollback) before reverting to a legacy build. Never republish to work around a failed upgrade.
+
+### Components V2 ticket rollout
+
+No new Railway variables. Enabled signup posts upgrade in place. Check that transcript exports include nested checklist text and that paused panels stay inactive. Retain V2-aware editing and transcript capture on rollback. See [migration and private acceptance](ui-modernization.md).

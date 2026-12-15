@@ -71,7 +71,7 @@ class Server:
             yield message
 
     async def send(self, **kwargs):
-        msg = NS(id=77, author=self.bot.user, embeds=[kwargs["embed"]], components=[1], edit=AsyncMock())
+        msg = NS(id=77, author=self.bot.user, embeds=[], components=[discord.components._component_factory(c) for c in kwargs["view"].to_components()], edit=AsyncMock())
         self.messages.append(msg)
         return msg
 
@@ -406,7 +406,7 @@ class PanelSetupTests(unittest.IsolatedAsyncioTestCase):
         await view.confirm.callback(interaction)
         self.assertIn("enabled in <#60>", interaction.followup.send.await_args.args[0])
         self.assertTrue(interaction.followup.send.await_args.kwargs["ephemeral"])
-        self.assertFalse(self.server.messages[0].edit.await_args.kwargs["view"].submit.disabled)
+        self.assertFalse(self.server.messages[0].edit.await_args.kwargs["view"].children[0].children[1].accessory.disabled)
 
     async def test_intent_missing_cache_and_capacity_block_mutations(self):
         self.server.bot._connection._intents.members = False
@@ -428,7 +428,7 @@ class PanelSetupTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(psycopg.Error):
             await self.service.setup(self.guild, trace)
         self.assertEqual(trace.stage, "Panel activation")
-        self.assertTrue(self.server.messages[0].edit.await_args.kwargs["view"].submit.disabled)
+        self.assertTrue(self.server.messages[0].edit.await_args.kwargs["view"].children[0].children[1].accessory.disabled)
 
     async def test_connection_outage_in_confirm_and_status(self):
         self.db.side_effect = psycopg.OperationalError("SECRET")

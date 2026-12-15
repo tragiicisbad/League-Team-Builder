@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-discord-ui-01 — Integrated Discord game and registration interfaces
+- By — @70xrightt • Claim #79
+- Changed — Shared native layouts for queue signup, ready checks, drafting, results, standings, accounts, tickets, moderation, editing, history and help. Preserve nested transcript text, old message ownership and profile navigation. See [inventory and recovery](../docs/ui-modernization.md).
+- Verified — 384 Python tests, 11 disposable PostgreSQL suites, Node frontend checks, compileall and diff checks passed. Simulated Discord interactions only.
+- Follow-up — 70xrightt-discord-ui-acceptance-01
+
 ## 2026-12-15 — 70xrightt-profile-v2-01 — Integrated player profiles
 - By — @70xrightt • Claim #78
 - Changed — One Components V2 card carries five profile destinations, approved inline links, seasonal records, recent form, filters and pagination. Player shortcuts open in place. See the [offline preview](../docs/profile-preview.html).
