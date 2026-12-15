@@ -101,7 +101,6 @@ def calculate_peak_proposal(player_id, player, tier, *, division=None, lp=None):
         lower, upper, peak_rating = master_bracket(lp)
         peak_rank = f"{tier} {lp} LP (Master+ {lower}–{upper} LP bracket)"
         minimum = RANK_RATINGS["Master"]
-        reasons.append("Master+ deductions are undecided. Staff must review all lanes and keep every rating at Master 0–200 LP or higher.")
     else:
         peak_rank = f"{tier} {division}"
         if peak_rank not in STANDARD_RANKS or lp is not None:
@@ -131,10 +130,16 @@ def calculate_peak_proposal(player_id, player, tier, *, division=None, lp=None):
 
     lanes = ()
     if not reasons:
-        index = STANDARD_RANKS.index(peak_rank)
-        ranks = {}
+        # Apply the same role offsets to the playable bracket, retaining raw peak LP for review.
+        base = min(peak_rating, 4800)
+        proposed = []
         for role in ROLES:
-            deduction = 0 if role == primary else 2 if secondary in (role, "Fill") else 4
-            ranks[role] = STANDARD_RANKS[max(0, index - deduction)]
-        lanes = tuple(LaneProposal(role, rank, RANK_RATINGS[rank]) for role, rank in ranks.items())
+            deduction = 0 if role == primary else 200 if secondary in (role, "Fill") else 400
+            rating = max(minimum, base - deduction)
+            proposed.append(LaneProposal(role, rank_for_rating(rating), rating))
+        lanes = tuple(proposed)
+    if tier in MASTER_TIERS:
+        reasons.append("Master+ requires staff review. Check all five ratings (2800–4800), then select Resolve Review.")
+        if peak_rating > 4800:
+            reasons.append("The peak bracket exceeds the rating limit. Role deductions start at 4800.")
     return PeakProposal(player_id, peak_rank, peak_rating, primary, secondary, avoided, minimum, lanes, tuple(reasons))
