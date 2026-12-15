@@ -12,6 +12,11 @@ Add, edit, reorder or remove proposals here. Move an item to [Active work](ACTIV
 
 ## Proposed work
 
+#### 70xrightt-admin-self-acceptance-01 — Isolated administrator self-management
+- Status — Live acceptance
+- Goal — Validate [administrator self-management](../docs/admin-self-management.md) in a test guild with disposable data.
+- Done when — Owner, Administrator and Admin can finish their own registration. Revoked roles and non-admin self-actions fail. Confirm private audit, countdown, archive failure and recovery before any live use.
+
 #### 70xrightt-command-directory-acceptance-01 — Discord directory pilot
 - Status — Live acceptance
 - Goal — Confirm separate-category adoption, reviewed repairs and rollback, explicit channel creation, desktop and mobile rendering, read-only permissions and private access in an isolated guild.

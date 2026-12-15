@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — 70xrightt-admin-self-01 — Administrator account self-management
+- By — @70xrightt • Claim #91
+- Changed — Guild owners, Discord Administrators and Admin role members may manage their own registration, tickets, ratings, return and OP.GG reviews. Private activity marks self-actions. Confirmed owner closures have a durable recovery checkpoint. See [policy and recovery](../docs/admin-self-management.md).
+- Verified — 452 Python tests, 14 disposable PostgreSQL suites, frontend regression, compileall and diff checks. Discord interactions simulated. No deployment or production changes.
+- Follow-up — 70xrightt-admin-self-acceptance-01
+
 ## 2026-12-15 — 70xrightt-directory-setup-01 — Reviewed command channel permissions and Admin role
 - By — @70xrightt • Claim #89
 - Changed — Existing channels are the default, including across categories. Review effective permission changes, confirm once and reuse managed cards. Admin and Moderator are the named staff roles in pcl_roles.py. Native Administrator checks and ticket support IDs remain separate. See [setup and recovery](../docs/command-directory.md).

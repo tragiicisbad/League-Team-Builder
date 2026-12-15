@@ -39,4 +39,3 @@ class SelfManagementTests(unittest.TestCase):
         self.member.bot = False
         self.guild.id = 11
         self.assertIsNone(policy.grant(self.guild, self.member))
-
