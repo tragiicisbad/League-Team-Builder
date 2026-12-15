@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-leaderboard-post-01 — Permanent Discord leaderboard
+- By — @cxal-dev • Claim 49ab851
+- Changed — A single managed #leaderboard shows current overall standings with private Browse Leaderboard and Find My Rank controls. Committed games, rollbacks and rating edits trigger background refreshes. A periodic check recovers missed changes and deleted posts. See [setup and verification](../LEADERBOARD.md).
+- Verified — 533 Python tests passed including 13 focused tests, plus command directory, compilation, frontend and whitespace checks. No production deployment verified.
+- Follow-up — Test PostgreSQL lock and startup, permissions, reconnect, deletion and private controls in an isolated guild.
+
 ## 2026-12-15 — 70xrightt-peak-apply-01 — Peak preview interaction recovery
 - By — @70xrightt • Claim #116
 - Changed — Both apply actions, sync retries and manual verification confirmations acknowledge before waiting for preview work. Database saves and recovery checkpoints run off the event loop. Added private receipt fallback and sanitized diagnostics. Rating policy unchanged.

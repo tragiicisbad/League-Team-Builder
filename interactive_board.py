@@ -119,6 +119,22 @@ def lines_for(page, offset, labels):
     return lines
 
 
+async def page_content(visible, offset=0):
+    """Use identical consent checks, rank sources and size limits on both boards."""
+    ids = tuple(row.uid for row in visible)
+    plain = lines_for(visible, offset, {})
+    # Reserve space for profile links, headings, and UTF-16 emoji pairs.
+    budget = max(0, 3500 - sum(len(line.encode("utf-16-le")) // 2 for line in plain))
+    labels = await queue_ranks.labels(ids, approved_profile_urls, budget=budget)
+    lines = lines_for(visible, offset, labels)
+    # Keep Discord text below 4000 characters even with long encoded URLs.
+    if sum(len(line.encode("utf-16-le")) // 2 for line in lines) > 3600:
+        lines = lines_for(visible, offset, {uid: re.sub(r'\[([^]]+)\]\(.+\)', r'\1', s)
+                                             for uid, s in labels.items()})
+    content = "\n".join(lines) or "No eligible players. Try a lower minimum."
+    return content
+
+
 class Board(ui.LayoutView):
     def __init__(self, owner, scope, filters):
         super().__init__(timeout=300)
@@ -158,22 +174,12 @@ class Board(ui.LayoutView):
         f = self.filters = replace(self.filters, page=min(pages, max(1, self.filters.page)))
         offset = (f.page - 1) * PAGE
         visible = rows[offset:offset+PAGE]
-        ids = tuple(row.uid for row in visible)
-        plain = lines_for(visible, offset, {})
-        # Reserve space for profile links, headings, and UTF-16 emoji pairs.
-        budget = max(0, 3500 - sum(len(line.encode("utf-16-le")) // 2 for line in plain))
-        labels = await queue_ranks.labels(ids, approved_profile_urls, budget=budget)
-        lines = lines_for(visible, offset, labels)
+        content = await page_content(visible, offset)
         title = f"## PCL Leaderboard\nCurrent season · {len(rows)} eligible players · Page {f.page} of {pages}"
         caption = "**Player · PCL rating · Solo/Duo (OP.GG) · Record · Win rate**"
         if f.board != "Overall":
             caption += "\n-# Role rating · Record, win rate and minimum use all season games."
         footer = "-# Only you can see your rank lookup."
-        # Keep Discord text below 4000 characters even with long encoded URLs.
-        if sum(len(line.encode("utf-16-le")) // 2 for line in lines) > 3600:
-            lines = lines_for(visible, offset, {uid: re.sub(r'\[([^]]+)\]\(.+\)', r'\1', s)
-                                                 for uid, s in labels.items()})
-        content = "\n".join(lines) or "No eligible players. Try a lower minimum."
         container = ui.Container(
             ui.TextDisplay(title),
             self.select("board", "Board", ROLES),
