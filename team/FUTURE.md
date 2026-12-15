@@ -75,6 +75,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Recognize returning Discord members while preserving lane and overall ratings, season statistics, matches, and registration details.
 - Done when — The team selects automatic verification and eligibility restoration, mandatory reverification, or one-click staff approval, with explicit behavior for existing ratings, ticket history and Discord roles.
 - Notes — `membership.py` already restores active-list eligibility after confirming membership. It does not assign Verified. Evaluate whether that eligibility behavior should change under the approved policy.
+- Proposed review — On a confirmed return, look up the existing registration by Discord ID. Deduplicate private staff reviews by guild, member and membership generation. Show prior verification, approved account links, role preferences, overall and lane ratings, season totals, ticket history and unresolved checks. Preserve registration, match history, season statistics and ratings without rerunning signup. Reuse any active ticket.
+- Proposed approval — Offer an authorized staff member other than the player a single Restore Verified action. Recheck membership, current evidence, previous approval, conflicts and pending actions first. Route changed or uncertain records to manual review. Confirm role assignment and record the moderator once. Retry only unfinished steps. No automatic verification, historic countdown or leaderboard change.
+- Decisions — Agree who may approve, whether earlier overrides or old approvals expire, when fresh evidence is required, and whether ranking eligibility remains independent of verification. This proposal does not authorize implementation.
 
 ### Native tickets and operational acceptance
 
@@ -101,12 +104,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Let staff add or remove approved participants and route ticket types to the appropriate staff roles.
 - Done when — Discord channel and action permissions match the recorded participants and category, changes are audited, and unauthorized members cannot read a ticket or its transcript.
 - Notes — Depends on approved ticket types for category-specific rules. Confirm participant transcript access and who may grant it. Review `ticketing.py` and archive access checks.
-
-#### 70xrightt-tickets-reminders-01 — Configure inactivity reminders and closure
-- Status — Proposed.
-- Goal — Notify players or staff of inactive tickets and close eligible inactive tickets after a configurable delay.
-- Done when — Reminders and scheduling survive restarts, avoid duplicate notices, and use existing recoverable archival before closing. Pending manual reviews are handled under an explicit exception rule.
-- Notes — Coordinate with the successful-verification closure task `70xrightt-onboarding-close-01`. Decide delays, notification audience, and which categories are exempt.
 
 #### 70xrightt-tickets-admin-01 — Manage ticket settings in Discord
 - Status — Proposed.
