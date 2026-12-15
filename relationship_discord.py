@@ -1,6 +1,7 @@
 """Discord views over the read-only relationship service."""
 
 import asyncio
+import achievement_discord as achievements
 import logging
 import re
 
@@ -145,7 +146,7 @@ def pair_embed(pair, first, second, together, links, scope):
 
 
 class PlayerView(AnalyticsView):
-    tabs = (*AnalyticsView.tabs, TAB)
+    tabs = (*AnalyticsView.tabs, TAB, achievements.TAB)
 
     def __init__(self, actor_id, member, *, board="Overview", other=None, together=True, **kwargs):
         kwargs.setdefault("records", [])
@@ -161,6 +162,8 @@ class PlayerView(AnalyticsView):
             self.tab = TAB
 
     def switch(self, tab):
+        if tab == achievements.TAB:
+            self.category, self.sample = "Collection", "Any"
         if TAB in (tab, self.tab):
             self.season, self.archive_page = ALL, 0
             self.board = "Overview"
@@ -202,6 +205,10 @@ class PlayerView(AnalyticsView):
                   self.role, lambda role: self.filter_by(role=role))
 
     async def update(self, interaction):
+        if self.tab == achievements.TAB:
+            await interaction.response.defer()
+            embed = await achievements.collection(self)
+            return await interaction.edit_original_response(embed=embed, view=self, allowed_mentions=NO_MENTIONS)
         if self.tab not in (TAB, "Overview"):
             return await super().update(interaction)
         await interaction.response.defer()
@@ -213,6 +220,14 @@ class PlayerView(AnalyticsView):
                 links = {}
             embed = self.render().copy()
             embed.description = None
+            for index, field in enumerate(embed.fields):
+                if field.name == achievements.TAB:
+                    value = await asyncio.to_thread(achievements.profile_text, self.member.id, self.member.guild)
+                    if value:
+                        embed.set_field_at(index, name=achievements.TAB, value=value, inline=False)
+                    else:
+                        embed.remove_field(index)
+                    break
             if url := links.get(self.member.id):
                 embed.description = f"[OP.GG]({url})"
                 if graphs := league_of_graphs_url(url):

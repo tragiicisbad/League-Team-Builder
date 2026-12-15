@@ -138,7 +138,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['approved_profile_url'].assert_called_once_with(1)
         legacy = ctx.send.call_args.kwargs
         self.assertEqual([child.label for child in legacy['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals'])
+                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals', 'Achievements'])
         self.assertEqual(legacy['embed'].fields[-1].value, 'Not linked')
         url = 'https://op.gg/lol/summoners/euw/Target-EUW'
         self.namespace['approved_profile_url'].return_value = url
@@ -149,7 +149,7 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(linked['embed'].description,
                          f'[OP.GG]({url}) • [League of Graphs](https://www.leagueofgraphs.com/summoner/euw/Target-EUW)')
         self.assertEqual([child.label for child in linked['view'].children],
-                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals'])
+                         ['Overview', 'Role Statistics', 'Match History', 'Synergy & Rivals', 'Achievements'])
         self.assertTrue(all(child.url is None for child in linked['view'].children))
 
     async def test_only_opgg_when_graphs_cannot_represent_the_approved_name(self):
