@@ -60,7 +60,7 @@ async def exercise():
     assert {r["title"]: r["n"] for r in data} == {"Dashboard operations": 1, "Ticket claimed": 1}
     assert pending == 0
     assert len(panel.rows(analytics.NATIVE_LOG, 1)) == 2
-    totals = panel.summary(1)
+    totals = panel.summary(1,verified=list(range(1,5001)))
     assert all(totals.values()), totals
     assert totals["Tickets"]["open"] == 200 and totals["Season"]["registered"] == 5000
     assert totals["Games"]["completed"] == 10000
@@ -69,7 +69,7 @@ async def exercise():
     assert tickets.listing(1, "All", "Newest", None, None, 0)[0]["total"] == 200
 
     def refresh():
-        panel.summary(1)
+        panel.summary(1,verified=list(range(1,5001)))
         opgg_submissions.player_state(1, range(1, 5001))
 
     for name, task in (("overview SQL + profiles", refresh),
@@ -85,7 +85,7 @@ async def exercise():
     await dashboard_routes_fixture.exercise()
     with panel.connection() as db:
         db.execute("DROP TABLE pcl_queue_limits")
-    partial = panel.summary(1)
+    partial = panel.summary(1,verified=list(range(1,5001)))
     assert partial["Moderation"] is None and partial["Tickets"]["open"] == 200
     print("PostgreSQL dashboard checks passed")
 

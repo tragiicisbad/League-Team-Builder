@@ -94,11 +94,11 @@ TICKET_JOINS = """FROM native_tickets t LEFT JOIN ticket_intake i ON i.ticket_id
 TICKETS = TICKET_JOINS + " WHERE t.guild_id=%s AND t.status IN ('open','closing','creating')"
 
 
-def summary(guild, offset=0):
+def summary(guild, offset=0, verified=None):
     today, week = bounds(offset)
     queries = {
         "Season": (f"""SELECT count(*) registered, count(*) FILTER (WHERE
-            {database.DISCORD_LEADERBOARD_PLAYER}) eligible FROM players p""", guild),
+            {database.SEASONAL_PLAYER} AND wins+losses>0) eligible FROM players p""", guild, guild, verified),
         "Games": ("""SELECT count(*) completed,count(*) FILTER(WHERE date_played >= %s) today,
             count(*) FILTER(WHERE date_played >= %s) week FROM matches""", match_date(today), match_date(week)),
         "Tickets": ("""SELECT count(*) FILTER(WHERE t.status='open') open,
@@ -127,6 +127,9 @@ def summary(guild, offset=0):
     data = {}
     with connection() as db:
         for name, (sql, *params) in queries.items():
+            if name == "Season" and verified is None:
+                data[name] = None
+                continue
             try:
                 data[name] = db.execute(sql, params).fetchone()
             except psycopg.Error:

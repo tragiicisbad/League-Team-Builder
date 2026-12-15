@@ -1,12 +1,12 @@
 """Bounded private reporting. No free-form ticket evidence leaves the database."""
 import asyncio
+import seasonal_title_discord as seasonal
 import datetime as dt
 
 import database
 import history_recovery_discord as history
 import queue_commands as commands
 import queue_enforcement as enforcement
-import season_standings
 from staff_dashboard import fields
 from staff_dashboard_views import Page, Denied, private
 import staff_dashboard_storage as store
@@ -213,7 +213,7 @@ async def statistics(p, i):
     a, gid = p.app, p.guild.id
     cfg = await asyncio.to_thread(store.config, gid)
     offset = cfg["preferences"].get("offset", 0)
-    data = await asyncio.to_thread(store.summary, gid, offset)
+    data = await asyncio.to_thread(store.summary, gid, offset, seasonal.scope(p.guild))
     p.embed.description = f"Current season · UTC{offset:+} · Monday start\n" + fields(data, "Season", "Games")
     counts = await asyncio.to_thread(store.rows, """SELECT count(DISTINCT uid) players,count(uid) samples,
         mode() WITHIN GROUP(ORDER BY role) frequent FROM matches,
@@ -230,6 +230,9 @@ async def statistics(p, i):
     async def board(j, name, n=0):
         detail = sub(p, name)
         detail.refresh = lambda k: board(k, name, n)
+        if name != "Results" and seasonal.scope(p.guild) is None:
+            detail.embed.description = "Standings paused until Verified membership is available."
+            return await detail.show(j)
         if name == "Win rate":
             detail.embed = await asyncio.to_thread(a.build_winrate_embed, n+1)
             more = bool(await asyncio.to_thread(a.get_winrate_page, 1, (n+1)*a.WINRATE_PLAYERS_PER_PAGE))
@@ -247,7 +250,7 @@ async def statistics(p, i):
                                                    for r in rows[:10]) or "No results."
             more = len(rows)>10
         else:
-            detail.embed = await asyncio.to_thread(season_standings.build_standings_embed)
+            detail.embed = seasonal.board_embed((await seasonal.boards(p.guild, False))[0])
             more = False
         if n:
             detail.button("Previous", lambda k: board(k, name, n-1))

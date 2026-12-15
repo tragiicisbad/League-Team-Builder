@@ -118,7 +118,7 @@ class MembershipTests(unittest.IsolatedAsyncioTestCase):
                 self.connection.close()
 
         namespace = {"connect": lambda: RankConnection(self.connect()), "MIN_WINRATE_GAMES": 5, "MIN_LEADERBOARD_GAMES": 5,
-                     "DISCORD_LEADERBOARD_PLAYER": database.DISCORD_LEADERBOARD_PLAYER, "membership_guild_id": database.membership_guild_id}
+                     "SEASONAL_PLAYER": database.SEASONAL_PLAYER.replace("=ANY(%s::bigint[])", " IN (30,31,32,33,34,35,36,37,38,39)"), "seasonal_scope": lambda: (10,10)}
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'bot.py', 'exec'), namespace)
         for function in functions:
             self.assertEqual(namespace[function.name](1)[0][0], "Player 2")

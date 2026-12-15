@@ -133,8 +133,8 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 #### 70xrightt-seasonal-titles-acceptance-01 — Verify seasonal standings and archives
 - Status — Isolated desktop and mobile acceptance pending.
-- Goal — Check profile navigation, exclusive transfers, return eligibility, archive integrity, publication permissions and the optional dashboard capability.
-- Done when — Complete the [isolated walkthrough](../docs/seasonal-title-administration.md#acceptance-in-an-isolated-guild). Deployment, live archive import, ceremony publication and legacy data cleanup require separate approval.
+- Goal — Compare official GP across winrates, profiles, titles and private player audit. Check incomplete membership, peak streak rollback, rollover, archive integrity, publication permissions and dashboard integration.
+- Done when — Complete the [isolated walkthrough](../docs/seasonal-title-administration.md#acceptance-in-an-isolated-guild). Deployment, live rollover, ceremony publication and legacy data cleanup require separate approval.
 
 #### 70xrightt-stats-history-acceptance-01 — Validate private recovery and provisional relationships
 - Status — Isolated Discord acceptance pending.

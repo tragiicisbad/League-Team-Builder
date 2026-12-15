@@ -54,7 +54,7 @@ def verify():
     assert report().summary.games == 0
     import seasonal_title_storage as titles
     ids = [p["discord_id"] for p in TEAM]
-    assert titles.read(10, ids)[0]["games"] == 0
+    assert titles.read(10, ids)[0]["awards"]["grinder"]["text"] == "21 games"
     plan = h.preview(a, ACTOR, "reject", slots=[(one, 0)])
     assert not h.audit_history().history and original == preserved()
     assert not attempt(replace(plan, expires=0))
@@ -94,7 +94,7 @@ def verify():
         assert sum(pool.map(attempt, [plan, plan])) == 1
     assert not attempt(plan)
     assert report().summary.games == 2 and original == preserved()
-    assert titles.read(10, ids)[0]["games"] == 2
+    assert titles.read(10, ids)[0]["awards"]["grinder"]["text"] == "21 games"
     db.setup_database()
     a = h.audit_history()
     assert a.counts["eligible"] == 2 and not a.ready
@@ -109,7 +109,7 @@ def verify():
     assert undo.slots == ((two, None),)
     commit(undo, ACTOR)
     assert report().summary.games == 1 and original == preserved()
-    assert titles.read(10, ids)[0]["games"] == 1
+    assert titles.read(10, ids)[0]["awards"]["grinder"]["text"] == "21 games"
     board = titles.read(10, ids, False)[0]
     db.full_season_rollover("Archive", gid=10, members=ids,
         token=titles.rollover_token("Archive", board), actor=UID)

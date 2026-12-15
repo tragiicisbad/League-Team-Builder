@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import json
 import os
 from datetime import datetime
@@ -36,6 +37,14 @@ DISCORD_LEADERBOARD_PLAYER = """NOT EXISTS (
         SELECT 1 FROM pcl_return_reviews r WHERE r.guild_id=m.guild_id AND r.discord_id=m.discord_id
         AND r.current_cycle AND r.status <> 'approved'))
 )"""
+
+
+# Parameters are guild, guild and a complete snapshot of Verified human member IDs.
+SEASONAL_PLAYER = f"""{DISCORD_LEADERBOARD_PLAYER}
+    AND NOT EXISTS (SELECT 1 FROM pcl_return_reviews r WHERE r.guild_id=%s
+        AND r.discord_id=p.discord_id AND r.current_cycle AND r.status <> 'approved')
+    AND p.discord_id NOT BETWEEN 900001 AND 900010
+    AND p.discord_id=ANY(%s::bigint[])"""
 
 
 def ensure_mayram_schema(executor):
@@ -373,8 +382,8 @@ def row_to_player(row):
     }
 
 
-def get_player(discord_id):
-    conn = connect()
+def get_player(discord_id, *, transaction=None):
+    conn = transaction or connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -386,7 +395,8 @@ def get_player(discord_id):
     """, (discord_id,))
 
     row = cursor.fetchone()
-    conn.close()
+    if transaction is None:
+        conn.close()
 
     return row_to_player(row)
 
@@ -422,7 +432,7 @@ def calculate_streak_rating_change(current_streak, won):
     return -min(base_change + (streak_bonus_steps * bonus_per_streak_game), max_change)
 
 
-def update_player_after_match(discord_id, assigned_role, rating_change=None, won=False):
+def update_player_after_match(discord_id, assigned_role, rating_change=None, won=False, *, transaction=None, previous=None):
     column_map = {
         "Top": "top_rating",
         "Jungle": "jungle_rating",
@@ -433,12 +443,19 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
 
     role_column = column_map[assigned_role]
 
-    conn = connect()
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT streak FROM players WHERE discord_id = %s", (discord_id,))
+    if transaction is None:
+        with connect() as conn:
+            return update_player_after_match(discord_id, assigned_role, rating_change, won,
+                                             transaction=conn, previous=previous)
+    cursor = transaction.cursor()
+    cursor.execute("""SELECT streak,season_best_win_streak,season_best_loss_streak
+                      FROM players WHERE discord_id = %s FOR UPDATE""", (discord_id,))
     row = cursor.fetchone()
-    current_streak = row[0] if row and row[0] is not None else 0
+    if not row:
+        raise ValueError("Missing registered participant")
+    current_streak = row[0] or 0
+    if previous is not None:
+        previous.update(previous_streak=current_streak, previous_best_win=row[1], previous_best_loss=row[2])
 
     final_rating_change = calculate_streak_rating_change(current_streak, won)
 
@@ -449,10 +466,11 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
         SET rating = rating + %s,
             {role_column} = {role_column} + %s,
             wins = wins + 1,
+            season_best_win_streak = GREATEST(season_best_win_streak, %s),
             streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-        """, (final_rating_change, final_rating_change, new_streak, final_rating_change, discord_id))
+        """, (final_rating_change, final_rating_change, new_streak, new_streak, final_rating_change, discord_id))
     else:
         new_streak = current_streak - 1 if current_streak < 0 else -1
         cursor.execute(f"""
@@ -460,13 +478,11 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
         SET rating = rating + %s,
             {role_column} = {role_column} + %s,
             losses = losses + 1,
+            season_best_loss_streak = GREATEST(season_best_loss_streak, -(%s)),
             streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-        """, (final_rating_change, final_rating_change, new_streak, final_rating_change, discord_id))
-
-    conn.commit()
-    conn.close()
+        """, (final_rating_change, final_rating_change, new_streak, new_streak, final_rating_change, discord_id))
 
     return final_rating_change, new_streak
 
@@ -564,14 +580,14 @@ def _archive_season(conn, season_name, archived_at):
             discord_id, name, rank, rating,
             top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
             primary_role, secondary_role, avoided_role,
-            wins, losses, streak, season_rating_change, coins
+            wins, losses, streak, season_rating_change, coins, season_best_win_streak, season_best_loss_streak
         )
         SELECT
             %s, %s,
             discord_id, name, rank, rating,
             top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
             primary_role, secondary_role, avoided_role,
-            wins, losses, streak, season_rating_change, coins
+            wins, losses, streak, season_rating_change, coins, season_best_win_streak, season_best_loss_streak
         FROM players
     """, (season_name, archived_at))
 
@@ -608,6 +624,8 @@ def _archive_season(conn, season_name, archived_at):
             wins = 0,
             losses = 0,
             streak = 0,
+            season_best_win_streak = 0,
+            season_best_loss_streak = 0,
             season_rating_change = 0
     """)
 
@@ -1325,19 +1343,20 @@ def get_leaderboard(limit=10, offset=0):
 
 
 def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change, *,
-               assignments=None, mode=None):
+               assignments=None, mode=None, transaction=None, result_message_id=None):
     ids = roles = None
     if assignments and len(blue_team) == len(red_team) == 5 and len(assignments) == 10:
         ids = [p["discord_id"] for p in assignments]
         roles = [p.get("assigned_role") for p in assignments]
-    with connect() as conn:
-        return conn.execute("""
+    with (nullcontext(transaction) if transaction is not None else connect()) as conn:
+        saved = conn.execute("""
             INSERT INTO matches (
                 date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
-                relationship_ids, relationship_roles, relationship_mode
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+                relationship_ids, relationship_roles, relationship_mode, result_message_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
         """, (datetime.now().strftime("%Y-%m-%d %H:%M"), winner, json.dumps(blue_team),
-              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode)).fetchone()[0]
+              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, result_message_id)).fetchone()
+        return saved[0] if saved else None
 
 
 def get_match_history(limit=5):
