@@ -69,6 +69,19 @@ async def queue(page, i):
         page.embed.add_field(name="Waiting for", value=mentions(uid for uid in a.player_queue if uid not in confirmed))
 
     async def apply(j, action, value=None):
+        if action in ("Refresh Draft Controls", "Resume Interrupted Draft"):
+            draft = a.captain_draft
+            if not draft:
+                raise Denied("No active draft.")
+            # Final confirmation acquires the team lock inside this mutex.
+            async with draft.mutex:
+                await page.guard(j)
+                check(a, expected)
+                if channel(page, a.queue_channel_id).id != draft.channel.id:
+                    raise Denied("Draft channel changed.")
+                if not await draft.repair(action == "Resume Interrupted Draft"):
+                    raise Denied("Check the saved roster, deadline and message. Use Resume for a deleted post.")
+                return "Draft controls restored. Picks, roles and confirmations preserved."
         async with a.result_lock, a.team_generation_lock:
             await page.guard(j)
             check(a, expected)
@@ -93,8 +106,15 @@ async def queue(page, i):
                 await a.update_queue_message()
                 await a.ensure_queue_launcher(repost=True)
                 return "Queue cleared"
-            if action == "Refresh queue":
-                await a.update_queue_message()
+            if action == "Repair Ready Check":
+                await a.discover_expired_checks(dest)
+                await a.retry_retirements(force=True)
+                check(a, expected)
+                if a.ready_check and not await a.repair_ready_check(a.ready_check, dest):
+                    raise Denied("Check ended or unavailable. Refresh Queue Diagnostics.")
+                return f"Checked ready panels. {len(getattr(page.service.bot, 'pending_ready_edits', {}))} still pending repair."
+            if action == "Refresh Queue Panel":
+                await a.update_queue_message(refresh_only=True)
                 return "Queue panel updated"
             if a.last_teams_message_id or a.captain_draft:
                 raise Denied("A draft or game is in progress.")
@@ -149,7 +169,7 @@ async def queue(page, i):
                 page.embed.add_field(name="Last priority recovery", value=f"{data[0]['retained']} retained")
         except Exception:
             page.embed.add_field(name="Priority history", value="⚪ unavailable")
-        for label in ("Refresh queue", "Clear"):
+        for label in ("Refresh Queue Panel", "Clear"):
             page.button(label, lambda j, label=label: request(j, label), 1)
         if not a.last_teams_message_id and not a.captain_draft:
             action = "Unlock" if a.queue_locked else "Lock"
@@ -158,6 +178,30 @@ async def queue(page, i):
                 page.form("Set duration", [("Duration", "30m")], lambda j, v: request(j, "Duration", v), 1)
                 if not ready and size == 10 and not a.queue_test_mode:
                     page.button("Start ready check", lambda j: request(j, "Start ready check"), 1)
+    async def diagnostics(j):
+        from staff_dashboard_views import Page
+        check(a, expected)
+        detail = Page(page.service, page.guild, page.actor, "Queue", parent=page.refresh)
+        draft = a.captain_draft
+        detail.embed = discord.Embed(title="Queue Diagnostics", color=0x16B8AD)
+        detail.embed.description = (
+            f"Game #{number} • {size} registered • {len(waiting)} waiting\n"
+            f"Ready responses {len(confirmed)}/10 • Pending acknowledgements {len(ready.get('pending', []))}\n"
+            f"Delivery {'uncertain • penalties suspended' if ready.get('uncertain') else 'no interruption recorded'}\n"
+            f"Pending final edits {len(getattr(page.service.bot, 'pending_ready_edits', {}))}\n"
+            f"Last snapshot write {getattr(page.service.bot, 'queue_write_ms', '—')} ms • "
+            f"Persistence loop interval {getattr(page.service.bot, 'queue_tick_ms', '—')} ms")
+        if draft:
+            detail.embed.add_field(name="Draft • " + ("Interrupted" if draft.interrupted else "Active"),
+                value=f"{draft.turn} picks • {sum(map(len, draft.assignments))}/10 roles • {sum(draft.confirmed)}/2 confirmed")
+        await detail.show(j)
+
+    page.button("Queue Diagnostics", diagnostics, 3)
+    if panel:
+        page.button("Repair Ready Check", lambda j: request(j, "Repair Ready Check"), 3)
+    if panel and a.captain_draft:
+        for label in ("Refresh Draft Controls", "Resume Interrupted Draft"):
+            page.button(label, lambda j, label=label: request(j, label), 3)
     if waiting:
         page.button("Waitlist", waitlist, 2)
     for name in ("Matches", "Moderation", "Voice Management"):

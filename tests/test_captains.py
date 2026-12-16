@@ -52,8 +52,8 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'queue_locked':False,'queue_test_mode':False,'is_admin_member':lambda user:False,
                      'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
                      'stop_queue_expire_task':Mock(), 'logging':Mock(), 'queue_message_id':123,
-                     'save_queue_snapshot': Mock(),
-                     'bot':SimpleNamespace(get_emoji=Mock(return_value=None)),
+                     'save_queue_snapshot': Mock(), 'flush_queue_snapshot': AsyncMock(),
+                     'bot':SimpleNamespace(_connection=Mock(), get_emoji=Mock(return_value=None)),
                      'approved_profile_urls':Mock(return_value={}),
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
         exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear,
@@ -259,7 +259,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(view.completed)
         # A changed role assignment invalidates only that captain's confirmation.
         private = namespace['CaptainRoleView'](view,0)
-        captain_interaction.data["values"] = [str(view.teams[0][0])]
+        captain_interaction.data["values"] = [str(view.teams[0][1])]
         await private.children[0].callback(captain_interaction)
         self.assertEqual(view.confirmed,[False,False])
         private.stop()
@@ -377,6 +377,69 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await start.callback(self.interaction(1))
         self.assertEqual(view.priority_captain, 0)
         ns["random"].choice.assert_called_once()
+
+    async def test_rapid_role_edits_do_not_confirm_a_changed_lineup(self):
+        ns = self.draft_namespace()
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        ns["captain_draft"] = view
+        view.teams = [[0, 2, 3, 4, 5], [1, 6, 7, 8, 9]]
+        view.started = True
+        view.assignments = [dict(zip(ns["ROLES"], team)) for team in view.teams]
+        view.refresh_controls()
+        editor = ns["CaptainRoleView"](view, 0)
+        self.addCleanup(editor.stop)
+        first, second, confirm = [self.interaction(0) for _ in range(3)]
+        first.data["values"] = ["2"]
+        second.data["values"] = ["0"]
+        async with view.mutex:
+            tasks = [asyncio.create_task(control.callback(click)) for control, click in zip(
+                [*editor.children[:2], view.children[1]], [first, second, confirm])]
+            await asyncio.sleep(0)
+            for click in (first, second, confirm):
+                click.response.defer.assert_awaited_once()
+        await asyncio.gather(*tasks)
+        self.assertFalse(view.confirmed[0])
+        self.assertEqual(view.assignments[0]["Top"], 2)
+        self.assertEqual(view.assignments[0][ns["ROLES"][1]], 0)
+        self.assertIn("Roles changed", confirm.followup.send.await_args.args[0])
+        await view.children[1].callback(self.interaction(0))
+        self.assertTrue(view.confirmed[0])
+
+    async def test_both_captains_dispatch_from_same_panel_after_role_edit(self):
+        ns = self.draft_namespace()
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        ns.update(captain_draft=view, SimpleNamespace=SimpleNamespace, team_generation_lock=asyncio.Lock(),
+                  generate_teams=AsyncMock())
+        view.teams = [[0, 2, 3, 4, 5], [1, 6, 7, 8, 9]]
+        view.started = True
+        view.assignments = [dict(zip(ns["ROLES"], team)) for team in view.teams]
+        view.refresh_controls()
+        state = commands.Bot(command_prefix="!", intents=discord.Intents.none())._connection
+        state.store_view(view, 44)
+        original = [item.custom_id for item in view.children]
+        editor = ns["CaptainRoleView"](view, 0)
+        self.addCleanup(editor.stop)
+        selects = [item.custom_id for item in editor.children]
+        click = self.interaction(0)
+        click.data["values"] = ["2"]
+        await editor.children[0].callback(click)
+        self.assertIn("Missing", (await view.embed()).fields[0].name)
+        click.data["values"] = ["0"]
+        await editor.children[1].callback(click)
+        state.store_view(view, 44)
+        clicks = [self.interaction(side) for side in range(2)]
+        for index, i in zip((1, 3), clicks):
+            state._view_store.dispatch_view(2, original[index], i)
+        for _ in range(100):
+            if view.completed:
+                break
+            await asyncio.sleep(.002)
+        for i in clicks:
+            i.response.defer.assert_awaited_once()
+        ns["generate_teams"].assert_awaited_once()
+        self.assertEqual(selects, [item.custom_id for item in editor.children])
 
     async def test_private_edit_failure_keeps_public_assignment_and_invalidates_menu(self):
         ns = self.draft_namespace()
@@ -721,7 +784,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         ns["bot"].user = SimpleNamespace(id=77)
         view.message.author = ns["bot"].user
         channel.fetch_message = AsyncMock(return_value=view.message)
-        view.checkpoint()
+        await view.checkpoint()
 
         async def restart(previous):
             saved = json.loads(json.dumps(previous.saved))
@@ -773,7 +836,27 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                         dict(confirmed=[True, True]), dict(turn=7), dict(test=True),
                         dict(assignments=[view.assignments[1], view.assignments[0]])):
             self.assertFalse(restore(view, dict(view.saved, **changes), 123, False, ns["ROLES"]))
-        await view.children[3].callback(self.interaction(view.captains[1]))
+        # A missing post must leave the validated checkpoint attached and
+        # block a new ready check until staff explicitly resume it.
+        saved = json.loads(json.dumps(view.saved))
+        view.stop()
+        ns["captain_draft"] = None
+        channel.fetch_message.side_effect = discord.NotFound(
+            SimpleNamespace(status=404, reason="missing"), {"code": 10008, "message": "missing"})
+        self.assertTrue(await ns["resume_captain_draft"](saved))
+        view = ns["captain_draft"]
+        self.addCleanup(view.stop)
+        self.assertTrue(view.interrupted)
+        self.assertFalse(await view.repair(False))
+        channel.send.assert_not_awaited()
+        channel.send.return_value = SimpleNamespace(id=45, author=ns["bot"].user, edit=AsyncMock())
+        self.assertTrue(await view.repair(True))
+        self.assertEqual(view.saved["message"], 45)
+        self.assertEqual(view.confirmed, [True, False])
+        self.assertEqual(sum(map(len, view.assignments)), 10)
+        click = self.interaction(view.captains[1])
+        click.message.id = 45
+        await view.children[3].callback(click)
         ns["generate_teams"].assert_awaited_once()
 
     async def test_blue_snake_through_match_confirmation(self):

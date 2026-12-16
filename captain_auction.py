@@ -189,8 +189,9 @@ async def submit(d, i, amount):
                 await redraw(d, "Live captain bidding")
             except BaseException:
                 d.auction = before
+                d.register_again()
                 raise
-            d.checkpoint()
+            await d.checkpoint()
             notify = d.channel.guild.get_member(previous) if previous is not None else None
             reply = f"Leading at {amount} coins. Your bid is reserved until outbid or canceled."
         except ValueError as exc:
@@ -218,6 +219,7 @@ def controls(d):
             # Send the absolute price displayed on this button, never reprice a stale click.
             await submit(d, i, amount)
 
+        button.custom_id = "pcl:draft:" + button.custom_id
         button.callback = callback
         d.add_item(button)
 
@@ -248,6 +250,6 @@ async def close_at_deadline(d):
                 d.auction["closed"] = False
                 logging.exception("Retrying auction close")
             else:
-                d.checkpoint()
+                await d.checkpoint()
                 return
         await asyncio.sleep(2)

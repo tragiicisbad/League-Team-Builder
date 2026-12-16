@@ -337,6 +337,33 @@ class GameActions(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("Red victory",wire)
         self.a.record_result.assert_not_awaited()
 
+    async def test_queue_repair_controls_preserve_roster_and_reject_stale_generation(self):
+        a = self.a
+        a.last_teams_message_id, a.queue_locked = None, False
+        a.ready_check = dict(id="old", confirmed={1, 2})
+        a.discover_expired_checks = AsyncMock()
+        a.repair_ready_check, a.retry_retirements = AsyncMock(return_value=True), AsyncMock()
+        diagnostics = await self.button("Queue Diagnostics")
+        self.assertIn("2/10", str(diagnostics.to_components()))
+        confirm = await self.button("Repair Ready Check")
+        a.ready_check = dict(id="new", confirmed={1})
+        await confirm_button(confirm).callback(interaction())
+        a.repair_ready_check.assert_not_awaited()
+        confirm = await self.button("Repair Ready Check")
+        await confirm_button(confirm).callback(interaction())
+        a.repair_ready_check.assert_awaited_once_with(a.ready_check, self.channel)
+        confirm = await self.button("Refresh Queue Panel")
+        await confirm_button(confirm).callback(interaction())
+        a.update_queue_message.assert_awaited_once_with(refresh_only=True)
+        a.ready_check = None
+        draft = a.captain_draft = NS(mutex=asyncio.Lock(), channel=self.channel, repair=AsyncMock(return_value=True))
+        for label, resume in (("Refresh Draft Controls", False), ("Resume Interrupted Draft", True)):
+            confirm = await self.button(label)
+            await confirm_button(confirm).callback(interaction())
+            draft.repair.assert_awaited_with(resume)
+        self.assertEqual(list(a.player_queue), list(range(1, 11)))
+        a.clear_5v5_queue_state_unlocked.assert_not_awaited()
+
     async def test_clear_rejects_changed_waitlist(self):
         confirm = await self.button("Clear")
         self.assertIn("10 active", str(confirm.to_components()))
