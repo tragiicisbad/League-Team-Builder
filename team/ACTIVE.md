@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-spectator-talk-01 — Enable spectator speech in team rooms
-- Owner and branch — @cxal-dev • cxal-dev/cxal-spectator-talk-01
-- Status and last update — In progress • 2026-12-15
-- Scope — voice_access.py, voice_controls.py, tests/test_voice_lobbies.py and voice lobby docs. Preserve opponent restrictions.
-- Handoff — Verify speech, repair and closure for PCL-75191f30.

@@ -84,10 +84,10 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Queue operations
 
-#### cxal-voice-spectators-acceptance-01 — Watch both team streams in Discord
+#### cxal-voice-spectators-acceptance-01 — Talk and watch both team streams in Discord
 - Status — Live acceptance
 - Goal — Verify spectator access in an isolated balanced match and Captains Draft after deployment.
-- Done when — Members with and without Verified can watch either stream without speaking or posting. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
+- Done when — Members with and without Verified can speak and watch streams in either room. Spectators cannot post, broadcast or use soundboards. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
 - Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
 
 #### 70xrightt-queue-recovery-acceptance-01 — Decide queue enforcement policy
