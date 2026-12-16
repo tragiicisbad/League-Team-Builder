@@ -114,7 +114,7 @@ riotsetup|Register tournament callback with configured key.
 riotstatus|Inspect tournament configuration and game status.
 """)
     group("opgg_management", "OP.GG Management", STAFF, """
-missingopgg|Find missing approved accounts.
+missingopgg|Find missing accounts and confirm public linking of approved, consented saved profiles.
 setopgg|Link a profile or preview a replacement.|@player <OP.GG link>
 removeopgg|Preview removal of an approved link.|@player
 """)
