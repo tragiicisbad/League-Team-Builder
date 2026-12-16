@@ -44,7 +44,7 @@ Each publish creates one GitHub-signed single-parent commit on `devhub-reports-v
 
 If unavailable, keep a public-safe local handoff outside tracked files, mark shared status unverified and continue only within existing claims. After recovery run identify (last 100 commits), check the reporting branch for ambiguous deliveries and publish missing milestones once. Never request another developer's credentials. Keep schema v1 readable. Add a versioned parser and fixtures on both sides before using a newer version.
 
-## Site reconciliation
+## Site reconciliation (deployed v8)
 
 An open, visible DevHub tab requests sync every five minutes. GitHub activity → Preview sync reads a proposed snapshot without applying board changes. Manual refresh shares the server lease, cache, 30-second coalescing and rate-limit backoff. Closing every tab pauses polling until the next visit or owner sync. Reports remain on GitHub.
 
@@ -53,3 +53,8 @@ The private Site validates repository identity, GitHub web-flow signatures, appr
 Normal cycles make up to four REST requests plus changed team files from raw GitHub. Supplemental branches, checks, merge authors and reviews rotate. Shared unauthenticated capacity can run out. Wait for the displayed retry time. On incomplete history or repeated failures verify branch continuity and last successful SHA before retrying. Check recent PRs directly when no checks appear. The Site uses bounded history windows and preserves its last snapshot on failure. Never infer deployment from a merge.
 
 To roll back, revert the reporting PR, stop publishing and restore the prior private Site version with its original audience. Retain the reporting branch and board database. Do not reset existing projects.
+
+
+## Pending synchronization candidate
+
+The private candidate separates cached dashboard reads from authenticated GitHub updates. A dedicated receiver and owner-approved GitHub App require separate configuration. Follow the [independent acceptance checklist](acceptance.md) after authorization. Keep using the same signed reporting protocol and never share credentials. Current v8 behavior above remains applicable until the owner verifies deployment.

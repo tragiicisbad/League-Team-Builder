@@ -3,6 +3,13 @@
 Add the newest entry first. Edit mistakes or remove duplicate entries. If a change is reverted, add a new entry explaining what was undone so others know the current behavior.
 
 ```md
+
+## 2026-12-16 — 70xrightt-devhub-sync-acceptance-01 — Synchronization review handoff
+- By — @70xrightt
+- Changed — Added independent acceptance steps for PR #131. Private Site and isolated receiver prepared separately for review. No bot runtime change or Site deployment.
+- Verified — 667 repository tests, website checks, compilation, 21 isolated Site checks and Worker build passed. Mock idle workload fell from 951 to 90 calls per simulated day at a 21-minute backup interval.
+- Follow-up — Same claim remains pending owner setup, service recovery checks and live evidence from all three accounts.
+
 ## YYYY-MM-DD — task-id — Short title
 - By — @username • PR or commit if available
 - Changed — What users or developers can now do
