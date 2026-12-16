@@ -274,12 +274,14 @@ class Voice(unittest.IsolatedAsyncioTestCase):
 
             self.assertTrue(perms(own).speak and perms(own).stream and perms(own).connect)
             self.assertFalse(perms(other).view_channel or perms(other).connect or perms(other).send_messages)
+            self.assertFalse(perms(other).speak or perms(other).use_voice_activation)
             self.assertTrue(perms(own).read_message_history and perms(own).send_messages)
             for uid in (11, 12):
                 viewer = perms(uid)
                 self.assertTrue(viewer.connect and viewer.view_channel)
                 self.assertFalse(viewer.read_message_history)
-                for flag in access.QUIET:
+                self.assertTrue(viewer.speak and viewer.use_voice_activation)
+                for flag in access.SPECTATOR_DENIES:
                     self.assertFalse(getattr(viewer, flag), flag)
             self.assertTrue(perms(13).speak)
             self.assertFalse(perms(13).stream or perms(13).use_soundboard)
@@ -290,6 +292,29 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         await self.step()
         self.assertEqual(self.f.http.create_channel.await_count, 2)
         self.f.http.edit_channel.assert_not_called()
+
+    async def test_existing_rooms_enable_speech_without_server_voice_grants(self):
+        speech = discord.Permissions(speak=True, use_voice_activation=True).value
+        self.g.default_role._permissions &= ~speech
+        await self.step()
+        for cid in (61, 62):
+            # Simulate an active room created with the previous listen-only policy.
+            rules = deepcopy(self.f.data[cid]["permission_overwrites"])
+            default = next(row for row in rules if int(row["id"]) == self.g.id)
+            default["allow"] = int(default["allow"]) & ~speech
+            default["deny"] = int(default["deny"]) | speech
+            self.f.edit(cid, permission_overwrites=rules)
+            self.assertFalse(self.g.get_channel(cid).permissions_for(self.g.get_member(11)).speak)
+        await self.step()
+        for cid in (61, 62):
+            room = self.g.get_channel(cid)
+            for uid in (11, 12):
+                viewer = room.permissions_for(self.g.get_member(uid))
+                self.assertTrue(viewer.speak and viewer.use_voice_activation)
+                self.assertFalse(viewer.stream or viewer.send_messages or viewer.use_soundboard)
+        self.assertEqual(self.f.http.create_channel.await_count, 2)
+        self.assertEqual(self.f.http.edit_channel.await_count, 2)
+        self.f.http.edit_member.assert_not_called()
 
     async def test_draft_spectators_can_watch_both_rooms_after_repair_in_hidden_category(self):
         f = self.f
@@ -314,7 +339,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             ch = self.g.get_channel(cid)
             perms = ch.permissions_for(viewer)
             self.assertTrue(perms.view_channel and perms.connect)
-            self.assertFalse(perms.speak or perms.stream)
+            self.assertTrue(perms.speak and perms.use_voice_activation)
+            self.assertFalse(perms.stream or perms.send_messages or perms.use_soundboard)
             self.assertFalse(ch.permissions_for(self.g.get_member(opponent)).view_channel)
         self.assertFalse(self.g.get_channel(52).permissions_for(viewer).view_channel)
         self.assertEqual(f.http.create_channel.await_count, 2)
@@ -589,8 +615,13 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         await self.step()
         f.q["blue"][1] = dict(discord_id=111)
         await self.step()
-        self.assertFalse(self.g.get_channel(61).permissions_for(self.g.get_member(102)).speak)
-        self.assertTrue(self.g.get_channel(61).permissions_for(self.g.get_member(111)).speak)
+        for cid in (61, 62):
+            former = self.g.get_channel(cid).permissions_for(self.g.get_member(102))
+            self.assertTrue(former.speak and former.use_voice_activation)
+            self.assertFalse(former.stream or former.send_messages)
+        replacement = self.g.get_member(111)
+        self.assertTrue(self.g.get_channel(61).permissions_for(replacement).stream)
+        self.assertFalse(self.g.get_channel(62).permissions_for(replacement).connect)
         self.game.update(phase="moving", remaining=[106], failed=0)
         f.join(101, 50)
         f.join(106, 50)

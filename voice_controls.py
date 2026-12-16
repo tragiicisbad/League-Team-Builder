@@ -45,7 +45,7 @@ def describe(cfg):
         f"General · {channel('general')}\nCategory · {channel('category')}\nVerified · {verified}\n"
         f"Staff log · {channel('log')}\n{' + '.join(modes) or 'No modes'}\n"
         f"Move {cfg['delay']}s · Recall {cfg['recall']}s\n"
-        "Spectators · All server members outside the match can listen and watch."
+        "Spectators · All server members outside the match can talk and watch streams."
     )
 
 
@@ -254,8 +254,8 @@ async def management(page, i, target=None, status=None):
         child.embed.add_field(
             name="Access",
             value=(
-                "Any server member outside the match can join either team to listen and watch. "
-                "Staff spectators may speak. Owners and Administrators bypass team restrictions."
+                "Any server member outside the match can talk and watch streams in either team room. "
+                "Owners and Administrators bypass team restrictions."
             ),
         )
         child.button("Voice management", child.refresh, 0)

@@ -5,8 +5,7 @@ from ticket_activity import restrict_staff_channel
 
 SIDES = ("blue", "red")
 BOT = ("view_channel", "connect", "move_members", "manage_channels", "manage_roles")
-QUIET = (
-    "speak",
+SPECTATOR_DENIES = (
     "stream",
     "use_soundboard",
     "use_external_sounds",
@@ -95,7 +94,9 @@ def validate(bot, g, cfg, names, needed=2, *, setup=True):
     category = g.get_channel(cfg.get("category"))
     require(isinstance(category, discord.CategoryChannel), "Select a destination category.")
     require_perms(
-        g.me.guild_permissions, (*BOT, *QUIET, "use_voice_activation"), "server roles for channel creation"
+        g.me.guild_permissions,
+        (*BOT, *SPECTATOR_DENIES, "speak", "use_voice_activation"),
+        "server roles for channel creation",
     )
     require_perms(category.permissions_for(g.me), BOT, "the destination category")
     require(
@@ -123,7 +124,7 @@ def name(g, game, side):
 def closed(g):
     return {
         g.default_role: discord.PermissionOverwrite(
-            view_channel=False, connect=False, **dict.fromkeys(QUIET, False)
+            view_channel=False, connect=False, speak=False, **dict.fromkeys(SPECTATOR_DENIES, False)
         ),
         g.me: discord.PermissionOverwrite(
             view_channel=True, connect=True, move_members=True, manage_channels=True
@@ -135,7 +136,9 @@ def policy(g, game, side, names):
     _, staff = roles(g, game["cfg"], names)
     rules = closed(g)
     # Open only active team rooms. Member overrides below still exclude the opposing roster.
-    rules[g.default_role].update(view_channel=True, connect=True, read_message_history=False)
+    rules[g.default_role].update(
+        view_channel=True, connect=True, speak=True, use_voice_activation=True, read_message_history=False
+    )
     for role in staff:
         rules[role] = discord.PermissionOverwrite(
             view_channel=True, connect=True, speak=True, use_voice_activation=True
