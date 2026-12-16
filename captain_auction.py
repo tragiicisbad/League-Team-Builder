@@ -16,8 +16,18 @@ import discord
 import pcl_ui
 
 
+# Only this service/environment pair participates in the PCL live trial.
+# Railway identifiers are routing metadata, not credentials.
+LIVE_SERVICE = "5efa954f-8741-41f3-8c42-713dd90f8c16"
+LIVE_ENVIRONMENT = "38e525fd-1664-4fab-9c23-845ce92e9633"
+
+
 def enabled():
-    return os.getenv("PCL_CAPTAIN_AUCTIONS", "").strip() == "1"
+    override = os.getenv("PCL_CAPTAIN_AUCTIONS")
+    if override is not None:
+        return override.strip() == "1"
+    return (os.getenv("RAILWAY_SERVICE_ID") == LIVE_SERVICE
+            and os.getenv("RAILWAY_ENVIRONMENT_ID") == LIVE_ENVIRONMENT)
 
 
 def setup(connect):
