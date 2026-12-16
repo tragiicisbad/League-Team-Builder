@@ -103,6 +103,8 @@ async def deliver(guild, row):
                 break
     if msg:
         if msg.embeds[0].description != row["body"] or msg.embeds[0].footer.text:
+            if row["key"].startswith("digest-"):
+                raise Denied("Published patch notes cannot be changed.")
             await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         return msg.id
     allowed = discord.AllowedMentions(everyone=False, roles=[role] if role else False,
@@ -114,47 +116,40 @@ async def deliver(guild, row):
     return sent.id
 
 
-# Reconcile the original public announcement in place. A successful outbox
-# write does not prove that the old embed was updated on Discord.
-FIRST_RECAP = (1515283503657259108, 1520569577770057869, 1582787329582436597)
-_recap_checked = False
-
-
-async def verify_first_recap(guild, settings):
-    global _recap_checked
-    gid, channel, message = FIRST_RECAP
-    if (_recap_checked or guild.id != gid or settings.get("channel") != channel
-            or not settings.get("active")):
+async def retire_original(guild, row, replacement):
+    gid, channel, message = db.FIRST_RECAP
+    if (row["key"] != "digest-s2-1" or guild.id != gid or row["channel"] != channel
+            or not replacement or replacement == message):
         return
-    notes = dict(db.deployed_notes()).get("cxal-auto-releases-01")
-    if not notes:
-        return
-    body = db.digest(dict(version=[0, 0, 0], draft=notes))
-    # A fixed message ID forces deliver down the edit-only path. It validates
-    # channel, bot ownership and version, and suppresses every mention.
-    await deliver(guild, dict(guild=gid, channel=channel, message=message,
-                              key="digest-0.1.0", body=body, ping=None))
-    _recap_checked = True
+    ch, _ = await destination(guild, channel)
+    new = await ch.fetch_message(replacement)
+    if new.author.id != guild.me.id or not new.embeds or new.embeds[0].description != db.SEASON_START:
+        raise Denied("Season announcement could not be verified.")
+    try:
+        old = await ch.fetch_message(message)
+        if (old.author.id != guild.me.id or not old.embeds or
+                (old.embeds[0].description or "").partition("\n")[0] != "## PCL patch notes · v0.1.0"):
+            raise Denied("Unexpected original announcement.")
+        await old.delete()
+    except discord.NotFound as exc:
+        if exc.code != 10008:
+            raise
 
 
 async def process(guild):
     state, _ = await asyncio.to_thread(db.state, guild.id, "tick")
     if not state["active"]:
         return
-    try:
-        await verify_first_recap(guild, state)
-    except (discord.NotFound, Denied) as exc:
-        logging.warning("Dev Hour original recap unavailable (%s)", type(exc).__name__)
-    except Exception as exc:
-        logging.warning("Dev Hour original recap check deferred (%s)", type(exc).__name__)
     for _ in range(10):
         row = await asyncio.to_thread(db.claim, guild.id)
         if not row:
             break
+        mid = None
         try:
             mid = await asyncio.wait_for(deliver(guild, row), 90)
+            await asyncio.wait_for(retire_original(guild, row, mid), 45)
         except Exception as exc:
-            await asyncio.to_thread(db.finish, row, error=type(exc).__name__)
+            await asyncio.to_thread(db.finish, row, message=mid, error=type(exc).__name__)
         else:
             await asyncio.to_thread(db.finish, row, message=mid)
 
