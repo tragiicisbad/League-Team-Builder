@@ -128,6 +128,24 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
 
+    async def test_verify_original_recap_is_edit_only(self):
+        old = discord.Embed(description="## PCL patch notes · v0.1.0\nOld release")
+        msg = NS(id=55, author=self.guild.me, embeds=[old], edit=AsyncMock())
+        self.channel.fetch_message = AsyncMock(return_value=msg)
+        notes = db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8"))
+        with patch.object(ui, "FIRST_RECAP", (1, 12, 55)), patch.object(ui, "_recap_checked", False), \
+                patch.object(db, "deployed_notes", return_value=notes):
+            await ui.verify_first_recap(self.guild, db.defaults())
+            self.channel.fetch_message.assert_not_called()
+            await ui.verify_first_recap(self.guild, config())
+            await ui.verify_first_recap(self.guild, config())
+        self.channel.fetch_message.assert_awaited_once_with(55)
+        msg.edit.assert_awaited_once()
+        body = msg.edit.call_args.kwargs["embed"].description
+        self.assertIn("Signup tickets", body)
+        self.assertNotIn("cxal-dev", body)
+        self.channel.send.assert_not_awaited()
+
     def shortcut(self):
         i = NS(guild=self.guild, guild_id=1, response=AsyncMock(), followup=AsyncMock(),
                user=NS(id=77, bot=False, roles=[NS(name="Verified")]))
