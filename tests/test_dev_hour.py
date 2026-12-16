@@ -128,6 +128,34 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
 
+    async def test_credit_edit_preserves_message_and_recovers(self):
+        original = discord.Embed(description=db.SEASON_START).set_footer(text="Original")
+        msg = NS(id=55, author=self.guild.me, embeds=[original], edit=AsyncMock())
+        self.channel.fetch_message = AsyncMock(return_value=msg)
+        row = dict(self.row, key="digest-s2-1", status="automatic", message=55,
+                   body=db.SEASON_START, credit_body=db.credited_recap())
+        self.assertEqual(await ui.deliver(self.guild, row), 55)
+        args = msg.edit.await_args.kwargs
+        self.assertEqual(set(args), {"embed", "allowed_mentions"})
+        self.assertEqual(args["allowed_mentions"].to_dict()["parse"], [])
+        self.assertEqual(args["embed"].footer.text, "Original")
+        self.assertEqual(args["embed"].description, db.credited_recap())
+        msg.embeds = [args["embed"]]
+        self.assertEqual(await ui.deliver(self.guild, row), 55)
+        msg.edit.assert_awaited_once()
+        msg.embeds = [discord.Embed(description=db.SEASON_START + " changed")]
+        with self.assertRaises(Denied):
+            await ui.deliver(self.guild, row)
+        msg.embeds = [original]
+        msg.author = NS(id=123)
+        with self.assertRaises(Denied):
+            await ui.deliver(self.guild, row)
+        for invalid in (dict(row, message=None), dict(row, status="approved"), dict(row, key="poll-1")):
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, invalid)
+        msg.edit.assert_awaited_once()
+        self.channel.send.assert_not_awaited()
+
     async def test_only_retire_original_after_verified_repost(self):
         old = NS(author=self.guild.me, embeds=[discord.Embed(description="## PCL patch notes · v0.1.0")],
                  delete=AsyncMock())
@@ -272,7 +300,7 @@ class LiveReleaseTests(unittest.TestCase):
         self.assertNotIn("Choose a lane", c.execute.call_args.args[1][3])
 
     def test_title_fallback_and_no_leaks(self):
-        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats"))
+        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats — Developed by cxal"))
         for text in ["skip", "send @everyone", "<@123>", "https://example.org", "x"*181]:
             self.assertFalse(self.notes("- Public — " + text))
         with self.assertRaises(ValueError):
@@ -306,7 +334,7 @@ class LiveReleaseTests(unittest.TestCase):
             db.deployed_notes.cache_clear()
             self.assertTrue(db.deployed_notes())
 
-    def test_all_three_developers_and_no_public_credits(self):
+    def test_automatic_changes_credit_discord_names(self):
         blocks = []
         for task, user, note in [("cxal-feature", "cxal-dev", "Captain bidding"),
                                  ("john-tickets", "tragiicisbad", "Signup tickets"),
@@ -316,10 +344,34 @@ class LiveReleaseTests(unittest.TestCase):
         db.auto_release(c, 123, state, db.parse_notes("".join(blocks) + self.boundary))
         c.execute.assert_called_once()
         body = c.execute.call_args.args[1][3]
-        for note in ("Captain bidding", "Signup tickets", "Shared rank role"):
-            self.assertEqual(body.count(note), 1)
-        for user in ("cxal-dev", "70xrightt", "tragiicisbad"):
-            self.assertNotIn(user, body)
+        for note, name in [("Captain bidding", "cxal"), ("Signup tickets", "tragiic"),
+                           ("Shared rank role", "70xrightt")]:
+            self.assertEqual(body.count(f"{note} — Developed by {name}"), 1)
+        for text in ("cxal-dev", "tragiicisbad", "@"):
+            self.assertNotIn(text, body)
+
+    def test_only_recognized_author_gets_credit(self):
+        header = "## 2026-12-17 — cxal-new-01 — Update\n"
+        lines = "- Public - First\n- Public - Second\n"
+        for by in ("", "- By - @unknown", "- By - @cxal-dev-extra",
+                   "- By - @unknown / @cxal-dev", "- By - @everyone"):
+            notes = db.parse_notes(header + by + "\n" + lines + self.boundary)
+            self.assertEqual(notes[0][1], (("Feature", "First"), ("Feature", "Second")))
+        by = "- By - @TRAGIICISBAD • private metadata @everyone\n"
+        notes = db.parse_notes(header + by + lines + self.boundary)
+        self.assertEqual(notes[0][1], tuple(
+            ("Feature", f"{line} — Developed by tragiic") for line in ("First", "Second")
+        ))
+
+    def test_history_matching_and_ambiguous_lines(self):
+        notes = self.notes("- Public - First\n- Public - Shared")
+        other = self.notes("- Public - Shared")[0][1][0][1].replace("cxal", "tragiic")
+        credits = db.historical_credits(notes + (("other", (("Feature", other),)),))
+        self.assertEqual(credits, {"• First": "• First — Developed by cxal"})
+        recap = db.credited_recap()
+        self.assertEqual(recap.count("Developed by"), db.SEASON_START.count("• "))
+        self.assertIn("tragiic & 70xrightt", recap)
+        self.assertLessEqual(len(recap.encode("utf-16-le")), 8192)
 
     def test_manual_credits_stay_private(self):
         s = config()

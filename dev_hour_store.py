@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS dev_hour_posts (
  created timestamptz NOT NULL DEFAULT now(), attempted boolean DEFAULT false,
  due timestamptz DEFAULT now(), error text, attempts int DEFAULT 0,
  PRIMARY KEY (guild,key));
+ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS credit_body text;
 ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS shortcuts text[] NOT NULL DEFAULT '{}';
 """
 
@@ -197,6 +198,20 @@ def deployed_notes():
     return parse_notes((Path(__file__).parent / "team" / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
+# Only these public display names may leave the changelog's By field.
+DISCORD_CREDITS = {
+    "cxal-dev": "cxal",
+    "tragiicisbad": "tragiic",
+    "70xrightt": "70xrightt",
+}
+
+
+def developer_credit(body):
+    author = re.search(r"(?im)^- By[ \t]+[—–-][ \t]+@([a-z0-9-]+)(?=\s|$)", body)
+    name = DISCORD_CREDITS.get(author[1].lower()) if author else None
+    return f" — Developed by {name}" if name else ""
+
+
 def parse_notes(text):
     """Read newest-first changelog entries above the last pre-rollout release."""
     entries = []
@@ -233,7 +248,8 @@ def parse_notes(text):
                 line) for line in copy):
             continue
         kind = "Fix" if re.search(r"(?i)\b(fix|fixes|repair|restore)\b", title) else "Feature"
-        entries.append((key, tuple((kind, line) for line in copy)))
+        credit = developer_credit(body)
+        entries.append((key, tuple((kind, line + credit) for line in copy)))
     # A missing history boundary must never replay the historic changelog.
     raise ValueError("Missing Dev Hour release boundary")
 
@@ -269,12 +285,80 @@ December 14–16
 • Future patches get their own posts so you can scroll back through the season."""
 
 
+# The first recap combined multiple tasks under one editor. Match its frozen
+# text only. In particular john-tickets-20 and rating-sync share one bullet.
+RECAP_AUTHORS = {
+    "Two games": "cxal",
+    "Use the queue": "70xrightt & cxal",
+    "Spectators": "cxal",
+    "Check #match-history": "70xrightt",
+    "Bidding starts": "cxal",
+    "Earn 5 coins": "cxal",
+    "Draft cards": "cxal",
+    "Browse the live": "cxal",
+    "Open **My Profile**": "70xrightt & cxal",
+    "Seasonal titles": "70xrightt",
+    "Signup tickets": "70xrightt",
+    "Master+ verified": "cxal & 70xrightt",
+    "Everyone above": "70xrightt",
+    "Fixed ticket channel": "tragiic & 70xrightt",
+    "Browse the command": "70xrightt & cxal",
+    "Future patches": "cxal",
+}
+
+
+def credited_recap():
+    lines = []
+    for line in SEASON_START.splitlines():
+        for prefix, names in RECAP_AUTHORS.items():
+            if line.startswith("• " + prefix):
+                line += " — Developed by " + names
+                break
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def historical_credits(notes):
+    # Only use unambiguous, exact rendered lines from automatic releases.
+    candidates = {}
+    for key, changes in notes:
+        if key == "cxal-auto-releases-01":
+            continue  # The launch roundup was compiled by a single editor.
+        for _, text in changes:
+            original, _, name = text.rpartition(" — Developed by ")
+            known = name in DISCORD_CREDITS.values()
+            line = "• " + clean(original if known else text)
+            candidates.setdefault(line, set()).add("• " + clean(text))
+    return {line: next(iter(options)) for line, options in candidates.items() if len(options) == 1}
+
+
+def queue_credits(c, guild, s, notes):
+    if not notes or s.get("credits_backfilled"):
+        return
+    credits = historical_credits(notes)
+    posts = c.execute("""SELECT key,body FROM dev_hour_posts
+        WHERE guild=%s AND status='automatic' AND key LIKE 'digest-%%'
+          AND message IS NOT NULL AND message<>%s AND due IS NULL AND error IS NULL
+        FOR UPDATE""", (guild, FIRST_RECAP[2])).fetchall()
+    for post in posts:
+        old = post["body"]
+        if post["key"] == "digest-s2-1" and old == SEASON_START:
+            updated = credited_recap()
+        else:
+            updated = "\n".join(credits.get(line, line) for line in old.split("\n"))
+        if updated != old and len(updated.encode("utf-16-le")) <= 8192:
+            c.execute("""UPDATE dev_hour_posts SET credit_body=%s,due=now()
+                         WHERE guild=%s AND key=%s""", (updated, guild, post["key"]))
+    s["credits_backfilled"] = True
+    s["revision"] += 1
+
+
 def start_season(c, guild, s, notes):
     gid, channel, _ = FIRST_RECAP
     if (guild != gid or s.get("channel") != channel or "season_patch" in s
             or "cxal-auto-releases-01" not in dict(notes)):
         return
-    enqueue(c, guild, dict(s, role=None), "digest-s2-1", SEASON_START, "automatic", SHORTCUTS)
+    enqueue(c, guild, dict(s, role=None), "digest-s2-1", credited_recap(), "automatic", SHORTCUTS)
     s["season_patch"] = 1
     s["posted_releases"] = sorted(set(s.get("posted_releases", ())) | {"cxal-auto-releases-01"})
     s["revision"] += 1
@@ -328,6 +412,7 @@ def state(g, action="read", revision=None, actor=None, args=()):
             except (OSError, ValueError) as exc:
                 logging.warning("Dev Hour release file unavailable (%s)", type(exc).__name__)
             else:
+                queue_credits(c, g, s, notes)
                 start_season(c, g, s, notes)
                 auto_release(c, g, s, notes)
         if action not in ("read", "tick"):
@@ -373,6 +458,11 @@ def claim(g):
 
 def finish(row, message=None, error=None):
     with tx() as c:
+        if row.get("credit_body") and not error:
+            c.execute("""UPDATE dev_hour_posts SET body=credit_body,credit_body=NULL,due=NULL,error=NULL
+                         WHERE guild=%s AND key=%s AND attempts=%s AND message=%s AND credit_body IS NOT NULL""",
+                      (row["guild"], row["key"], row["attempts"] + 1, message))
+            return
         # If a decision changed during the send, keep the ID and queue the newer edit.
         c.execute("""UPDATE dev_hour_posts SET message=coalesce(%s,message),error=%s,
             due=CASE WHEN status<>%s THEN now() WHEN %s::boolean
