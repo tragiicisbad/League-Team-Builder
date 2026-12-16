@@ -38,7 +38,8 @@ assert.match(ids.get('queue-display').textContent, /Bob/);
 assert.match(ids.get('queue-display').textContent, /9 spots open/);
 run('renderVoice({channels:[],queue:{state:"Ready check",capacity:10,players:[],waitlist:[]}})');
 assert.equal(ids.get('queue-state').textContent, 'Ready check');
-const row = {name:'Alice',rank:'Gold IV',rating:1200,role:'Overall',wins:2,losses:1,games:3};
+const row = {name:'Alice',rank:'Gold IV',rating:1200,role:'Overall',wins:2,losses:1,games:3,
+  preferred_roles:['Top','Mid'],opgg_url:'https://op.gg/lol/summoners/na/Example-NA1',solo_rank:'Diamond III'};
 const season = run('season');
 const games = [false,true,true,false,false,true,true,true,true,true,true].map(won=>({won}));
 assert.equal(season.series(games,'rate').at(-1),80);
@@ -74,6 +75,15 @@ async function testBoard() {
   assert.equal(ids.get('board-content').hidden,false);
   assert.match(ids.get('rows').textContent,/Alice/);
   assert.match(ids.get('rows').textContent,/66.7%/);
+  const cells = ids.get('rows').children[1].children;
+  assert.equal(cells[1].children[0].children[0].src,'/static/rank-gold.png');
+  const pair = cells[2].children[0].children;
+  assert.equal(pair[0].alt,'Top');
+  assert.equal(pair[1].textContent,'/');
+  assert.equal(pair[2].alt,'Mid');
+  assert.equal(cells[5].children[0].textContent,'Diamond III');
+  assert.equal(cells[5].children[0].href,row.opgg_url);
+  assert.equal(cells[5].children[0].rel,'noopener noreferrer');
   assert.match(ids.get('duel').textContent,/Bob/);
   ids.get('search').value='bob';
   ids.get('search').oninput();
