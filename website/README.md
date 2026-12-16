@@ -95,3 +95,16 @@ linked Solo/Duo rank opens the correct profile on desktop and mobile.
 Riot image sources for the local PNG files
 - https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip
 - https://static.developer.riotgames.com/docs/lol/ranked-positions.zip
+
+## Season selector
+
+The leaderboard opens on Current season. Season 1 uses archived closing
+ratings, preferences and overall counters. Lane records require recoverable
+assignments in the same archive. Current membership, public profile consent
+and approved OP.GG links still apply. Solo/Duo is always current. Captain
+standings remain current only. My season stays on the current season.
+
+The member endpoint accepts season=1 or season=current. Resolve Season 1
+by guild rollover receipt or a unique legacy Season 1 label. A missing,
+ambiguous or duplicate archive returns 404 without substituting live data.
+No migration, import or new environment settings are required.
