@@ -69,12 +69,12 @@ async def owned(channel, message_id):
 _publication = asyncio.Lock()
 
 
-async def render(channel, match, mid, embed, controller=None, *, reopen=False):
+async def render(channel, match, mid, embed, controller=None, *, reopen=False, series=None):
     async with _publication:
-        return await _render(channel, match, mid, embed, controller, reopen)
+        return await _render(channel, match, mid, embed, controller, reopen, series)
 
 
-async def _render(channel, match, mid, embed, controller, reopen):
+async def _render(channel, match, mid, embed, controller, reopen, series):
     """Adopt a lost send by identity, and always finalize the same post in place."""
     marker = f"PCL result {match}"
     message = await owned(channel, mid)
@@ -88,12 +88,14 @@ async def _render(channel, match, mid, embed, controller, reopen):
     if message:
         if not pcl_ui.marked(message, marker):
             raise ValueError("Saved result post belongs to a different match")
-        if match_history_ui.completed(message, marker) and not reopen:
+        if match_history_ui.completed(message, marker) and not reopen and not series:
             if controller:
                 raise ValueError("Result already recorded")
             return message
-    payload = match_history_ui.payload(embed, controller, marker=marker, edit=bool(message))
+    payload = match_history_ui.payload(embed, controller, marker=marker, edit=bool(message), series=series)
     if message:
+        if series and pcl_ui.current(message,payload["view"]):
+            return message
         await message.edit(**payload)
         return message
     return await channel.send(nonce=f'pcl:{match}', **payload)

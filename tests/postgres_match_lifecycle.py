@@ -44,6 +44,11 @@ def idle(server):
 async def simulate():
     with patch.object(commands.Bot, "run"), patch("dotenv.load_dotenv"):
         import bot as app
+    import rematch_discord
+    import rematch_store
+
+    # Exercise existing queue behaviour with rematches explicitly disabled.
+    rematch_store.transaction(rematch_store.configure,42,99,98,False,2,(True,2))
     server = Server()
     queues, history = server.context(server.queues), server.context(server.history)
     client = NS(
@@ -67,6 +72,7 @@ async def simulate():
         patch.multiple(
             app,
             bot=client,
+            rematch_service=rematch_discord.Service(app),
             membership_guild_id=lambda: 42,
             sync_member_rank_role=AsyncMock(),
             update_winrate_channel=AsyncMock(),
@@ -100,6 +106,7 @@ async def simulate():
             await app.QueueLauncherView().start_selected(launch, queue)
             assert app.queue_message_id and app.active_queue_type == queue
             if mode == "test":
+                rematch_store.transaction(rematch_store.configure,42,99,99,True,2,(False,2))
                 assert app.fill_queue_with_test_players() == 10
             else:
                 app.player_queue.update({uid: db.get_player(uid) for uid in ids})
@@ -250,6 +257,8 @@ async def simulate():
                 assert ("Recorded automatically" if mode == "riot" else "Recorded by <@99>") in result
                 if mode == "test":
                     assert "no ratings changed" in result
+                    assert not rematch_store.transaction(rematch_store.pending,42)
+                    rematch_store.transaction(rematch_store.configure,42,99,100,False,2,(True,2))
                 else:
                     assert result.count(chr(96) + "+") == result.count(chr(96) + "-") == 5
             assert old not in server.queues.posts

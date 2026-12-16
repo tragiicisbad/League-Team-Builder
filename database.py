@@ -286,6 +286,8 @@ def setup_database():
     setup_approved_profiles(cursor)
     from seasonal_title_storage import setup as setup_titles
     setup_titles(cursor)
+    import rematch_store
+    rematch_store.setup(cursor)
     import wrapped_store
     wrapped_store.setup(cursor)
     import season_management
@@ -536,6 +538,8 @@ def full_season_rollover(*, gid, members, token, actor):
         board = plan["board"]
         name = board["name"]
         stamp = conn.execute("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US')").fetchone()[0]
+        import rematch_store
+        rematch_store.transition(conn, gid)
         with _rollover_step("titles and placements"):
             titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
             wrapped_store.places(conn, name, stamp, gid, members)

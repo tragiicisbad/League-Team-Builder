@@ -94,7 +94,7 @@ setqueuetime|Set the active queue duration.|90m
 lockqueue|Lock the active queue.
 unlockqueue|Unlock the queue.
 teams|Ready check or generate teams. No staff check.
-swap|Swap two players in the same match. Refund its bets.|@blue @red
+swap|Swap players outside rematches. Refund the match’s bets.|@blue @red
 result|Reply to the game's #match-history post with the winning side.|blue|red
 """)
     group("bot", "Player Management", STAFF, """
