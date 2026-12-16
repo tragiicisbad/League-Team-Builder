@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## cxal-web-season-one-01 - Season 1 website standings
-- Owner and branch - @cxal-dev / cxal-dev/cxal-web-season-one-01
-- Status and last update - In progress, 2026-12-16
-- Scope - PCL-5a6e69aa. Verified website leaderboard, archived overall and lane stats, charts, website_standings.py, website files and tests. Read only.
-- Handoff - Stack on #173. Keep current season default and verify archive availability after deployment.

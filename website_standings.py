@@ -1,4 +1,4 @@
-"""Read-only, Verified-member view of the current Discord leaderboard."""
+"""Read-only, Verified-member view of current and archived PCL standings."""
 import asyncio
 from datetime import datetime
 import logging
@@ -39,6 +39,72 @@ def _rows(scope, role):
                 changes[uid] = delta
             preferences[uid] = [lane for lane in (primary, secondary) if lane in (*ROLES, "Fill")]
     return entries, changes, preferences, approved_profile_urls(ids)
+
+
+def _archived_rows(scope, role):
+    """Read one completed archive. Never substitute live ratings or combine resets."""
+    column = ("rating", "top_rating", "jungle_rating", "mid_rating",
+              "adc_rating", "support_rating")[board.ROLES.index(role)]
+    with connect() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        # A rollover receipt survives custom season names. Legacy archives may
+        # lack a receipt, so accept only an unambiguous Season 1 label there.
+        archives = conn.execute("""
+            SELECT h.season_name, h.archived_at, r.detail, r.guild,
+                   count(*), count(DISTINCT h.discord_id)
+            FROM season_player_history h
+            LEFT JOIN title_seasons t ON t.name=h.season_name AND t.archived=h.archived_at
+            LEFT JOIN season_receipts r ON r.season=t.id
+            WHERE h.archived_at<>'' AND (t.id IS NULL OR t.finalized IS NOT NULL)
+            GROUP BY h.season_name, h.archived_at, r.detail, r.guild
+        """).fetchall()
+        candidates = []
+        for name, stamp, detail, guild, total, unique in archives:
+            if guild is not None and guild != scope[0]:
+                continue
+            number = (detail or {}).get("ending", {}).get("number")
+            if number == 1 or (number is None and re.fullmatch(
+                    r"(?:pcl[ -]+)?s(?:eason)? *0?1", name.strip(), re.I)):
+                candidates.append((name, stamp, total == unique))
+        if len(candidates) != 1 or not candidates[0][2]:
+            return None
+        name, stamp, _ = candidates[0]
+        players = conn.execute(f"""
+            SELECT p.discord_id, p.name, h.{column}, h.wins, h.losses,
+                   CASE WHEN p.public_history THEN p.pcl_profile_key END,
+                   h.season_rating_change, h.primary_role, h.secondary_role
+            FROM season_player_history h JOIN players p ON p.discord_id=h.discord_id
+            WHERE h.season_name=%s AND h.archived_at=%s AND {SEASONAL_PLAYER}
+              AND h.{column} IS NOT NULL AND h.wins>=0 AND h.losses>=0
+        """, (name, stamp, *scope)).fetchall()
+        records = {}
+        if role != "Overall":
+            matches = conn.execute("""
+                SELECT m.original_match_id, m.date_played, lower(m.winner), m.season_name,
+                       m.archived_at, m.relationship_ids, m.relationship_roles, m.relationship_mode,
+                       m.blue_team, m.red_team, -m.id, l.fingerprint, l.identities, l.provenance
+                FROM season_match_history m LEFT JOIN history_links l ON l.archive_id=m.id
+                WHERE m.season_name=%s AND m.archived_at=%s
+            """, (name, stamp)).fetchall()
+            evidence = (tournament_evidence(conn, None)
+                        if any(m[5] is None and m[7] is None for m in matches) else {})
+            for _, _, game, _, _ in resolve(matches, evidence):
+                if game:
+                    for index, (uid, lane) in enumerate(zip(game.ids, game.roles)):
+                        if lane == role:
+                            records.setdefault(uid, Record()).add((index < 5) == (game.winner == "blue"))
+    entries, changes, preferences = [], {}, {}
+    for uid, player, rating, wins, losses, token, delta, primary, secondary in players:
+        if role == "Overall":
+            changes[uid] = delta
+        elif uid in records:
+            wins, losses = records[uid].wins, records[uid].losses
+        else:
+            continue
+        preferences[uid] = [lane for lane in (primary, secondary) if lane in (*ROLES, "Fill")]
+        entries.append(board.Entry(uid, player, rating, wins, losses, token, role))
+    entries = board.ranked(entries, board.Filters(board=role, minimum=1))
+    return entries, changes, preferences, approved_profile_urls([e.uid for e in entries])
 
 
 def _player(entry, viewer, role, changes, preferences, profiles, ranks):
@@ -188,6 +254,9 @@ def member_standings(auth, profile_scope, *, personal=False):
 
     async def handle(req):
         role = req.query.get("role", "Overall")
+        period = req.query.get("season", "current")
+        if period not in ("current", "1") or (period == "1" and role == "Captains"):
+            return hidden(400)
         if (personal and req.query) or role not in board.ROLES + ("Captains",):
             return hidden(400)
         if not auth.configured or not profile_scope:
@@ -206,7 +275,10 @@ def member_standings(auth, profile_scope, *, personal=False):
                     if season is None:
                         return hidden(403)
                 else:
-                    entries, changes, preferences, profiles = await asyncio.to_thread(_rows, scope, role)
+                    result = await asyncio.to_thread(_archived_rows if period == "1" else _rows, scope, role)
+                    if result is None:
+                        return hidden(404)
+                    entries, changes, preferences, profiles = result
                     profiles, ranks = await solo.read(profiles)
             # Discord roles can change while a long lane query is running.
             verified = set(profile_scope()[2])
@@ -218,7 +290,7 @@ def member_standings(auth, profile_scope, *, personal=False):
                 return web.json_response(payload, headers=HEADERS)
             players = [_player(entry, viewer, role, changes, preferences, profiles, ranks)
                        for entry in entries if entry.uid in verified]
-            return web.json_response({"stats_hidden": False, "role": role,
+            return web.json_response({"stats_hidden": False, "role": role, "season": period,
                                       "leaderboard": players}, headers=HEADERS)
         except Changed:
             return hidden(503)

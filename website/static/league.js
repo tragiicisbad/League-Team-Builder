@@ -1,4 +1,4 @@
-// Current-season PCL standings. Only the verified member endpoint supplies player rows.
+// Current and archived PCL standings. Only the verified member endpoint supplies player rows.
 const league = (() => {
   const el = id => document.getElementById(id);
   const make = (tag, value, cls) => {
@@ -37,6 +37,7 @@ const league = (() => {
     if (type === 'profile') return /^\/players\/[a-f0-9]{32}$/.test(target) ? target : null;
     return /^https:\/\/(www\.)?op\.gg\/lol\/summoners\/[a-z]+\/[^/?#\s]+$/i.test(target) ? target : null;
   }
+  let period = 'current';
   let chartVisible = true;
   let role = 'Overall', sort = 'rating', descending = true, chart = 'performance';
   let current = [], eligible = [], left = null, right = null, tierFilter = -1;
@@ -69,15 +70,16 @@ const league = (() => {
     loading = true;
     if (!current.length) notice('Checking standings', 'Looking up your PCL membership…');
     try {
-      const response = await fetch('/api/member-standings?role=' + role,
+      const response = await fetch('/api/member-standings?role=' + role + (period === '1' ? '&season=1' : ''),
         {cache:'no-store', credentials:'same-origin', signal:AbortSignal.timeout(12000)});
       const payload = response.ok ? await response.json() : null;
       if (serial !== request) return;
-      const rows = records(payload,role);
+      const rows = (payload?.season ?? 'current') === period ? records(payload,role) : null;
       if (!rows) {
         reset();
         if (response.status === 401) notice('See where you stand', 'Sign in with Discord to explore the PCL leaderboard, compare players and filter results by role.', true);
         else if (response.status === 403) notice('Verified members only', 'Complete verification in the PCL Discord server, then try again.', false, true);
+        else if (period === '1' && response.status === 404) notice('Season 1 archive unavailable', 'Choose Current season to return to live standings.', false, true);
         else notice('Standings unavailable', 'The league could not confirm this board. No player data is displayed.', false, true);
         return;
       }
@@ -97,9 +99,25 @@ const league = (() => {
       notice('Connection interrupted', 'The board will check again automatically.', false, true);
     } finally {if (serial === request) loading = false;}
   }
+  function setPeriod(next) {
+    if (next === period) return;
+    period = next;
+    const past = next === '1';
+    el('season-current').setAttribute('aria-pressed', String(!past));
+    el('season-one').setAttribute('aria-pressed', String(past));
+    el('season-label').textContent = past ? 'Season 1' : 'Current season';
+    el('solo-heading').textContent = past ? 'Solo/Duo now' : 'Solo/Duo';
+    el('archive-note').hidden = !past;
+    for (const button of el('lanes').querySelectorAll('button')) {
+      if (button.dataset.lane === 'Captains') button.hidden = past;
+    }
+    if (past && role === 'Captains') return setRole('Overall');
+    reset();
+    refresh();
+  }
   let regularMinimum;
   function setRole(choice) {
-    if (choice === role || !roles.includes(choice)) return;
+    if (choice === role || !roles.includes(choice) || (period === '1' && choice === 'Captains')) return;
     const captain = choice === 'Captains';
     if (captain) {
       regularMinimum = el('qualify').value;
@@ -140,7 +158,7 @@ const league = (() => {
         ['Best win rate', best, wr(best)],
         ['Most games', most, number(most.games) + ' games']
       ];
-      if (points && points.season_change > 0 && role === 'Overall') metrics.push(['Top climber', points, signed(points.season_change) + ' this season']);
+      if (points && points.season_change > 0 && role === 'Overall') metrics.push(['Top climber', points, signed(points.season_change) + (period === '1' ? ' in Season 1' : ' this season')]);
       for (const [title,p,value] of metrics) {
         const tile = make('button',null,'metric');
         tile.append(make('small',title), make('strong',p.name), make('span',value));
@@ -230,7 +248,7 @@ const league = (() => {
         button.onclick = () => {choose(p);plot.children[i].focus({preventScroll:true});};
         plot.append(button);
       });
-      note.append(make('span','Largest changes in PCL rating this season'));
+      note.append(make('span',period === '1' ? 'Largest changes in Season 1' : 'Largest changes in PCL rating this season'));
       return;
     }
     if (chart === 'ranks') {
@@ -396,7 +414,9 @@ const league = (() => {
     el('board-count').textContent = n + (n === 1?' player':' players') + ' · ' + (role==='Overall'?'All roles':role==='Captains'?'Captain games only':label(role)+' games only');
     el('no-players').hidden = n>0;
     el('ladder').hidden = !n;
-    el('no-players').textContent = !eligible.length ? 'No players meet this game minimum. Try a different role or fewer games.' : 'No players match your filters.';
+    el('no-players').textContent = period === '1' && !current.length
+      ? 'No verified Season 1 records for this view. Try Overall or Current season.'
+      : !eligible.length ? 'No players meet this game minimum. Try a different role or fewer games.' : 'No players match your filters.';
   }
   function showNotes(notes) {
     const list = el('patch-list');
@@ -453,6 +473,8 @@ const league = (() => {
   function init() {
     season.init();
     el('lanes').querySelectorAll('button').forEach(b=>b.onclick=()=>setRole(b.dataset.lane));
+    el('season-current').onclick = () => setPeriod('current');
+    el('season-one').onclick = () => setPeriod('1');
     el('qualify').onchange = () => {tierFilter=-1;render();};
     el('search').oninput = drawTable;
     el('board-retry').onclick = refresh;

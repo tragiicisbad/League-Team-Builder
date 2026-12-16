@@ -115,6 +115,25 @@ async function testBoard() {
   assert.equal(ids.get('rows').children.length,0);
   assert.equal(ids.get('insights').hidden,true);
   ids.get('qualify').value='1';ids.get('qualify').onchange();
+  let late;
+  context.fetch = () => new Promise(resolve => { late = resolve; });
+  const oldRequest = board.refresh();
+  context.fetch = async url => {
+    assert.match(url, /season=1/);
+    return reply({...payload,season:'1',leaderboard:[{...row,name:'Archive'}]});
+  };
+  ids.get('season-one').onclick();
+  await complete();
+  late(reply(payload));
+  await oldRequest;
+  assert.equal(captain.hidden,true);
+  assert.match(ids.get('rows').textContent,/Archive/);
+  assert.doesNotMatch(ids.get('rows').textContent,/Alice/);
+  context.fetch = async () => reply(payload);
+  ids.get('season-current').onclick();
+  await complete();
+  assert.equal(captain.hidden,false);
+  assert.match(ids.get('rows').textContent,/Alice/);
   let respond;
   context.fetch=()=>new Promise(resolve=>{respond=resolve;});
   const pending=board.refresh();

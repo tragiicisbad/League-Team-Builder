@@ -379,3 +379,15 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
   color: #ffda77;
 }
 #plot-dist[hidden] { display:none; }
+
+#season-picker { display:flex; padding:4px; gap:3px; border:1px solid #75aaba66; background:#091727ee; border-radius:11px; }
+#season-picker button { font:inherit; font-size:13px; font-weight:700; padding:10px 14px; border-radius:7px; color:#b7cddd; }
+#season-picker button:hover { background:#234052; }
+#season-picker button[aria-pressed=true] { background:var(--aqua); color:#081721; }
+@media(max-width:760px) {
+  #standings-page .league-banner { align-items:flex-start; flex-direction:column; gap:14px; padding:20px 16px 42px; }
+  #season-picker button { padding:9px 11px; }
+}
+
+#lanes button[hidden] { display:none; }
+#archive-note { margin:12px 0; line-height:1.5; }

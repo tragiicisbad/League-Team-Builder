@@ -33,6 +33,20 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
             self.assertEqual(data, {"stats_hidden": True, "leaderboard": []})
         return data
 
+    async def test_archive_filters_and_authentication(self):
+        with patch.object(standings, "_archived_rows", return_value=None) as archive:
+            await self.request(400, season="2")
+            await self.request(400, season="1", role="Captains")
+            self.auth.current.return_value = None
+            await self.request(401, season="1")
+            archive.assert_not_called()
+            self.auth.current.return_value = ("12", "", "")
+            await self.request(404, season="1")
+            self.scope.side_effect = [(1, 1, [12]), (1, 1, [])]
+            archive.return_value = ([], {}, {}, {})
+            await self.request(403, season="1")
+        self.read.assert_not_called()
+
     async def test_captain_board_uses_only_verified_records_and_separate_metric(self):
         self.read.return_value = [Entry(12, "A", 1030, 1, 0), Entry(99, "B", 970, 0, 1)]
         data = await self.request(role="Captains")
@@ -233,6 +247,42 @@ class MySeasonTests(IsolatedAsyncioTestCase):
         if status != 200:
             self.assertEqual(data, {"stats_hidden": True, "matches": [], "roles": []})
         return data
+
+    def archive(self):
+        self.db.executescript("""
+            CREATE TABLE title_seasons(id TEXT, name TEXT, archived TEXT, finalized TEXT);
+            CREATE TABLE season_receipts(season TEXT, guild INTEGER, detail TEXT);
+            CREATE TABLE season_player_history AS SELECT discord_id, rating, top_rating,
+                wins, losses, season_rating_change, 'Top' AS primary_role, 'Mid' AS secondary_role,
+                'Season 1' AS season_name, 'stamp' AS archived_at FROM players;
+            UPDATE season_player_history SET wins=1, losses=0, rating=1500, top_rating=1375;
+            ALTER TABLE history_links ADD COLUMN archive_id INTEGER;
+            CREATE TABLE season_match_history AS SELECT *, id AS original_match_id,
+                'Season 1' AS season_name, 'stamp' AS archived_at FROM matches;
+        """)
+        self.enterContext(patch.object(standings, "approved_profile_urls", return_value={}))
+        self.handler = standings.member_standings(self.auth, self.scope)
+
+    async def test_archive_uses_frozen_values_and_live_visibility(self):
+        self.archive()
+        data = await self.request(season="1")
+        self.assertEqual(data["season"], "1")
+        by_name = {p["name"]: p for p in data["leaderboard"]}
+        self.assertEqual(set(by_name), {f"P{i}" for i in range(11,21)} - {"P14", "P15"})
+        self.assertIsNone(by_name["P13"]["profile_url"])
+        me = by_name["P11"]
+        self.assertEqual((me["rating"], me["games"], me["preferred_roles"]), (1500, 1, ["Top", "Mid"]))
+        self.db.execute("INSERT INTO season_player_history SELECT * FROM season_player_history LIMIT 1")
+        response = await self.handler(SimpleNamespace(query={"season":"1"}))
+        self.assertEqual(response.status, 404)
+
+    async def test_archived_lane_never_counts_a_reused_live_match_id(self):
+        self.game(1, "2026-01-09 08:04", "red")
+        self.archive()
+        self.db.execute("UPDATE matches SET winner='blue'")
+        data = await self.request(season="1", role="Top")
+        self.assertEqual([(p["name"], p["rating"], p["wins"], p["losses"]) for p in data["leaderboard"]],
+                         [("P20", 1375, 1, 0)])
 
     async def test_self_only_timeline_role_records_and_anonymous_side_totals(self):
         self.game(2, "2026-01-09 08:04", "red")
