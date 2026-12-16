@@ -32,6 +32,17 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
             self.assertEqual(data, {"stats_hidden": True, "leaderboard": []})
         return data
 
+    async def test_captain_board_uses_only_verified_records_and_separate_metric(self):
+        self.read.return_value = [Entry(12, "A", 1516, 1, 0), Entry(99, "B", 1484, 0, 1)]
+        data = await self.request(role="Captains")
+        self.assertEqual(self.read.call_args.args[1], Filters(board="Captains", minimum=1))
+        self.assertEqual(len(data["leaderboard"]), 1)
+        row = data["leaderboard"][0]
+        self.assertEqual((row["rating"], row["rank"], row["season_change"]), (1516, "Captain", None))
+        self.assertNotIn("uid", row)
+        self.auth.current.return_value = None
+        await self.request(401, role="Captains")
+
     async def test_routes_and_public_endpoint_remain_separate(self):
         service = riot.TournamentService(None)
         with (patch.object(riot, "WebsiteAuth") as auth, patch.object(riot.web, "AppRunner") as runner,
@@ -141,7 +152,7 @@ class MySeasonTests(IsolatedAsyncioTestCase):
             CREATE TABLE pcl_membership(guild_id INTEGER, discord_id INTEGER, present BOOLEAN);
             CREATE TABLE pcl_return_reviews(guild_id INTEGER, discord_id INTEGER, current_cycle BOOLEAN, status TEXT);
             CREATE TABLE matches(id INTEGER, date_played TEXT, winner TEXT, relationship_ids TEXT,
-                relationship_roles TEXT, relationship_mode TEXT, blue_team TEXT, red_team TEXT);
+                relationship_roles TEXT, relationship_mode TEXT, blue_team TEXT, red_team TEXT, captain_ids TEXT, result_message_id INTEGER);
             CREATE TABLE history_links(live_id INTEGER, fingerprint TEXT, identities TEXT, provenance TEXT);
             INSERT INTO pcl_membership VALUES (1, 15, false);
             INSERT INTO pcl_return_reviews VALUES (1, 14, true, 'pending');
@@ -169,7 +180,7 @@ class MySeasonTests(IsolatedAsyncioTestCase):
     def game(self, number, date, winner, *, ids=range(11, 21), mode="open", roles=True):
         team = json.dumps(["Anonymous"] * 5)
         lanes = ["Bot", "Jungle", "Mid", "Support", "Top"] * 2
-        self.db.execute("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,NULL,NULL)",
                         (number, date, winner, json.dumps(list(ids)), json.dumps(lanes) if roles else None,
                          mode, team, team))
 

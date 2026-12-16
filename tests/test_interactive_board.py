@@ -26,7 +26,7 @@ class Storage(unittest.TestCase):
         db.executescript("""
             CREATE TABLE matches(id INTEGER PRIMARY KEY, date_played TEXT, winner TEXT,
                 relationship_ids TEXT, relationship_roles TEXT, relationship_mode TEXT,
-                blue_team TEXT, red_team TEXT);
+                blue_team TEXT, red_team TEXT, captain_ids TEXT, result_message_id INTEGER);
             CREATE TABLE history_links(live_id INTEGER, fingerprint TEXT, identities TEXT, provenance TEXT);
             CREATE TABLE players(discord_id INTEGER, name TEXT, rating INTEGER, wins INTEGER,
                 losses INTEGER, public_history BOOLEAN DEFAULT TRUE, pcl_profile_key TEXT,
