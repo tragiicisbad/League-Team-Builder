@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — bot.py, voice_access.py, voice_controls.py, staff dashboard, tests and docs.
 - Handoff — Verify unique numbers across restarts and parallel games.
+
+## 70xrightt-rollover-repair-01 — Rollover transaction and archive access
+- Owner and branch — @70xrightt • 70xrightt-rollover-repair-01
+- Status and last update — In progress • 2026-12-16
+- Scope — Season center, rollover storage and diagnostics, private archive navigation, docs and isolated tests. No game numbering or live rollover.
+- Handoff — Verify rollback and successful activation in disposable PostgreSQL.
