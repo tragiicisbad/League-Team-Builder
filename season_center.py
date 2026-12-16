@@ -13,6 +13,7 @@ from discord.ext import commands
 import command_catalog as catalog
 import database
 import pcl_ui
+import rating_sync_recovery
 import season_delivery as delivery
 import season_management as store
 import staff_dashboard_storage as staff
@@ -270,6 +271,9 @@ async def show(
         p.button("Center", lambda j: go(j), 2)
         if root.setup and screen == "Archives":
             p.button("Refresh", p.refresh, 2)
+    if screen == "Rating Sync":
+        await require(p, i)
+        return await rating_sync_recovery.panel(p, i, go, require, offset, guided, note)
     if screen == "Archives":
         return await archives(p, i, go, index, offset, admin, note)
     if screen in ("Identity", "Policy", "Successor", "Ceremony", "Summary", "Ratings"):
@@ -376,6 +380,8 @@ async def show(
             ]
         )
         if admin:
+            if plan.get("pending_ratings"):
+                p.button("Resolve Rating Sync", lambda j: go(j, "Rating Sync", guided=guided), 1)
             p.button("Setup", lambda j: go(j, "Identity"), 1)
         if guided and blocks:
             p.button("Review again", lambda j: go(j, "Identity", guided=True), 2)

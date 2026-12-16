@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-rating-sync-01 — Private readiness recovery
+- By — @70xrightt • Codex
+- Changed — Admins can inspect pending rating operations and confirm a guarded Discord retry or archive a superseded request. The original operation and outcome remain auditable. New failures include the stage.
+- Verified — 660 Python tests, compilation, diff checks and disposable PostgreSQL rating recovery, rating application and season center simulations passed. No live verification.
+- Follow-up — 70xrightt-rating-sync-acceptance-01.
+
 ## 2026-12-16 — 70xrightt-devhub-sync-01 — GitHub milestone reporting
 - By — @70xrightt • [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131)
 - Changed — Publish public engineering milestones independently of source branches. Check the signed branch history against GitHub identity, ancestry and report files. Normalized the separators on the existing draft handoff entry for board import.

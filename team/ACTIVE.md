@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-rating-sync-01 — Season readiness rating synchronization
-- Owner and branch — @70xrightt • 70xrightt-rating-sync-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Private readiness diagnostics, confirmed rating sync recovery and audit, season UI, tests and runbook.
-- Handoff — Separate from #142 game numbering. No rollover or rating recalculation.
-
 ## cxal-game-numbers-01 — Persistent game numbers
 - Owner and branch — @cxal-dev • cxal-dev/cxal-game-numbers-01
 - Status and last update — In progress • 2026-12-15

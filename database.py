@@ -269,6 +269,11 @@ def setup_database():
         operation TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""")
+    cursor.execute("""CREATE TABLE IF NOT EXISTS rating_sync_recovery (
+        operation TEXT PRIMARY KEY, guild_id BIGINT NOT NULL, discord_id BIGINT NOT NULL,
+        actor BIGINT NOT NULL, outcome TEXT NOT NULL, payload TEXT NOT NULL,
+        original_at TIMESTAMPTZ NOT NULL, resolved_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""")
     setup_approved_profiles(cursor)
     from seasonal_title_storage import setup as setup_titles
     setup_titles(cursor)

@@ -2,6 +2,17 @@
 
 Open **Staff Dashboard → Administration & Settings → Season Management**, or use **Season Statistics → Open**. Everything after the shared entry is private. The guild owner, native Discord Administrators and the designated Admin role can configure and execute a transition. Moderators can review operational status, awards, standings and archive summaries. Receipt details, delivery repairs and individual reset projections are administrative. Wrapped management still requires native Administrator.
 
+## Unfinished rating writes
+
+Run `!seasoncheck` → **Open privately** or **Season Management → Readiness → Review**. When there are pending writes, administrators can open **Resolve Rating Sync**. Review the player, original operation, staff actor, saved and current ratings, ticket state, timestamps, failure and current roles. Older failures may identify only an exception class. Current diagnostics cannot prove why a past request failed.
+
+- For a matching operation, restore missing roles, Manage Roles and bot hierarchy first. **Review recovery → Confirm recovery** retries the current rank and completes only the saved approval. If verification was originally approved, this can grant Verified and start normal ticket closure. Ticket support permissions and return restrictions still apply.
+- For a closed or missing-status ticket or a superseded snapshot, verify the current rating is correct. Confirmation checks or repairs its rank role and archives the obsolete request without applying old ratings or granting Verified. Use normal ticket review for any outstanding verification.
+- A fresh Discord Unknown Member response permits archiving the request without assigning roles. An outage, missing guild, inaccessible membership, missing registration or missing original save evidence cannot establish safe recovery. Resolve those issues before proceeding.
+- Confirmation expires after two minutes. Changed state requires a fresh review. If interrupted, reload to check Discord and the database before retrying. Recheck **Readiness** and confirm the unfinished-write blocker is absent. This action never initiates rollover.
+
+Startup adds `rating_sync_recovery` to preserve the original payload and resolution with actor and timestamps. The private activity event and pending operation transition commit together. Preserve this table on code rollback. Discord role changes are external and can survive a failed database confirmation. Never remove a pending row manually or reapply ratings just to clear readiness.
+
 ## First setup
 
 1. Deploy with the existing PCL guild, PostgreSQL and member intents. Keep the same bot identity. Give it View Channel, Send Messages and Read Message History in an existing announcements text channel. Check its rank-role hierarchy and Manage Roles for follow-up synchronization. No new role or channel is required.
