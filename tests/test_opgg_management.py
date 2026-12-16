@@ -191,7 +191,7 @@ class ManagementDiscordTests(unittest.IsolatedAsyncioTestCase):
     async def test_saved_preview_private_cancel_and_staff_revocation(self):
         tracker = management.MissingTracker(self.guild, 99, self.admin_check, "Verified")
         self.addCleanup(tracker.stop)
-        tracker.saved = {1: SavedLink("Ready", URL, 7), 2: SavedLink("No public consent recorded")}
+        tracker.saved = {1: SavedLink("Ready", URL, 7), 2: SavedLink("No matching staff review")}
         tracker.load = AsyncMock()
         tracker.render()
         self.assertEqual(tracker.publish.label, "Publish Saved OP.GG Links (1)")

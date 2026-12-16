@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — PCL-5a6e69aa. website/, read-only website routes in riot_integration.py, website data helpers, tests and docs. No Discord command changes.
 - Handoff — Review responsive standings, verified member access and delivered Dev Hour notes on a preview before merging.
-
-## 70xrightt-missingopgg-evidence-01 — Publish verified ticket profiles
-- Owner and branch — @70xrightt • 70xrightt-missingopgg-evidence-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Missing tracker eligibility and labels, catalog, tests and OP.GG management docs only.
-- Handoff — Follow-up to #162. Preserve staff confirmation and ownership safeguards.

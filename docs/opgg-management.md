@@ -1,6 +1,6 @@
 # Manage public OP.GG accounts
 
-Use a private staff channel for commands that contain profile URLs. Staff approvals make the selected link public through `!profile`, `!opgg`, and the clickable rank in Captains Draft. Confirm that the player has approved public linking and that the Riot ID and region belong to the intended account before saving.
+Use a private staff channel for commands that contain profile URLs. Staff approvals make the selected link public through `!profile`, `!opgg`, and the clickable rank in Captains Draft. Check the Riot ID and region before saving. For manual assignments and imports, confirm the player has approved public linking. The saved-link action uses the staff review rules below.
 
 | Command | Result |
 | --- | --- |
@@ -25,15 +25,15 @@ The staff activity feed receives individual approval, replacement, and removal e
 
 ## Publish saved links
 
-In the tracker DM, the green **Publish Saved OP.GG Links (X)** counts eligible players across all pages. It is disabled at zero. Review the private list, including skip reasons, then choose **Cancel** or **Confirm Publication**. Confirmation covers all preview pages. It rechecks staff access, Verified membership, registration, account ownership and the exact approved submission. Review the outcome by player. Refresh and open a new preview to retry failures.
+In the tracker DM, the green **Publish Saved OP.GG Links (X)** counts eligible players across all pages. It is disabled at zero. Review the private list, including skip reasons, then choose **Cancel** or **Confirm Publication**. Confirmation covers all preview pages. It rechecks staff access, Verified membership, registration, account ownership and the exact saved approval. Review the outcome by player. Refresh and open a new preview to retry failures.
 
-The player must have explicitly agreed to public linking for that account in this guild. Only an approved submission with consent, reviewer and review time qualifies. Ticket evidence must agree with that identity. Private evidence alone shows **No public consent recorded**. Verification and staff entry do not grant publication consent. Use the existing consent and review workflow for those players.
+The saved-link action requires no separate public consent record. A single valid profile from a staff-verified ticket qualifies when its saved rating review matches the current ticket revision and did not use a manual override. A Verified role alone or an unreviewed URL does not qualify. **No matching staff review** means the tracker could not establish that staff reviewed the current evidence.
 
-Ordinary self-service approval already publishes the link. This action covers saved approvals missing their public association, which can be rare. A subsequent removal or different public association blocks restoration. Resolve flagged, ambiguous or conflicting records separately. Only eligible canonical links appear in the review. No ticket messages are displayed. The normal public profile audit and activity feed record publications.
+If a self-service submission exists, the latest must be approved with a reviewer and review time. Pending or rejected submissions block publication even when a verified ticket exists. The player submission form is unchanged. Removed links, ownership conflicts and ambiguous accounts still require separate review. Confirmation publishes a clickable account link associated with the player. Ticket messages stay private.
 
 ### Isolated saved-link acceptance
 
-1. Use a disposable guild and database. Prepare two verified registered test members with approved, consented submissions and matching private evidence. Simulate missing associations in the fixture only, retaining approvals and their audit. Normal **Remove** records a withdrawal and must block recovery. Include a ticket-only member, pending and rejected submissions, a conflict and an already linked member.
+1. Use a disposable guild and database. Register two test players through separate signup tickets. Submit one valid OP.GG account per ticket and complete the staff rating review and verification without using **Approve Public OP.GG** or the self-service panel. Include a role-only member with unreviewed evidence, pending and rejected submissions, a conflict and an already linked member.
 2. Run `!missingopgg` as staff. Check the count and skip reasons in the DM. Open the green button and check only the two eligible URLs appear. Cancel and verify no changes.
 3. Reopen and revoke the operator’s staff access before confirming. Expect denial. Restore access and open a fresh review. Have another staff member link one candidate with `!setopgg` before confirmation. Confirm twice. Expect one new publication and a skipped existing link, no duplicate approval and a refreshed tracker with the button disabled.
 4. Check `!profile @Player`, `!opgg @Player` and an existing supported standings link after its normal refresh. Verify the activity summary, unchanged ratings, verification and history, and no private evidence in public output.
