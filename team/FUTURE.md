@@ -14,6 +14,11 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-rematch-acceptance-01 — Instant rematch staging acceptance
+- Status — Live acceptance after implementation merges
+- Goal — Validate PCL-1a79810d in an isolated Discord guild with eligible accounts.
+- Done when — Complete the [acceptance checklist](../docs/rematches.md#isolated-discord-acceptance) including parallel signups, series totals, restart, voice, settlement and rollback. Record deployment and acceptance evidence separately.
+
 #### 70xrightt-missingopgg-acceptance-01 — Saved OP.GG publication
 - Status — Live acceptance after implementation merges
 - Goal — Verify saved ticket publication without separate consent, skipped unreviewed evidence and tracker refresh after approved deployment.

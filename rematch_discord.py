@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from datetime import timedelta
 from types import SimpleNamespace
 
 import discord
@@ -130,7 +131,8 @@ def change(c, d, **updates):
 
 
 def damaged(app, d):
-    return any(
+    joins = getattr(getattr(app, "rematch_service", None), "joins", {})
+    return store.overlaps(d, joins) or any(
         p[0] in app.player_queue
         or p[0] in app.waitlist_queue
         or app.in_active_game(p[0])
@@ -226,6 +228,11 @@ def install_game(app, d, game, where):
         state.update(game)
     with app.connect() as c:
         c.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        checkpoint = c.execute(
+            "SELECT payload FROM bot_queue_state WHERE id=1 FOR UPDATE"
+        ).fetchone()
+        if not checkpoint or checkpoint[0] != app.last_queue_snapshot:
+            return False
         row = current(c, d)
         if not row or store.expired(c, row):
             return False
@@ -265,6 +272,20 @@ class Service:
         self.wake = asyncio.Event()
         self.task = None
         self.next_probe = {}
+        self.joins = {}
+
+    def joined(self, uid):
+        # Only the event loop changes this map. Never block signup on series I/O.
+        self.joins[uid] = time.time()
+        self.wake.set()
+
+    async def invalidate_joins(self, g):
+        if self.joins:
+            batch = self.joins.copy()
+            await db(store.conflict, g, batch)
+            for uid, stamp in batch.items():
+                if self.joins.get(uid) == stamp:
+                    del self.joins[uid]
 
     def start(self):
         if not self.task or self.task.done():
@@ -348,8 +369,12 @@ class Service:
                 "draft": None,
                 "ready": None,
             }
-            if not install_game(app, d, game, where):
-                raise ValueError("Signup changed")
+            # Serialize with the queue recovery worker's optimistic checkpoint.
+            if not hasattr(app.bot, "queue_write_lock"):
+                app.bot.queue_write_lock = asyncio.Lock()
+            async with app.bot.queue_write_lock:
+                if not install_game(app, d, game, where):
+                    raise ValueError("Signup changed")
             self.wake.set()
 
     async def publish_game(self, guild, channel, d):
@@ -361,19 +386,42 @@ class Service:
             return
         other = None if mid == app.last_teams_message_id else app.other_game
         if app.riot.enabled() and d["mode"] != "mayram" and not other:
+            if not channel:
+                return
             pending = app.riot.pending_game()
             if pending and pending["snapshot"].get("teams_message_id") != mid:
                 return
             if not pending:
-                code = await app.riot.create_game(
-                    {
-                        "blue": app.last_blue_team,
-                        "red": app.last_red_team,
-                        "channel_id": channel.id,
-                        "guild_id": guild.id,
-                        "teams_message_id": mid,
-                    }
-                )
+                if d.get("retry_after", 0) > time.time():
+                    return
+                try:
+                    code = await app.riot.create_game(
+                        {
+                            "blue": app.last_blue_team,
+                            "red": app.last_red_team,
+                            "channel_id": channel.id,
+                            "guild_id": guild.id,
+                            "teams_message_id": mid,
+                        }
+                    )
+                except app.riot.RiotError:
+                    # Never downgrade a tournament to a manual match on setup failure.
+                    await db(change, d, retry_after=time.time() + 60)
+                    post = await match_posts.owned(channel, mid)
+                    if post and pcl_ui.marked(post, "pcl:rematch:" + d["token"]):
+                        embed = discord.Embed(
+                            title=f"Game #{d['number']} • Tournament setup delayed",
+                            description="Staff should check Riot setup and linked accounts. Retrying in one minute.",
+                        )
+                        await post.edit(
+                            **pcl_ui.card(
+                                embed, marker="pcl:rematch:" + d["token"], edit=True
+                            )
+                        )
+                    log.warning(
+                        "Rematch tournament setup deferred for game %s", d["number"]
+                    )
+                    return
             else:
                 code = pending["code"]
             app.last_teams_embed_description = f"Tournament lobby code: `{code}`"
@@ -405,20 +453,28 @@ class Service:
             marker = "pcl:rematch:" + d["token"]
             if not d.get("number"):
                 await db(
-                    change, d, number=await asyncio.to_thread(app.reserve_game_number)
+                    change,
+                    d,
+                    number=await asyncio.to_thread(app.reserve_game_number),
+                    ready_deadline=time.time() + app.READY_CHECK_SECONDS,
                 )
                 self.wake.set()
                 return
             post = None
             async for candidate in ch.history(
-                limit=None, after=discord.utils.snowflake_time(d["match"])
+                limit=None,
+                after=discord.Object(
+                    id=discord.utils.time_snowflake(
+                        discord.utils.utcnow() - timedelta(minutes=3)
+                    )
+                ),
             ):
                 if candidate.author.id == guild.me.id and pcl_ui.marked(
                     candidate, marker
                 ):
                     post = candidate
                     break
-            deadline = time.time() + app.READY_CHECK_SECONDS
+            deadline = d["ready_deadline"]
             if not post:
                 post = await ch.send(
                     **ready_card(app, dict(d, state="ready", deadline=deadline)),
@@ -479,6 +535,7 @@ class Service:
                 g = app.match_guild_id()
                 guild = app.bot.get_guild(g) if g else None
                 if guild and app.queue_snapshot_restored and app.bot.is_ready():
+                    await self.invalidate_joins(g)
                     for stale in await db(store.retired, g):
                         try:
                             channel = guild.get_channel(stale["queue"])

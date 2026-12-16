@@ -40,7 +40,7 @@ def boundaries():
             assert "ended" in store.click(c, 42, 2, uid, True, d["token"])
         assert state(2) == "done"
         d = start(3)
-        store.conflict(c, 42, uid)
+        store.conflict(c, 42, {uid: d["created"]})
         assert state(3) == "done"
         for mid in (4, 5, 6):
             d = start(mid)
@@ -221,7 +221,19 @@ async def simulate():
                 await advance(mid)
                 ready = load(mid)
                 assert ready["state"] == "ready" and not controls(post)
-                for uid in ids:
+                # Drive a restored persistent ready callback alongside the normal queue.
+                i = NS(
+                    user=NS(id=ids[0], bot=False),
+                    guild_id=42,
+                    channel_id=server.queues.id,
+                    message=server.queues.posts[ready["ready_id"]],
+                    response=AsyncMock(),
+                    followup=AsyncMock(),
+                )
+                await app.ReadyControls().respond(i, True)
+                i.response.defer.assert_awaited_once()
+                assert load(mid)["ready"] == ids[:1]
+                for uid in ids[1:]:
                     assert "confirmed" in store.transaction(
                         store.click, 42, ready["ready_id"], uid, True
                     )

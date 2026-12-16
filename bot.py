@@ -21,8 +21,6 @@ import voice_controls
 import sys
 import rematch_discord
 import rematch_store
-
-rematch_service = None
 import itertools
 import json
 import copy
@@ -104,6 +102,7 @@ intents.members = True
 intents.voice_states = True
 
 bot = commands.Bot(command_prefix="!", intents=intents, help_command=pcl_ui.Help())
+rematch_service = None
 result_lock = asyncio.Lock()
 team_generation_lock = asyncio.Lock()
 tournament_service = None
@@ -1445,7 +1444,7 @@ async def flush_results(guild):
             await render(channel, int(match),
                 item["message"] if item["channel"] == channel.id else None,
                 discord.Embed.from_dict(item["embed"]))
-        except (discord.HTTPException, ValueError, OSError) as exc:
+        except (discord.HTTPException, ValueError, OSError, psycopg.Error) as exc:
             logging.warning("Final result delivery deferred (%s)", type(exc).__name__)
             continue
         pending_results.pop(match)
@@ -1601,8 +1600,7 @@ def place_queue_player(user_id, player):
         return "waitlist"
 
     if globals().get("rematch_service"):
-        rematch_store.transaction(rematch_store.conflict, match_guild_id(), user_id)
-        rematch_service.wake.set()
+        rematch_service.joined(user_id)
     if queue_locked:
         waitlist_queue[user_id] = player
         return "waitlist_locked"
@@ -3307,10 +3305,11 @@ def ready_check_embed(check, title="Ready Check"):
     size = len(check["roster"])
     clock = f"Closes {pcl_ui.relative(check['deadline'])}" if check["deadline"] else "Preparing check…"
     done = title != "Ready Check"
+    decline = "cancels the rematch" if check.get("rematch") else "leaves the queue"
     heading = f"{QUEUE_TYPES[check['mode']]} Rematch" if check.get("rematch") else queue_heading()
     embed = discord.Embed(title=f"{heading} | {title} • Game #{check.get('game_number', 1)}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
         description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
-                    + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE leaves the queue."))
+                    + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE {decline}."))
     for state, label in ((False, "Waiting"), (True, "Confirmed")):
         players = [f"<@{uid}>" for uid in check["roster"] if (uid in confirmed) == state]
         if players:

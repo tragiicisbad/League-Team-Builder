@@ -76,6 +76,60 @@ class Rematch(unittest.IsolatedAsyncioTestCase):
         app.bot.season_transition = True
         self.assertIsNone(ui.slot(app))
 
+    async def test_quick_join_invalidates_only_earlier_offers(self):
+        app = NS(player_queue={}, waitlist_queue={}, in_active_game=lambda _: False)
+        service = app.rematch_service = ui.Service(app)
+        uid = TEAM[0]["discord_id"]
+        with patch("rematch_discord.time.time", return_value=10):
+            service.joined(uid)
+        self.assertTrue(ui.damaged(app, dict(fixture(), created=9)))
+        self.assertFalse(ui.damaged(app, dict(fixture(), created=11)))
+        with (
+            patch.object(ui, "db", AsyncMock(side_effect=OSError)),
+            self.assertRaises(OSError),
+        ):
+            await service.invalidate_joins(42)
+        self.assertEqual(service.joins, {uid: 10})
+        with patch.object(ui, "db", AsyncMock()) as invalidate:
+            await service.invalidate_joins(42)
+            invalidate.assert_awaited_once_with(store.conflict, 42, {uid: 10})
+        self.assertFalse(service.joins)
+
+    async def test_riot_failure_preserves_match_and_reuses_recovered_code(self):
+        class SetupFailure(Exception):
+            pass
+
+        d = dict(fixture(), ready_id=85, number=85, match=84)
+        server = Server()
+        app = NS(
+            last_teams_message_id=85,
+            other_game=None,
+            last_blue_team=TEAM[5:],
+            last_red_team=TEAM[:5],
+            sync_history=AsyncMock(return_value=True),
+            update_teams_message=AsyncMock(return_value=True),
+            ensure_queue_launcher=AsyncMock(),
+            riot=NS(
+                enabled=lambda: True,
+                pending_game=Mock(return_value=None),
+                create_game=AsyncMock(side_effect=SetupFailure),
+                RiotError=SetupFailure,
+            ),
+        )
+        service = ui.Service(app)
+        with patch.object(ui, "db", AsyncMock()) as update:
+            await service.publish_game(server, server.queues, d)
+            app.sync_history.assert_not_awaited()
+            self.assertIn("retry_after", update.await_args.kwargs)
+            app.riot.pending_game.return_value = {
+                "snapshot": {"teams_message_id": 85},
+                "code": "fixture",
+            }
+            await service.publish_game(server, server.queues, d)
+            app.sync_history.assert_awaited_once()
+            self.assertEqual(app.riot.create_game.await_count, 1)
+            self.assertIn("fixture", app.last_teams_embed_description)
+
     def test_lineup_and_renewed_voice(self):
         d = fixture()
         d["mode"] = "captains"

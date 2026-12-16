@@ -115,7 +115,9 @@ def record(c, g, match, number, mode, blue, red, winner, channel, history, mid):
     games = (parent["games"] if parent else []) + [number]
     score = list(parent["score"]) if parent else [0, 0]
     score[(len(games) - 1) % 2 ^ int(winner == "red")] += 1
+    now = time.time()
     d = {
+        "created": now,
         "guild": g,
         "match": match,
         "season": sid,
@@ -130,7 +132,7 @@ def record(c, g, match, number, mode, blue, red, winner, channel, history, mid):
         "token": uuid4().hex,
         "accepted": [],
         "ready": [],
-        "deadline": time.time() + 60,
+        "deadline": now + 60,
         "version": 0,
         "state": "offer",
         "winner": winner,
@@ -250,9 +252,14 @@ def click(c, g, mid, uid, yes, token=None):
     return "Ready confirmed." if ready else "Rematch confirmed."
 
 
-def conflict(c, g, uid):
+def overlaps(d, joins):
+    return any(joins.get(p[0], -1) >= d.get("created", 0) for p in d["teams"])
+
+
+def conflict(c, g, joins):
+    """Consume even brief signup commitments, never applying them to later games."""
     for d in pending(c, g):
-        if any(p[0] == uid for p in d["teams"]):
+        if overlaps(d, joins):
             current = get(c, g, d["match"], True)
             if (
                 current
