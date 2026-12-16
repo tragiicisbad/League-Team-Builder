@@ -8,7 +8,7 @@ Dev Hour starts disabled. Deploy the reviewed bot with its existing Railway Post
 2. Notifications are optional. For opt-in, create a dedicated role such as Dev Hour Alerts with no permissions or channel overrides. Make it mentionable by the bot. In Discord Server Settings → Onboarding, add an optional notification question with that role as an answer. Members can select or remove it in Channels & Roles. Leave the role ID blank for silent posts. The bot does not assign roles, require Manage Roles, or ping members on edits.
 3. Configure Community Suggestions separately for automatic poll reports. This integration reads only that system's finalized public results. It does not count reactions, private ballots or unrelated Discord polls.
 4. Use the existing private staff panel. If absent, a Discord administrator can run `!staffpanel setup`. If needed run `!staffpanel refresh`. In **Administration & Settings → Dev Hour · Patch notes and polls**, an administrator chooses **Configure and enable**. Enter the existing channel ID, weekday, HH:MM in 24-hour time, IANA zone and optional opt-in role ID. Discord Developer Mode enables Copy ID. The defaults are Sunday, 18:00, America/New_York. Choose **Disable** to pause drafts and deliveries. Existing work is retained. Polls closed before first activation or while paused do not start new announcements.
-5. Dashboard-authorized staff can review notes privately. Use **Add verified live change** only after checking the change is deployed and enabled for players. Enter Overhaul, Feature, Balance or Fix, a concise public description and developer credit. Omit private details, commits, unverified merges and minor internal changes. Use the edit menu to correct or exclude entries, including anything rolled back or disabled. The bot has no deployment feed. Staff confirmation supplies release evidence.
+5. Dashboard-authorized staff can review notes privately. Use **Add verified live change** only after checking the change is deployed and enabled for players. Enter Overhaul, Feature, Balance or Fix, a concise public description and private developer credit. Public recaps omit all bylines. Omit private details, commits, unverified merges and minor internal changes. Use the edit menu to correct or exclude entries, including anything rolled back or disabled. Do not manually add changes already announced by the deployment feed.
 
 ## Optional feature buttons
 
@@ -20,7 +20,13 @@ When adding or editing a change, leave the last field blank for no shortcut or e
 
 Responses are private in #dev-hour. The buttons require the Verified role in the configured PCL guild. Profile views require a registered player. No new commands or player posting rights are needed.
 
-## Publication
+## Automatic publication
+
+The active PCL production worker reads team/CHANGELOG.md from the deployed main branch on its next Dev Hour tick. All three developers share one feed. The bot ignores author metadata and groups updates by category. Each new task ID above the historical cutoff is announced once. Retries reuse the existing version and delivery queue. Disable in the dashboard to pause delivery. Re-enabling catches up missed releases. Do not remove the 70xrightt-masters-role-01 history boundary when archiving the log.
+
+For each new feature, write a short player-facing title and a Changed line using the team template. Add one or more `- Public —` lines for specific player instructions (180 characters per line, no mentions, links, private details or credentials). With no Public line, the title is used for ordinary player-facing changes. Use `- Public — skip` for staff work, disabled features and infrastructure. Each standalone release needs a unique task ID. Unlogged changes and branches outside production are not announced.
+
+## Extra weekly notes and polls
 
 Each weekly cutoff groups up to ten queued entries into one private draft visible in Dev Hour. Times follow local daylight saving changes. Missed windows catch up in order on restart. Empty weeks produce nothing. An unapproved draft stays private and blocks the next draft until reviewed. Later entries wait in the queue. Reopen or refresh the dashboard to see the latest preview.
 
