@@ -2444,16 +2444,18 @@ class CaptainDraftView(pcl_ui.View):
         solo = self.solo_ranks.get(url, "N/A")
         link = f"[{solo}]({url})" if url else "N/A"
         suffix = f" — {rank} - {link}"
+        if not compact or side is None:
+            player = self.roster[uid]
+            # Keep preferences visible even when long profile links force compact rows.
+            display = role_display_name if compact else role_emoji
+            suffix += f" ({display(player.get('primary_role', 'Fill'))} / {display(player.get('secondary_role', 'Fill'))})"
         if side is not None:
-            if not compact:
-                player = self.roster[uid]
-                suffix += f" ({role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))})"
             for role, assigned in self.assignments[side].items():
                 if assigned == uid:
                     suffix += f" - {role_display_name(role)}"
                     break
         # Budget each row in the compact layout to fit ten maximum-length links.
-        limit = max(2, min(96, 566 - 2 * len(bold) - len(suffix))) if compact else 96
+        limit = max(2, min(96, 550 - 2 * len(bold) - len(suffix))) if compact else 96
         return f"{bold}{self.draft_embed_name(name, limit)}{bold}{suffix}"
 
     @staticmethod
