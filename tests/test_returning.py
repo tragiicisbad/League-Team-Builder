@@ -142,9 +142,10 @@ class ReturnTests(unittest.TestCase):
     def test_queue_admission_rejects_before_mutation(self):
         self.cycle()
         tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
-        fn = next(n for n in tree.body if getattr(n, "name", "") == "add_to_queue_or_waitlist")
+        functions = [n for n in tree.body if getattr(n, "name", "") in
+                     {"add_to_queue_or_waitlist", "prepare_queue_player", "place_queue_player"}]
         namespace = {"awaiting_return": lambda uid, member: state.blocked(self.db, 10, uid)}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "bot.py", "exec"), namespace)
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "bot.py", "exec"), namespace)
         with self.assertRaisesRegex(ValueError, "staff approval"):
             namespace["add_to_queue_or_waitlist"](30, self.player)
 

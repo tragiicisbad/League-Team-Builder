@@ -6,11 +6,31 @@ All standard 5v5 queues using the ready check keep their signup post, mode and o
 
 Every full replacement roster gets a new message, identity and five-minute window once the integrated controls are published. **All ten players must confirm again.** The old post expires. Website confirmations include the displayed check ID. Refresh older browser sessions before confirming. If removed, select JOIN again or use the normal website join. With no confirmations, only eligible waitlisted members carry over. Automated recovery never extends the original queue lifetime.
 
-A voluntary departure invalidates that check, preserves the remaining roster and fills vacancies. A reset, interrupted publication, lost Discord connection, missing check post or unreliable button delivery cannot produce penalties. An interrupted check is replaced after connectivity recovers. Test queues bypass automatic checks. Captains Draft starts only after unanimous confirmation and keeps its established captain policy.
+A voluntary departure invalidates that check, preserves the remaining roster and fills vacancies. A reset, interrupted publication, lost Discord connection, missing check post or unreliable button delivery cannot produce penalties. During a temporary gateway disconnect the same check keeps acknowledged confirmations until its deadline. If it remains incomplete, preserve the roster and retry with a fresh generation when connected. A worker restart always requires fresh confirmations. Test queues bypass automatic checks. Captains Draft starts only after unanimous confirmation and keeps its established captain policy.
 
 Once all ten confirm, the completed timer leaves the queue before the bot posts the draft. The bot saves the latest published draft in the existing queue snapshot. After a restart, the same eligible roster can continue on the original Discord message within the remaining 15-minute draft window. Picks, published role assignments and the first team confirmation survive. Captains should reopen **Assign Roles** for a new private menu. Restarting does not extend the deadline.
 
-If the lineup changes, the draft expires, or the bot cannot recover the post, normal queue rules apply. A full eligible lineup must confirm again. Drafts created before this change have no saved draft state.
+A changed lineup or expired checkpoint follows the normal queue rules. A full eligible lineup must confirm again. While a valid draft checkpoint exists, a Discord fetch or edit failure instead holds that roster for recovery through the remaining draft window.
+
+## Recover a queue without clearing it
+
+Open **Staff Dashboard → Queue**. Check the game number first. The controls apply to the current signup, even when another match is running. A changed roster or game invalidates an older confirmation.
+
+- **Queue Diagnostics** shows confirmed and pending responses, delivery uncertainty, outstanding retirement edits, draft progress and recent checkpoint timing. The persistence interval includes sleep, I/O and scheduling time. It is not a pure event-loop latency measurement.
+- **Refresh Queue Panel** redraws the existing signup without starting another check. Use the regular missing-signup recovery if Discord deleted the post.
+- **Repair Ready Check** retries failed final edits and checks the last 50 channel messages for expired bot-authored standard checks with recognizable controls and a past deadline. It refreshes a live check in place. Only a confirmed missing message can be replaced. The deadline and confirmations stay unchanged and uncertain delivery exempts that check from enforcement.
+- **Refresh Draft Controls** rebinds the current public message. Captains reopen **Assign Roles** to replace stale private menus. Missing roles appear beside each team. Changing one side leaves the other side confirmed.
+- **Resume Interrupted Draft** also permits replacing a verified deleted draft post using its unexpired saved picks, roles, confirmation state and auction. If Discord denies access, restore permissions first. Do not clear the queue or start a fresh draw as a repair.
+
+Final ready edits are retried with backoff up to five minutes. Pending edits travel in the existing queue snapshot. Repair skips the current active message and validates guild, channel, bot authorship and ready controls. The queue timer and draft callbacks still reject obsolete interactions independently of appearance. No migration or new setting is required.
+
+### Isolated Discord acceptance
+
+1. In a staging guild, use ten eligible fictional accounts plus a waitlisted replacement. Confirm nine, interrupt the final edit, then restore permissions. Check the old controls disable, the nine stay in order, the replacement joins and the new counter starts at zero.
+2. Disconnect briefly after two acknowledgements. Reconnect before expiry and finish the check. Separately restart the staging worker mid-check and confirm everyone must respond again with no penalty.
+3. Finish all picks. Have both captains rapidly assign roles, reopen a menu and try the older menu. Confirm a changed lineup requires review. Confirm both teams together and verify exactly one match and one result post.
+4. Restart staging during bidding, picking, partial roles and one confirmation. Exercise the dashboard repairs, including a deleted draft post. Confirm the original deadline, picks and roles survive. Check a second active game and its result controls remain unchanged.
+5. Before deployment check the bot service logs, instance count, disconnects and database latency. Deploy only in an idle window. Roll back to the previous build in an idle window if needed. Avoid rolling back with pending retirement edits because older workers ignore them.
 
 ## Persistence and rollout
 

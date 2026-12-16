@@ -17,6 +17,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — Switch between current standings and Season 1 to compare final ratings, wins and confirmed lane results.
 - Verified — 727 Python tests and frontend checks passed. Tested the season switch using synthetic browser data.
 - Follow-up — Compare the deployed board with the Season 1 archive. Captain MMR remains current only.
+## 2026-12-16 — 70xrightt-queue-stability-01 — Keep captain controls responsive and retire old ready checks
+- By — @70xrightt
+- Changed — Keep captain controls stable through role edits, revalidate queued confirmations, move frequent checkpoint writes and eligibility reads off the event loop, retry final ready edits and add guarded Staff Dashboard repairs.
+- Public — Captains can reopen Assign Roles and see missing roles on the draft. Staff can repair interrupted queue panels without repeating picks.
+- Verified — 731 Python tests, frontend regression, compilation, diff checks, disposable PostgreSQL queue and match lifecycle, and 63 isolated compatibility tests with the paused rematch checkpoint. No live Discord test or Railway bot log access.
+- Follow-up — 70xrightt-queue-stability-acceptance-01
+
 ## 2026-12-16 — 70xrightt-web-hero-01 — Keep homepage navigation clear in Opera GX
 - By — @70xrightt
 - Changed — Opera draws the existing decorative animation without an on-page video. Native playback elsewhere suppresses optional media controls. Both paths ignore pointer input and pause outside the visible hero.

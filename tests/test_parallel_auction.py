@@ -144,7 +144,7 @@ class ParallelCoins(unittest.IsolatedAsyncioTestCase):
         ns["save_match"].side_effect = lambda **kw: kw["result_message_id"]
         import sqlite3
         from test_ticketing import SQLiteConnection
-        db = sqlite3.connect(":memory:", factory=SQLiteConnection)
+        db = sqlite3.connect(":memory:", check_same_thread=False, factory=SQLiteConnection)
         self.addCleanup(db.close)
         auction.setup(lambda: nullcontext(db))
         def record(sql, args=()):
