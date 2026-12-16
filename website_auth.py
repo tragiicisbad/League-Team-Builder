@@ -152,7 +152,14 @@ class WebsiteAuth:
                     "secondary": "Bot" if player["secondary_role"] == "ADC" else player["secondary_role"],
                     "avoided": "Bot" if player.get("avoided_role") == "ADC" else player.get("avoided_role", "None")
                 }
+                from captain_standings import profile as captain_profile
                 payload["player"] = {key: player[key] for key in ("rank", "rating", "wins", "losses")}
+                try:
+                    import asyncio
+                    payload["player"]["captain"] = await asyncio.to_thread(captain_profile, int(row[0]))
+                except Exception:
+                    import logging
+                    logging.warning("Captain summary unavailable")
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
     async def save(self, req):

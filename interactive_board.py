@@ -83,7 +83,22 @@ def role_records(conn, role):
     return records
 
 
+def captain_rows(scope, filters):
+    from captain_standings import current
+    with connect() as conn:
+        records = current(conn)
+        players = conn.execute(f"""
+            SELECT p.discord_id, p.name,
+                   CASE WHEN p.public_history THEN p.pcl_profile_key END
+            FROM players p WHERE {SEASONAL_PLAYER}
+        """, scope).fetchall()
+    return ranked((Entry(uid, name, rec.rating, rec.wins, rec.losses, token, "Captains")
+                   for uid, name, token in players if (rec := records.get(uid))), filters)
+
+
 def read_rows(scope, filters):
+    if filters.board == "Captains":
+        return captain_rows(scope, filters)
     # Only identifiers from this closed set enter SQL. The staff query is separate.
     column = ("rating", "top_rating", "jungle_rating", "mid_rating",
               "adc_rating", "support_rating")[ROLES.index(filters.board)]
@@ -118,11 +133,15 @@ def profile_origin():
     return origin
 
 
+def metric(board, value):
+    return "Captain MMR" if board == "Captains" and value == "PCL rating" else value
+
+
 def lookup(rows, uid, filters):
     for i, row in enumerate(rows):
         if row.uid != uid:
             continue
-        info = f"**#{i+1} of {len(rows)}** · {filters.board} · {filters.sort} · {filters.minimum}+ games"
+        info = f"**#{i+1} of {len(rows)}** · {filters.board} · {metric(filters.board, filters.sort)} · {filters.minimum}+ games"
         if not i:
             return info + "\nYou’re first on this board."
         gap = rows[i-1].score(filters.sort) - row.score(filters.sort)
@@ -180,7 +199,7 @@ class Board(ui.LayoutView):
     def select(self, field, title, choices):
         current = getattr(self.filters, field)
         menu = ui.Select(options=[
-            discord.SelectOption(label=f"{title} · {value}", value=str(value), default=value == current)
+            discord.SelectOption(label=f"{title} · {metric(self.filters.board, value)}", value=str(value), default=value == current)
             for value in choices
         ])
 
@@ -189,7 +208,10 @@ class Board(ui.LayoutView):
             if field == "minimum":
                 value = int(value)
             if value in choices:
-                await self.change(interaction, **{field: value, "page": 1})
+                if field == "board" and value == "Captains":
+                    await self.change(interaction, board=value, minimum=1, sort="PCL rating", page=1)
+                else:
+                    await self.change(interaction, **{field: value, "page": 1})
         menu.callback = select_value
         return ui.ActionRow(menu)
 
@@ -215,10 +237,16 @@ class Board(ui.LayoutView):
         if f.board != "Overall":
             caption = (f"**Player · {f.board} rating · Solo/Duo (OP.GG) · Record · Win rate · Games**"
                        f"\n-# Only confirmed {f.board} games count toward the record and minimum.")
+        if f.board == "Captains":
+            caption = ("**Captain · Captain MMR · Solo/Duo (OP.GG) · Record · Win rate · Games**"
+                       "\n-# Starts at 1,500 each season. Only games you captained count. "
+                       "Never used for matchmaking.")
+            if not rows:
+                content = "No qualifying captain results yet. Try a lower minimum."
         footer = "-# Only you can see your rank lookup."
         container = ui.Container(
             ui.TextDisplay(title),
-            self.select("board", "Board", ROLES),
+            self.select("board", "Board", ROLES + ("Captains",)),
             self.select("sort", "Sort by", SORTS),
             self.select("minimum", "Minimum games", MINIMUMS),
             ui.Separator(), ui.TextDisplay(caption + "\n" + content), ui.Separator(),

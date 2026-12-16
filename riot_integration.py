@@ -35,13 +35,16 @@ def set_sharing(uid, share):
 
 
 def shared_player(key, scope):
+    from captain_standings import current
     with connect() as conn:
-        return conn.execute(f"""
+        row = conn.execute(f"""
             SELECT p.name, p.rating, p.wins, p.losses, p.top_rating, p.jungle_rating,
-                   p.mid_rating, p.adc_rating, p.support_rating
+                   p.mid_rating, p.adc_rating, p.support_rating, p.discord_id
             FROM players p
             WHERE p.public_history AND p.pcl_profile_key=%s AND {SEASONAL_PLAYER}
         """, (key, *scope)).fetchone()
+        if row:
+            return (*row[:-1], current(conn)[row[-1]].stats())
 
 
 def setup():

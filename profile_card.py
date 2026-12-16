@@ -165,6 +165,10 @@ class ProfileCard(ui.LayoutView):
             else "No games played this season."
         )
         season = f"### Current season\n{summary}\nChange **{change}**   •   Streak · {streak(p.get('streak') or 0)}"
+        captain = p.get("captain")
+        if captain:
+            season += (f"\nCaptain MMR **{captain['rating']:,}** · {captain['wins']}W / {captain['losses']}L"
+                       + (f" · {captain['rate']}% WR" if captain['games'] else " · No drafts yet"))
         roles = ["### Role ratings"]
         prefs = [
             ("Primary", p["primary_role"]),

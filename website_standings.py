@@ -7,6 +7,7 @@ import re
 from aiohttp import web
 
 import interactive_board as board
+import captain_standings
 from database import SEASONAL_PLAYER, connect
 from historical_identity_recovery import resolve
 from pcl_ratings import ROLES, rank_for_rating
@@ -37,7 +38,7 @@ def _player(entry, viewer, role, changes, profiles):
     shared = entry.token and re.fullmatch(r"[0-9a-f]{32}", entry.token)
     return {
         "name": entry.name or "Player", "rating": entry.rating,
-        "rank": rank_for_rating(entry.rating), "role": role,
+        "rank": "Captain" if role == "Captains" else rank_for_rating(entry.rating), "role": role,
         "wins": entry.wins, "losses": entry.losses, "games": entry.games,
         "rate": float(entry.rate) * 100, "season_change": changes.get(entry.uid),
         "is_me": entry.uid == viewer,
@@ -71,6 +72,7 @@ def _season(scope, viewer):
         """, (viewer, *scope)).fetchone()
         if not player:
             return None
+        captain = captain_standings.current(conn)[viewer].stats()
         sides = {"blue": 0, "red": 0}
         games = []
         for game in _current_games(conn):
@@ -107,6 +109,7 @@ def _season(scope, viewer):
                  for role in board.ROLES}
     payload = {
         "stats_hidden": False,
+        "captain": captain,
         "overall": {"rating": rating, "wins": wins, "losses": losses, "games": wins + losses,
                     "season_change": season_change, "streak": streak},
         "sides": sides,
@@ -139,7 +142,7 @@ def member_standings(auth, profile_scope, *, personal=False):
 
     async def handle(req):
         role = req.query.get("role", "Overall")
-        if (personal and req.query) or role not in board.ROLES:
+        if (personal and req.query) or role not in board.ROLES + ("Captains",):
             return hidden(400)
         if not auth.configured or not profile_scope:
             return hidden(503)

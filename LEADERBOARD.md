@@ -22,3 +22,13 @@ In Browse Leaderboard or !leaderboard, choose Top, Jungle, Mid, ADC or Support. 
 - Check that an unrelated message is untouched. On missing or invalid stored IDs the bot searches the latest 100 messages for its own marked post before sending. Keep the channel dedicated. If an administrator renames the channel, the bot may create a new #leaderboard and leave the old message untouched.
 - An incomplete guild member snapshot pauses the update. Check Railway logs for PCL #leaderboard setup required or refresh deferred. Confirm permissions and database availability before retrying. The next scheduled check retries automatically.
 - To revert, revert this feature PR and redeploy. Remove the managed Discord post manually if necessary. The unused metadata table can remain in place.
+
+## Captain standings
+
+Use **Captains** in the permanent Discord leaderboard, the interactive board selector or the verified website leaderboard. The default minimum is one captain game. The top three appear in current standings. Profiles and My Season show the current season record, including a baseline for players who have never captained.
+
+Each captain starts at 1,500 per season. Elo uses K = 32 and a 400-point scale, rounded to whole points with a minimum change of one. Only confirmed, rated Captains Draft results count. Matchmaking, captain selection, bids, official awards and regular player ratings never consume this value. The bot replays surviving results in database order, so a deleted or rolled-back game contributes nothing. A role swap retains the flag on the person. If the final roster lacks a single confirmed captain per side, the result is omitted.
+
+Startup adds nullable captain_ids arrays to the live and season archive match tables. Keep existing PostgreSQL permissions and one worker. No new variables, commands or Discord permissions. Use the current verified audience and existing opt-in sharing controls. Reverting the code leaves the extra columns unused.
+
+For pre-tracking matches, compare both final draft confirmation headers with the match card and unique names on each side. The reviewed allowlist contains only SHA-256 digests of the UTF-8 string formed by joining the Match Ready ID and the two exact stored captain names in blue/red order with a vertical bar. Keep names, IDs and raw evidence private. Only a unique pair from the matching saved roster can resolve. No update to existing results is needed. Recheck coverage for new games before deployment. Test replay, corrections, membership loss, revoked profile links and season rollover on an isolated database before accepting release.
