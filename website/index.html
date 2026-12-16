@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/league.css?v=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/league.css?v=2">
 <script src="/static/season.js?v=1" defer></script>
-<script src="/static/league.js?v=1" defer></script>
+<script src="/static/league.js?v=2" defer></script>
 <script src="/static/app.js?v=20261216-league" defer></script><script src="/static/profile.js?v=20261216-league" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
 <header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Leaderboard</a><a href="#season" id="season-link">My season</a><a href="#updates" id="updates-link">Patch notes</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
 <main id="homepage"><section class="hero"><div class="hero-art" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg')"></div><video class="hero-video" id="hero-video" autoplay muted loop playsinline poster="https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg" aria-hidden="true"><source src="/static/opening.mp4" type="video/mp4"></video><div class="hero-shade"></div><div class="hero-inner"><div class="hero-copy reveal"><span class="eyebrow">5V5 CUSTOMS &nbsp; / &nbsp; NORTH AMERICA</span><h1><span>Prim Customs</span><br><em>League.</em></h1><p>Play balanced League of Legends 5v5s, draft with captains and track your season across all five roles.</p><div class="hero-actions"><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join the next game &#8599;</a><a class="text-link" href="#leaderboard">View leaderboard &#8594;</a></div></div><div class="panel-grid reveal reveal--late">
@@ -86,17 +86,17 @@
         </header>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Player standings">
           <table id="ladder" aria-label="PCL season leaderboard">
-            <thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">PCL rank</th>
-              <th scope="col"><button data-sort="rating">Rating</button></th><th scope="col" class="change">Season ±</th>
+            <thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Roles</th><th scope="col">PCL rank</th>
+              <th scope="col"><button data-sort="rating">Rating</button></th><th scope="col">Solo/Duo</th><th scope="col" class="change">Season ±</th>
               <th scope="col"><button data-sort="games">Games</button></th><th scope="col"><button data-sort="wins">W / L</button></th>
-              <th scope="col"><button data-sort="rate">Win rate</button></th><th scope="col">Profile</th><th scope="col">Compare</th>
+              <th scope="col"><button data-sort="rate">Win rate</button></th><th scope="col">Compare</th>
             </tr></thead>
             <tbody id="rows"></tbody>
           </table>
         </div>
         <p id="no-players" hidden></p>
       </section>
-      <p class="board-muted board-foot">Role boards count confirmed games in that lane. Season change is available on the overall board. <a href="#matches">Match history →</a></p>
+      <p class="board-muted board-foot">Roles show primary / secondary preferences. Solo/Duo ranks link to approved OP.GG profiles. Role boards count confirmed games in that lane. Season change is available on the overall board. <a href="#matches">Match history →</a></p>
     </div>
     <a href="#season" class="league-next">Explore my season <span>→</span></a>
   </div>

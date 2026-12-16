@@ -76,3 +76,22 @@ Check the season game sequence, last 10 and 30, teammate opt-out and same-lane
 opponents. Compare notes with delivered Discord panels after both a new post and
 an in-place edit. Check mobile navigation, profile saves and the existing lobby.
 Revert the feature PR to roll back. No database rollback is needed.
+
+## Leaderboard rows
+
+Preferred roles appear in primary / secondary order. Fill uses a die.
+The PCL emblem reflects the PCL rating. Solo/Duo links open only approved
+OP.GG profiles. A dash means there is no approved link. N/A means the
+rank could not be loaded yet. Unranked is a confirmed result.
+The default minimum stays at five games. Select 1+ for opening games.
+
+The existing draft lookup refreshes up to 12 profiles per request with
+a three-second budget. Successful results are cached for five minutes
+and failures for one minute in memory. Reload to pick up later batches.
+No new variables or database migrations are required. After deployment,
+compare a verified player's preferences with Discord and check that the
+linked Solo/Duo rank opens the correct profile on desktop and mobile.
+
+Riot image sources for the local PNG files
+- https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip
+- https://static.developer.riotgames.com/docs/lol/ranked-positions.zip

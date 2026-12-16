@@ -292,6 +292,28 @@ const league = (() => {
     if (right) note.append(make('span',right.name,'second-key'));
     note.append(make('span','Games played','x-caption'));
   }
+  function preferences(player) {
+    const cell = make('td'), pair = make('span',null,'preferred-lanes');
+    const lanes = Array.isArray(player.preferred_roles) ? player.preferred_roles.slice(0,2) : [];
+    for (const lane of lanes) {
+      if (lane !== 'Fill' && !roles.slice(1).includes(lane)) continue;
+      if (pair.children.length) pair.append(make('span','/'));
+      const icon = make(lane === 'Fill' ? 'span' : 'img',null,'lane-emote');
+      icon.title = label(lane);
+      if (lane === 'Fill') {
+        icon.textContent = '🎲';
+        icon.setAttribute('role','img');
+        icon.setAttribute('aria-label','Fill');
+      } else {
+        icon.src = '/static/lane-' + label(lane).toLowerCase() + '.png';
+        icon.alt = label(lane);
+      }
+      pair.append(icon);
+    }
+    if (pair.children.length) cell.append(pair);
+    else cell.textContent = '—';
+    return cell;
+  }
   function drawTable() {
     const all = sortBoard(eligible,sort,descending);
     const needle = el('search').value.trim().toLowerCase();
@@ -316,9 +338,16 @@ const league = (() => {
       const profile = link(p.profile_url,'profile');
       const name = make(profile?'a':'span',p.name,'board-name');
       if (profile) name.href = profile;
-      const emblem = make('span',null,'emblem');
-      emblem.setAttribute('aria-hidden','true');
-      info.append(emblem,name);
+      const rankTier = tiers[tier(p)];
+      if (rankTier) {
+        const emblem = make('img',null,'emblem');
+        emblem.src = '/static/rank-' + rankTier.toLowerCase() + '.png';
+        emblem.alt = '';
+        emblem.title = 'PCL ' + p.rank;
+        emblem.loading = 'lazy';
+        info.append(emblem);
+      }
+      info.append(name);
       if (p.is_me) info.append(make('small','You'));
       person.append(info);
       const badge = make('td',p.rank,'tier-name');
@@ -329,7 +358,9 @@ const league = (() => {
       flex.append(bar,make('strong',wr(p))); rate.append(flex);
       const opgg = link(p.opgg_url,'opgg'), links = make('td');
       if (opgg) {
-        const a = make('a','OP.GG ↗','profile-ref');
+        const a = make('a',p.solo_rank || 'N/A','profile-ref');
+        a.title = 'View ' + p.name + ' on OP.GG';
+        a.setAttribute('aria-label',p.name + ' on OP.GG, Solo/Duo ' + (p.solo_rank || 'rank unavailable'));
         a.href = opgg; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a);
       } else links.textContent = '—';
       const action = make('td'), compare = make('button',p===left?'A':p===right?'B':'+','add-compare');
@@ -343,7 +374,7 @@ const league = (() => {
       if (eligible.length>1) action.append(compare);
       const change = make('td',signed(p.season_change),'change');
       if (p.season_change) change.classList.add(p.season_change>0?'positive':'negative');
-      tr.append(standing,person,badge,make('td',number(p.rating),'score'),change,make('td',p.games),wl,rate,links,action);
+      tr.append(standing,person,preferences(p),badge,make('td',number(p.rating),'score'),links,change,make('td',p.games),wl,rate,action);
       rows.append(tr);
     });
     const n = rows.children.length;
