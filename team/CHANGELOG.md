@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-draft-roles-01 — Role preferences before picking
+- By — @cxal-dev
+- Changed — Show primary and secondary preferences after Solo/Duo in the available pool. Use role names for compact rows.
+- Public — Captains can now see both preferred roles beside each available player before making a pick.
+- Verified — Eight draft rank tests and local ten-player embed checks passed. Live Discord verification pending.
+- Follow-up — None
+
 ## 2026-12-16 — cxal-recap-repair-01 — Verify the original shared recap
 - By — @cxal-dev
 - Changed — Reconcile the original embed against the deployed release using the existing edit-only path and ownership checks.
