@@ -59,7 +59,7 @@ class ConcurrentSwaps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.audit.await_args.kwargs["game"], self.first.id)
         card = self.first.embeds[0]
         self.assertIn("Captains Draft", card.title)
-        self.assertIn("Game 1", card.title)
+        self.assertIn("Game #1", card.title)
         self.assertIn("<@106>", card.fields[0].value)
         self.assertEqual(set(a.queue_ranks.labels.await_args.args[0]), set(range(100, 110)))
         self.assertEqual(self.second.embeds[0].to_dict(), second)
@@ -72,7 +72,7 @@ class ConcurrentSwaps(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await a.swap_players(self.ctx, "201", "200"))
         self.assertEqual(a.last_blue_team[0]["assigned_role"], a.ROLES[1])
         self.assertEqual(a.match_revision, 21)
-        self.assertIn("Game 2", self.second.embeds[0].title)
+        self.assertIn("Game #2", self.second.embeds[0].title)
         self.assertEqual(first, a.other_game)
         a.sync_history.assert_awaited_once_with(self.guild, other=None)
         a.bot.voice_service.swapped.assert_called_once_with(a.voice_game)

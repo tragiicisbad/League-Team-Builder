@@ -794,7 +794,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         f, pair = self.f, self.concurrent()
         await f.svc.tick(self.g, True)
         rooms = deepcopy(pair.records[888]["rooms"])
-        self.assertEqual(self.g.get_channel(rooms["blue"]).name, "🔵 Blue Team • Game 1")
+        self.assertEqual(self.g.get_channel(rooms["blue"]).name, "🔵 Blue Team • Game #1")
         pair.activate(pair.blank, pair.first)
         await f.svc.tick(self.g, True)
         self.assertEqual(f.svc.managed, set(rooms.values()))
@@ -806,7 +806,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pair.records[888]["deadline"], 1060)
         self.assertEqual(pair.records[889]["deadline"], 1070)
         blue = self.g.get_channel(pair.records[889]["rooms"]["blue"])
-        self.assertEqual(blue.name, "🔵 Blue Team • Game 2 • " + self.g.get_member(201).display_name)
+        self.assertEqual(blue.name, "🔵 Blue Team • Game #2 • " + self.g.get_member(201).display_name)
         self.assertTrue(blue.permissions_for(self.g.get_member(101)).speak)
         self.assertFalse(blue.permissions_for(self.g.get_member(101)).stream)
         f.join(101, 50)
@@ -942,8 +942,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
 
         chooser = await panel()
         self.assertIn("Open lobby", chooser)
-        self.assertIn("Game 1 · 888", chooser)
-        self.assertIn("Game 2 · 889", chooser)
+        self.assertIn("Game #1 · 888", chooser)
+        self.assertIn("Game #2 · 889", chooser)
         self.assertNotIn("Voice controls", chooser)
         self.assertIn("Voice controls", await panel(888))
         revision = pair.records[888]["revision"]
