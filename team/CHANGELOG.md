@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-auction-01 — Opt-in captain auctions (PCL-87b7d95b)
+- By — @cxal-dev • cxal-dev/cxal-auction-01
+- Changed — Live 20-coin auctions in steps of 2, closest eligible rating, private wallet, draft recovery and result-linked earnings. Default off. See [setup and acceptance](../docs/captain-auction.md).
+- Verified — 596 automated tests passed, including ten auction tests. PostgreSQL 16 single-user checks covered duplicate settlement, correction and rollback. No live Discord or Railway checks.
+- Follow-up — cxal-auction-acceptance-01.
+
 ## 2026-12-15 — cxal-spectator-talk-01 — Let spectators talk in team rooms (PCL-75191f30)
 - By — @cxal-dev • Codex
 - Changed — Spectators can speak in either active team room using voice activity or push-to-talk. Opposing players stay blocked. Spectator broadcasting, chat and soundboards stay disabled.
