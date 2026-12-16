@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-minimum-01 — Website standings after one game
+- By — @cxal-dev
+- Changed — Default the website minimum to 1+ and preserve higher filters. PCL-5a6e69aa.
+- Public — You now appear on the website leaderboard after one qualifying game.
+- Verified — Website regression and browser checks for initial load and higher thresholds.
+- Follow-up — Confirm first load on Railway.
+
 ## 2026-12-16 — cxal-captain-profiles-01 — Captain Stats on player profiles
 - By — @cxal-dev · PCL-6ad2cc86
 - Changed — Separate captain records on Discord, signed-in and shared web profiles. Handle a failed Mayrams lookup independently.

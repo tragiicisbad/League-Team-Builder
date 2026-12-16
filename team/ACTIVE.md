@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## cxal-web-minimum-01 - One-game website leaderboard default
-- Owner and branch - @cxal-dev / cxal-dev/cxal-web-minimum-01
-- Status and last update - In progress, 2026-12-16
-- Scope - PCL-5a6e69aa. website/index.html minimum filter, website/README.md and tests/test_website_frontend.cjs. No captain profile or Discord changes.
-- Handoff - Check first load at 1+ and keep manual higher thresholds.
-
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
