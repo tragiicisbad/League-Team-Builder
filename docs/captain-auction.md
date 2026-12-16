@@ -1,0 +1,20 @@
+# Captain auction
+
+PCL-87b7d95b is disabled by default. Keep it off in production until staff approve rollout. The feature does not enable legacy coins, betting or the coin leaderboard.
+
+## Staging setup
+
+1. Use a separate Discord test guild, bot token and PostgreSQL database. Keep one bot worker per database. Use the existing PCL server setup and guild configuration. Never point staging at the live database.
+2. In #queues give the bot View Channel, Send Messages, Embed Links and Read Message History. Keep existing launcher cleanup and external emoji permissions. Players need View Channel and Read Message History to use the buttons and must qualify for the ordinary queue. No new role or elevated permissions are required. Staff use Admin, Moderator or Discord Administrator for captain excuses.
+3. Deploy this branch to the staging bot service. Keep DATABASE_URL linked to staging PostgreSQL. The database user must be able to create a table and index and read, insert and delete its rows. Set PCL_CAPTAIN_AUCTIONS=1 in Railway Variables and redeploy. No new packages, slash command sync or web service changes. The bot creates pcl_captain_coins and pcl_wallet at startup. Back up the database before any production rollout.
+4. Record real staging 5v5 results through the existing workflow. The new guild wallet starts at zero. Each completed rated game earns 5, plus 3 for winning. Mayram and simulated games are excluded. Legacy balances are untouched. Four completed games suffice even without winning.
+5. Select Captains Draft on the #queues launcher. Have ten eligible players join and pass ready check. Use Bid 20 or Custom bid, then +2, +10, +20 or an even custom total at least two above the lead. My coins is private. Bids and the four latest offers are public. Outbid DMs are best effort.
+6. Bidding lasts 30 seconds. A late bid leaves five seconds, capped at 60 seconds from opening. An accepted offer binds the leader until outbid, excused or canceled. No bids keeps the existing two lowest. A winner gets the closest eligible overall PCL rating, with random equal-distance ties. Staff can excuse either captain before Start Draft. Excusing the bidder drops the charge and returns to the lowest two eligible players. First pick or side uses the existing independent draw.
+7. Finish or cancel outstanding games before switching the variable off and redeploying. Keep the ledger for future use. The feature adds no commands.
+
+## Acceptance before rollout
+
+- Verify concurrent clicks, stale buttons, insufficient funds, public display, private wallet, blocked DMs and timing on Discord. Check no-bid and staff paths, draft choices, role assignment and team voice rooms.
+- Restart mid-auction and after teams lock. Verify the saved deadline and price, canceled drafts, duplicate result attempts and rollback followed by a corrected result. Compare player history, verification and ratings against the ordinary workflow.
+- Reservations rely on exclusive roster membership. Only the official result transaction spends coins. Do not permit the same player in two simultaneous games. After integrating parallel games, verify separate panels, snapshot restoration and both orders of settlement before enabling.
+- Compare captain rating gaps and resulting team rating differences in staging. Closest captains do not guarantee equal team strengths after the draft.
