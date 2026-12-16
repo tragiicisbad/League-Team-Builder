@@ -146,7 +146,7 @@ async def dashboard(p, i):
         status = f"<#{s['channel']}> · next draft held until review"
     notify = f"<@&{s['role']}>" if s["role"] else "off"
     text = (f"{status}\n{s['day']} {s['clock']} · {s['zone']} · Notifications {notify}\n"
-            "Weekly notes require approval. Winning polls post automatically.")
+            "Live releases and winning polls post automatically. Extra weekly notes require approval.")
     if problem:
         text += f"\nRetrying {problem['key']} ({problem['error']}). Check channel and role access."
     if s["draft"]:
