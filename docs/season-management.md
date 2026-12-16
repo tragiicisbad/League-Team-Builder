@@ -13,6 +13,19 @@ Run `!seasoncheck` → **Open privately** or **Season Management → Readiness �
 
 Startup adds `rating_sync_recovery` to preserve the original payload and resolution with actor and timestamps. The private activity event and pending operation transition commit together. Preserve this table on code rollback. Discord role changes are external and can survive a failed database confirmation. Never remove a pending row manually or reapply ratings just to clear readiness.
 
+## Masters+ role audit
+
+Diamond IV through I use **Diamond**. Master, Grandmaster and Challenger use **Masters+**. Keep one exact shared role below the bot with Manage Roles. No additional roles are needed. The rating ladder still tops out at Master from 2800. Peak tier, LP, rank icons and rating math stay separate from Discord role names.
+
+**Blocker investigation (2026-12-16).** The old first-word lookup requested Master after committing the ratings and checkpoint. In a guild with only Masters+ above Diamond, that lookup failed before Verified assignment and database confirmation. Recovery also expected Master. An isolated PostgreSQL test reproduced one readiness blocker and cleared it with the shared role, including a retry after failed audit confirmation. The player row stayed unchanged during recovery.
+
+This establishes a possible cause. The original live operation and logs were unavailable. Privately compare the original saved total, failure stage and timestamp with historical role configuration and any matching `Rank role not found: Master` log. A generic exception or current roles alone cannot establish cause. Investigate membership, permissions, ticket changes and database confirmation separately if evidence differs.
+
+1. In the authorized bot environment with DATABASE_URL, DISCORD_TOKEN and the correct PCL_MEMBERSHIP_GUILD_ID (fallback NATIVE_TICKETS_GUILD_ID), run `python audit_rank_roles.py`. It reads saved ratings and fetches registered members individually. Allow time for Discord rate limits. Output is aggregate only. Resolve lookup failures before treating coverage as complete.
+2. Use `--private-ids` only in a private terminal without shared logging. Review accounts at or above Master and lower ranks still holding shared or legacy high roles. Check **Resolve Rating Sync** separately for all pending writes, including departures. Use the guarded recovery above for those operations.
+3. During a quiet window with no games, rating edits or rollover, run `python audit_rank_roles.py --repair DISCORD_ID` for one reviewed, repairable member. This rechecks saved state under the ticket guard, changes rank roles only and fetches the member again. It skips bots, unverified members, pending writes and unresolved returns. It never changes ratings, grants Verified or clears a checkpoint. If interrupted or unconfirmed, audit again before retrying.
+4. Repeat the aggregate audit and private readiness check. Keep all account details private. Do not trigger rollover to test recovery.
+
 ## First setup
 
 1. Deploy with the existing PCL guild, PostgreSQL and member intents. Keep the same bot identity. Give it View Channel, Send Messages and Read Message History in an existing announcements text channel. Check its rank-role hierarchy and Manage Roles for follow-up synchronization. No new role or channel is required.

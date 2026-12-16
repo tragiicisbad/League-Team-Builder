@@ -10,6 +10,8 @@ import psycopg
 from postgres_relationships_smoke import LOCAL
 
 import database
+import audit_rank_roles
+import discord_rank_roles as roles
 import rating_application as ratings
 import rating_sync_recovery as recovery
 import riot_integration
@@ -28,7 +30,7 @@ async def exercise():
     gid, uid, actor = 10, 123, 55
     database.save_player(uid, "Fixture", "Silver IV", 800, "Mid", "ADC", "Jungle")
     staff = NS(id=actor, bot=False)
-    rank = NS(name="Platinum", is_assignable=lambda: True)
+    rank = NS(name="Masters+", is_assignable=lambda: True)
     verified = NS(name="Verified", is_assignable=lambda: True)
     guild = NS(
         id=gid,
@@ -48,22 +50,20 @@ async def exercise():
     )
     i = NS(guild=guild, channel_id=33, user=staff)
 
-    async def sync(m, value):
-        assert value == 1800
-        m.roles = [rank]
-        return True
+    member.add_roles = AsyncMock(side_effect=lambda role, **kw: member.roles.append(role))
 
     async def assign(m, who):
         assert who == actor
-        m.roles.append(verified)
+        if verified not in m.roles:
+            m.roles.append(verified)
 
     app = NS(
         native_tickets=tickets,
         rank_for_rating=rank_for_rating,
-        rank_role_name=lambda r: r.split()[0],
+        rank_role_name=roles.rank_role_name,
         is_admin_member=tickets.is_staff,
-        RANK_ROLE_NAMES=["Platinum"],
-        sync_member_rank_role=AsyncMock(side_effect=sync),
+        RANK_ROLE_NAMES=roles.RANK_ROLE_NAMES,
+        sync_member_rank_role=roles.sync_member_rank_role,
         assign_verified=AsyncMock(side_effect=assign),
     )
     page = NS(guild=guild, actor=actor, app=app)
@@ -78,19 +78,25 @@ async def exercise():
                 "SELECT xmin::text,* FROM players WHERE discord_id=%s", (uid,)
             ).fetchone()
 
+    async def legacy_sync(m, total):
+        # Reproduce the former first-word lookup in a shared-role-only guild.
+        assert rank_for_rating(total) == "Master"
+        with patch.object(roles, "rank_role_name", lambda label: label.split()[0]):
+            return await roles.sync_member_rank_role(m, total)
+
     async def save(ticket=None):
         service = ratings.RatingApplication(
             gid,
             uid,
             tickets,
             tickets.is_staff,
-            AsyncMock(return_value=False),
+            legacy_sync,
             AsyncMock(),
             AsyncMock(),
             editor=ticket is None,
         )
         context = await service.peak_context(i, ticket)
-        proposal = calculate_peak_proposal(uid, context[0], "Platinum", division="I")
+        proposal = calculate_peak_proposal(uid, context[0], "Grandmaster", lp=25)
         try:
             await service.apply(
                 i,
@@ -98,7 +104,7 @@ async def exercise():
                 context,
                 proposal,
                 {r.role: r.rating for r in proposal.lanes},
-                None,
+                "Reviewed peak",
                 bool(ticket),
             )
         except TicketError as e:
@@ -119,6 +125,7 @@ async def exercise():
             (ticket.id,),
         )
     item = await save(ticket)
+    assert audit_rank_roles.accounts(gid, uid) == [(uid, item.total, True, False)]
     assert (
         "Rank role synchronization" in item.reason and item.failed_at and not item.stale
     )
@@ -137,6 +144,8 @@ async def exercise():
     expected = recovery.plan(app, item, member)
     await recovery.resolve(page, i, item, expected, auth)
     assert readiness() == 0 and before == player_version()
+    assert member.roles == [rank, verified]
+    assert audit_rank_roles.accounts(gid, uid) == [(uid, item.total, False, False)]
     try:
         await recovery.resolve(page, i, item, expected, auth)
     except Denied:

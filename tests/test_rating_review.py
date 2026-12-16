@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import discord
 
 from pcl_ratings import ROLES, calculate_peak_proposal, rank_for_rating
+from discord_rank_roles import sync_member_rank_role
 from rating_application import RatingApplication
 from rating_review import validate_review
 from ticketing import PeakRatingView, TicketError
@@ -160,10 +161,10 @@ class RatingReviewTests(unittest.IsolatedAsyncioTestCase):
             await service.authorize(NS(guild=guild, user=staff), None)
 
     async def test_real_role_helpers_and_editor_refresh(self):
-        names = {"assign_verified", "sync_member_rank_role", "rank_role_name", "rating_service"}
+        names = {"assign_verified", "rating_service"}
         definitions = [node for node in ast.parse(Path("bot.py").read_text(encoding="utf8")).body
                        if getattr(node, "name", None) in names]
-        namespace = dict(pcl_ui=pcl_ui, discord=discord, VERIFIED_ROLE_NAME="Verified", RANK_ROLE_NAMES=["Gold", "Platinum"],
+        namespace = dict(pcl_ui=pcl_ui, discord=discord, VERIFIED_ROLE_NAME="Verified", sync_member_rank_role=sync_member_rank_role,
                          rank_for_rating=rank_for_rating, TicketError=TicketError, native_tickets=None,
                          os=NS(getenv=lambda *args: "false"), RatingApplication=RatingApplication,
                          is_admin_member=Mock(), refresh_player_in_queues=Mock(), get_player=Mock(),

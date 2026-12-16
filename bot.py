@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from discord_rank_roles import RANK_ROLE_NAMES, rank_role_name, sync_member_rank_role
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import self_management as self_mgmt
@@ -178,10 +179,6 @@ TRIGGER_GIFS = {
     "good bot": "https://klipy.com/gifs/good-boy-good-boi",
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
-RANK_ROLE_NAMES = [
-    "Iron", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Diamond",
-    "Master", "Grandmaster", "Challenger"
-]
 MAX_QUEUE_SIZE = 10
 QUEUE_INACTIVITY_TIMEOUT_SECONDS = 60 * 60
 BASE_RATING_CHANGE = 30
@@ -278,12 +275,8 @@ ROLE_EMOJIS = {
 
 
 # Display and rating helpers.
-def rank_role_name(rank):
-    return rank.split()[0]
-
-
 def rank_emoji(rank):
-    return RANK_EMOJIS.get(rank_role_name(rank), "")
+    return RANK_EMOJIS.get(rank.split()[0], "")
 
 
 def role_emoji(role):
@@ -413,53 +406,6 @@ def update_overall_rating_from_selected_roles(discord_id, *, transaction=None):
         conn.close()
 
     return new_overall
-
-
-async def sync_member_rank_role(member, overall_rating):
-    """
-    Updates the Discord rank role based on overall rating.
-    The bot needs Manage Roles permission and must be above the rank roles.
-    """
-    if member is None or member.guild is None:
-        return
-
-    new_rank = rank_for_rating(overall_rating)
-    new_rank_role_name = rank_role_name(new_rank)
-
-    rank_roles = [
-        role for role in member.guild.roles
-        if role.name in RANK_ROLE_NAMES
-    ]
-
-    role_to_add = discord.utils.get(member.guild.roles, name=new_rank_role_name)
-
-    if role_to_add is None:
-        print(f"Rank role not found: {new_rank_role_name}")
-        return
-
-    roles_to_remove = [
-        role for role in rank_roles
-        if role in member.roles and role.name != new_rank_role_name
-    ]
-
-    try:
-        if roles_to_remove:
-            await member.remove_roles(
-                *roles_to_remove,
-                reason="League bot rank role sync"
-            )
-
-        if role_to_add not in member.roles:
-            await member.add_roles(
-                role_to_add,
-                reason="League bot rank role sync"
-            )
-
-        return True
-    except discord.Forbidden:
-        print("Could not update rank role: missing Manage Roles permission or role hierarchy issue.")
-    except Exception as e:
-        print(f"Could not update rank role: {e}")
 
 
 async def sync_member_primary_queue_role(member, primary_role):

@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-masters-role-01 — Shared Masters+ Discord role
+- By — @70xrightt • Codex
+- Changed — Rank writes and recovery share Masters+ above Diamond. Diagnostics require only the shared role. Added a private account audit and targeted role repair. PCL calculations and rank display are unchanged.
+- Verified — 667 unit tests, command directory, compilation and two isolated PostgreSQL suites passed. Reproduced an unfinished write with the former lookup and recovered without rewriting ratings. Historical production cause remains unconfirmed.
+- Follow-up — 70xrightt-rating-sync-acceptance-01 for live audit and recovery.
+
 ## 2026-12-16 — 70xrightt-rollover-repair-01 — Season archive compatibility
 - By — @70xrightt • Codex
 - Changed — Startup adds missing player archive counters without backfilling unknown history. Readiness checks both columns. Season Management links directly to Archives. Interrupted confirmations check the original receipt and report a sanitized phase and SQLSTATE.
