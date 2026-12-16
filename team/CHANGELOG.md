@@ -17,6 +17,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — Switch between current standings and Season 1 to compare final ratings, wins and confirmed lane results.
 - Verified — 727 Python tests and frontend checks passed. Tested the season switch using synthetic browser data.
 - Follow-up — Compare the deployed board with the Season 1 archive. Captain MMR remains current only.
+## 2026-12-16 — 70xrightt-web-hero-01 — Keep homepage navigation clear in Opera GX
+- By — @70xrightt
+- Changed — Opera draws the existing decorative animation without an on-page video. Native playback elsewhere suppresses optional media controls. Both paths ignore pointer input and pause outside the visible hero.
+- Public — The animated homepage keeps Home and Leaderboard clear of the background video.
+- Verified — Headless Opera GX 142, Chrome for Testing 159, Edge 159 and Playwright Firefox 162 passed playback, navigation, reduced motion and failure fallback checks. 724 Python tests, frontend regression, compilation and diff checks passed.
+- Follow-up — 70xrightt-web-hero-acceptance-01 for visible desktop browser controls.
 
 ## 2026-12-16 — cxal-web-minimum-01 — Website standings after one game
 - By — @cxal-dev
