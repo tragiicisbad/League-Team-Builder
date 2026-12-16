@@ -16,7 +16,7 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 #### 70xrightt-missingopgg-acceptance-01 — Saved OP.GG publication
 - Status — Live acceptance after implementation merges
-- Goal — Verify private review, consent restrictions and refresh after approved deployment.
+- Goal — Verify saved ticket publication without separate consent, skipped unreviewed evidence and tracker refresh after approved deployment.
 - Done when — Complete the [isolated walkthrough](../docs/opgg-management.md#isolated-saved-link-acceptance) and record deployment and Discord evidence without player data.
 
 #### 70xrightt-proposed-changes-acceptance-01 — Proposed Changes live checks

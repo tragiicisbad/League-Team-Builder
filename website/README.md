@@ -30,3 +30,49 @@ Verification:
     node --check website/static/app.js
     node tests/test_website_frontend.cjs
     python -m unittest discover -s tests
+
+## Season dashboards (PCL-5a6e69aa)
+
+The deployed static app uses league.js, season.js and league.css. No build, new
+secrets, Discord commands, role changes or schema migrations are required.
+Use the existing bot's PostgreSQL connection and completed Discord sign-in
+configuration in ../DISCORD_SIGNIN.md. Keep WEBSITE_ENABLED=true. The configured
+PCL_MEMBERSHIP_GUILD_ID (or NATIVE_TICKETS_GUILD_ID fallback) must identify the
+PCL guild for Dev Hour. Set the Discord OAuth callback to the HTTPS public
+origin followed by /auth/discord/callback.
+
+- Public — Home, existing voice and signup panels, /#updates and GET /api/updates.
+  Only settled automatic Season 2 panels from the public Dev Hour destination are
+  eligible. No unpublished drafts, credits, private posts or development claims.
+  Check once per minute while visible. Never derive a release from a merge.
+- Verified Discord members — /standings and /#leaderboard read GET
+  /api/member-standings?role=Overall every 30 seconds when visible. The default
+  five-game minimum matches Discord. Role filters use assigned lanes and verified
+  results, never signup preferences. Overall season change is not a lane delta.
+  The existing public /api/standings endpoint and /#matches stay paused.
+- Personal — /#season uses GET /api/my-season with no query parameters. Only
+  the session owner with an eligible active PCL record may read this view.
+  Chart dates follow stored game dates. Rolling win rate uses the latest ten
+  results within the selected sample and fewer at the start. Net wins is the
+  cumulative difference between wins and losses, not a reconstructed rating.
+  Role and matchup records use full-season history. A role selection restricts
+  rivals to confirmed opponents in that lane. Peer names require active sharing.
+  League side benchmarks use completed eligible matches once per match.
+- Discord handoff — Existing #queues and #leaderboard controls, voice movement,
+  draft actions, ticket verification, voting and signed releases stay in Discord.
+  Existing staff routes keep their guards. No private Wrapped data, inferred
+  rating timeline, external champion statistics or new write actions.
+
+### Staging checks before release
+
+Run node --check on app.js, league.js, season.js and profile.js in website/static,
+node tests/test_website_frontend.cjs and python -m unittest discover -s tests
+from the repository root. Build the reference project separately in frontend.
+
+Check a signed-out viewer, an unverified member and a signed-in Verified player.
+Compare each lane to Discord with the same minimum. Inspect empty boards, revoked
+profile links, sign-out during loading and recovery after a failed request.
+Check the season game sequence, last 10 and 30, teammate opt-out and same-lane
+opponents. Compare notes with delivered Discord panels after both a new post and
+an in-place edit. Check mobile navigation, profile saves and the existing lobby.
+Revert the feature PR to roll back. No database rollback is needed.

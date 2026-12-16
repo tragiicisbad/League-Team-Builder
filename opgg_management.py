@@ -658,7 +658,7 @@ class MissingTracker(StaffSession):
             if link and link.reason != "No saved link":
                 lines[index] += f" · {link.reason}"
         embed.add_field(name="Missing OP.GG accounts", value="\n".join(lines) or "No missing accounts.", inline=False)
-        embed.set_footer(text=f"Page {self.page + 1}/{pages} · Confirm public display approval before linking.")
+        embed.set_footer(text=f"Page {self.page + 1}/{pages} · Check account ownership before publishing.")
         return embed
 
     @discord.ui.button(label="Publish Saved OP.GG Links (0)", style=discord.ButtonStyle.success, row=2)
