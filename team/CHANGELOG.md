@@ -15,7 +15,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - By — @70xrightt • [PR #179](https://github.com/tragiicisbad/League-Team-Builder/pull/179) • PCL-1a79810d
 - Changed — Persist rematch voting, side swaps, ready checks and final scores. Added staff settings and cancellation, half coin settlement, rollback and season guards. Integrated queue recovery from #181.
 - Public — All ten players can choose Rematch within 60 seconds in match history, then ready up to swap sides with the same teams, roles and captains. Rematches count for full MMR and half the usual eligible coins.
-- Verified — 739 Python tests, six disposable PostgreSQL checks, frontend regression, Chrome and Firefox hero checks, compilation, Ruff on new files and diff checks. Live Discord acceptance remains open.
+- Verified — 742 Python tests, six disposable PostgreSQL checks, frontend regression, Chrome and Firefox hero checks, compilation, Ruff on new files and diff checks. Live Discord acceptance remains open.
 - Follow-up — 70xrightt-rematch-acceptance-01
 
 ## 2026-12-16 — cxal-web-season-one-01 — Archived Season 1 standings
