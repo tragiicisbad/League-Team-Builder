@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-masters-role-01 — Shared Masters+ Discord rank role
+- Owner and branch — @70xrightt • 70xrightt-masters-role-01
+- Status and last update — In progress • 2026-12-16
+- Scope — bot.py rank helpers, rating sync recovery, diagnostics, safe account audit, related tests and docs. Separate from game numbering.
+- Handoff — Verify role transitions and investigate unfinished synchronization.
+
 ## cxal-game-numbers-01 — Persistent game numbers
 - Owner and branch — @cxal-dev • cxal-dev/cxal-game-numbers-01
 - Status and last update — In progress • 2026-12-15
