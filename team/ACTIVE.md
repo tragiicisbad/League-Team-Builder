@@ -14,9 +14,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-rematch-01 — Instant rematches and series (PCL-1a79810d)
 - Owner and branch — @70xrightt • 70xrightt-rematch-01
-- Status and last update — Paused for 70xrightt-queue-stability-01 • 2026-12-16
+- Status and last update — In progress • 2026-12-16
 - Scope — Match history, ready checks, queue lifecycle, series storage, captain rewards, staff controls, tests and docs.
-- Handoff — Preserve independent web and DevHub work. Isolated Discord acceptance required.
+- Handoff — PR #179 resumed after #181. Scope limited to rematch settlement. Keep prediction pools separate. Isolated Discord acceptance required.
 
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
