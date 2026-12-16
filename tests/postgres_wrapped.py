@@ -84,7 +84,13 @@ async def exercise():
         current, = store.list_seasons(42)
         await release.publish(f.guild, current, "restore")
         assert len(f.messages) == 1
+        with db.connect() as conn:
+            conn.execute("""INSERT INTO wrapped_voice VALUES
+                (42,%s,%s,3660,3000,2,CURRENT_DATE,2,2),
+                (42,%s,%s,7200,7200,1,CURRENT_DATE,1,1)""",
+                (current.sid, UID, current.sid, UID+20))
         data = store.load(42, current, UID)
+        assert data["voice"] == dict(total="1h 01m", longest="0h 50m", days=2, streak=2)
         assert data["games"] == 10 and data["hot"] == 10 and data["roles"]["Top"] == (10,10)
         assert data["peak"] == 2010 and data["adjustments"] >= 1 and data["gain"] > 0
         assert data["daily"] == 10 and data["lane_peaks"][0] == data["scores"][1]
@@ -94,6 +100,7 @@ async def exercise():
         current, previous = store.list_seasons(42)
         assert store.load(42, previous, UID+9) == 4
         sparse = store.load(42, previous, UID)
+        assert "voice" not in sparse
         assert sparse["games"] == 5 and "start" not in sparse and not sparse["series"]
         await release.publish(f.guild, current, "withdraw", 10, cid)
         withdrawn = store.list_seasons(42, False)[0]

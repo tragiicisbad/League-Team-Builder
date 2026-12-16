@@ -26,6 +26,14 @@ The final page offers **Download My Wrapped**. The bot renders a 1080 × 1920 PN
 
 The samples use invented accounts. The complete sample has a geometric demo avatar. The in-bot administrator preview uses synthetic data and a PCL avatar fallback. A sparse archive uses a record bar in place of a fabricated rating graph. No relationship names, private account information, identifiers, comparison evidence or administrative details enter the image.
 
+## Private voice highlights
+
+The first page includes your observed hours and minutes this season, longest continuous session, number of Eastern calendar days in voice and longest streak of consecutive days. The summary repeats the total. The seven-page layout and downloadable image remain unchanged in size. Voice figures appear only on private Discord pages. There is no voice lookup command or leaderboard.
+
+The bot keeps one row per guild, season UUID and Discord member ID with total seconds, longest session seconds, day count, most recent date and current and best streaks. It keeps these counters for archived recaps, including for members who do not qualify for a release. Staff should disclose this before enabling the new bot version. No room lists, recordings or voice companions are saved. Sessions span moves between eligible rooms and midnight, but split at the season boundary. See [voice time rules](community-statistics.md#voice-time).
+
+The existing requester, release revision and five-game checks apply before the private query. Seasons without observed time omit the section. Earlier seasons are never estimated from game history.
+
 ## Administrator release workflow
 
 Only Discord Administrators in the configured server have these controls. They cannot open another player's recap. The management view contains aggregate counts only.

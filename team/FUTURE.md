@@ -209,3 +209,8 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
+
+#### 70xrightt-voice-time-acceptance-01 — Verify community voice hours and private Wrapped
+- Status — Pending review and Discord acceptance.
+- Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
+- Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.

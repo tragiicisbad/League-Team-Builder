@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## 70xrightt-voice-time-01 — Community voice hours and private Wrapped time
-- Owner and branch — @70xrightt • 70xrightt-voice-time-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Voice presence listener, isolated storage, community modules, wrapped store/story, tests and docs. No lobby controls or game numbering.
-- Handoff — Verify AFK exclusions, season boundaries, restart behavior and aggregate privacy.
