@@ -325,7 +325,7 @@ COMMANDS = {
     "vcsetup": "Configure automated game voice lobbies (Administrator).",
     "vclobby": "Inspect players, spectators, timers and voice controls.",
     "vcstatus": "Inspect voice health and configuration.",
-    "move": "Move assigned participants from General now.",
+    "move": "Move players from General or shared voice channels now.",
     "recall": "Return current occupants to General and keep the rooms.",
     "repairvc": "Reconcile permissions and missing team channels.",
     "resetvc": "Preview emergency voice cleanup (Administrator).",
