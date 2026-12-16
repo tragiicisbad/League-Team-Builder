@@ -1288,7 +1288,7 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None, 
         heading = f"{icon} {QUEUE_TYPES[mode]}"
         number = other["game_number"]
         betting_id = other.get("active_betting_id")
-    embed = discord.Embed(title=f"{heading} | {title} • Game {number}", description=description, color=color)
+    embed = discord.Embed(title=f"{heading} | {title} • Game #{number}", description=description, color=color)
     embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
     if mode == "mayram":
         embed.description = "Separate Mayrams ratings • No lane assignments"
@@ -1350,7 +1350,7 @@ def build_match_history_teams_embed(*, winner=None, actor=None, changes=None, ot
     mode = game.get("queue_type", active_queue_type)
     number = game.get("game_number", globals().get("game_number", 1))
     return match_history_ui.build(
-        game.get("teams_message", last_teams_message_id), f"Game {number} • {QUEUE_TYPES[mode]}",
+        game.get("teams_message", last_teams_message_id), f"Game #{number} • {QUEUE_TYPES[mode]}",
         game.get("blue", last_blue_team), game.get("red", last_red_team),
         role_emoji, role_display_name, mayram=mode == "mayram", testing=game.get("test_mode", queue_test_mode),
         winner=winner, actor=actor, changes=changes,
@@ -1614,7 +1614,7 @@ def build_queue_embed(ranks=None):
     expiry = queue_expiration_text()
     if expiry:
         state += f" • Closes {expiry}"
-    embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game {globals().get('game_number', 1)}",
+    embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game #{globals().get('game_number', 1)}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
     roster = []
@@ -1708,7 +1708,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     if last_match_history_message_id and last_teams_message_id:
         guild_id = membership_guild_id() or 1515283503657259108
         guild = bot.get_guild(guild_id)
-        cancelled = discord.Embed(title="Match cancelled", color=COLOR_WARNING)
+        cancelled = discord.Embed(title=f"Game #{globals().get('game_number', 1)} cancelled", color=COLOR_WARNING)
         if not guild or not await sync_history(guild, closing=cancelled):
             pending_results[str(last_teams_message_id)] = dict(guild=guild_id, channel=last_match_history_channel_id,
                 message=last_match_history_message_id, embed=cancelled.to_dict())
@@ -1884,7 +1884,7 @@ class MatchResultView(discord.ui.View):
             await interaction.response.send_message("This is not the current active match.",ephemeral=True)
             return
         impact = "Test only. No ratings change." if testing else "This updates player ratings."
-        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content=f'Game {number} • Record **{winner.title()} Team** as the winner? {impact}',
+        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content=f'Game #{number} • Record **{winner.title()} Team** as the winner? {impact}',
             view=MatchResultConfirmView(interaction.message.id, winner)))
 
     @discord.ui.button(label="Blue Victory",emoji="🔵",style=discord.ButtonStyle.primary,custom_id="pcl_match_result_blue")
@@ -2423,7 +2423,7 @@ class CaptainDraftView(pcl_ui.View):
         if not self.captains:
             description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
                            "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
-            embed = discord.Embed(title="⚠️ Captains Draft Paused", description=description, color=COLOR_WARNING)
+            embed = discord.Embed(title=f"⚠️ Captains Draft Paused • Game #{globals().get('game_number', 1)}", description=description, color=COLOR_WARNING)
             if self.invalid_ratings:
                 embed.add_field(name="Affected Players", value="\n".join(self.draft_label(uid) for uid in self.invalid_ratings))
             return embed
@@ -2500,7 +2500,7 @@ class CaptainDraftView(pcl_ui.View):
             else:
                 chooser = next(uid for uid in self.captains if uid != winner)
                 description += f"\n{self.draft_embed_name(self.roster[chooser]['name'])} must choose Blue Side or Red Side."
-        embed = discord.Embed(title="Captains Draft",description=description,color=QUEUE_THEMES["captains"][1])
+        embed = discord.Embed(title=f"Captains Draft • Game #{globals().get('game_number', 1)}",description=description,color=QUEUE_THEMES["captains"][1])
         for side, captain in enumerate(self.captains):
             name = self.draft_embed_name(self.roster[captain]['name'])
             if not self.started:
@@ -2586,7 +2586,18 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
             edit=True))
 
 
-def rotate_signup(panel_id, channel_id, mode):
+def reserve_game_number():
+    """Allocate once per new signup. Never recycle cancelled or failed posts."""
+    with connect() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS pcl_game_counter (
+            id INTEGER PRIMARY KEY CHECK (id = 1), last_number BIGINT NOT NULL)""")
+        # Numbers 1 and 2 belonged to the reusable slots before this release.
+        return conn.execute("""INSERT INTO pcl_game_counter (id, last_number) VALUES (1, 3)
+            ON CONFLICT (id) DO UPDATE SET last_number = pcl_game_counter.last_number + 1
+            RETURNING last_number""").fetchone()[0]
+
+
+def rotate_signup(panel_id, channel_id, mode, number):
     """Save both slots before releasing the signup. No Discord awaits during handoff."""
     global other_game, game_number, queue_message_id, queue_channel_id, active_queue_type
     global queue_started_at, queue_last_activity_at, queue_expire_at, player_queue, waitlist_queue
@@ -2605,7 +2616,6 @@ def rotate_signup(panel_id, channel_id, mode):
         previous.pop(key, None)
     previous.update(waitlist={}, draft=None, ready=None)
     now = datetime.now()
-    number = 3 - game_number
     state = dict(other_game=previous, game_number=number, queue_type=mode,
                  message_id=panel_id, channel_id=channel_id, locked=False, test_mode=False,
                  players=waiting.players, waitlist=waiting.waiting, revision=match_revision + 1,
@@ -2643,12 +2653,13 @@ async def open_second_queue(channel, queue_type):
     if not await sync_history(channel.guild):
         raise ValueError("Repair the current match in #match-history before starting another queue.")
     async with queue_creation_lock:
+        number = reserve_game_number()
         panel = await channel.send(**pcl_ui.card(
-            embed=discord.Embed(title=f"PCL | {QUEUE_TYPES[queue_type]} • Game {3 - game_number}",
+            embed=discord.Embed(title=f"PCL | {QUEUE_TYPES[queue_type]} • Game #{number}",
                                 description="Opening registration…", colour=pcl_ui.TEAL),
             view=QueueTeamsView()))
         try:
-            rotate_signup(panel.id, channel.id, queue_type)
+            rotate_signup(panel.id, channel.id, queue_type, number)
         except Exception:
             try:
                 await panel.delete()
@@ -2970,6 +2981,8 @@ def check_current(check):
 
 
 async def close_check_post(check, embed):
+    if check.get("game_number"):
+        embed.title = f"{embed.title} • Game #{check['game_number']}"
     async with check["edit"]:
         if check["message"]:
             try:
@@ -3063,7 +3076,7 @@ def ready_check_embed(check, title="Ready Check"):
     size = len(check["roster"])
     clock = f"Closes {pcl_ui.relative(check['deadline'])}" if check["deadline"] else "Preparing check…"
     done = title != "Ready Check"
-    embed = discord.Embed(title=f"{queue_heading()} | {title}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
+    embed = discord.Embed(title=f"{queue_heading()} | {title} • Game #{check.get('game_number', 1)}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
         description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
                     + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE leaves the queue."))
     for state, label in ((False, "Waiting"), (True, "Confirmed")):
@@ -3110,6 +3123,7 @@ async def start_ready_check(channel):
         await update_queue_message()
         return
     check = dict(id=uuid4().hex, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
+                 game_number=globals().get("game_number", 1),
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
                  event=asyncio.Event(), pending=set(), message=None, edit=asyncio.Lock(), uncertain=False)
     ready_check = check
@@ -3275,7 +3289,7 @@ async def create_queue_message(channel, replace_existing=True, duration_seconds=
 
 
 async def create_queue_message_unlocked(channel, replace_existing=True, duration_seconds=None, queue_type=None):
-    global active_queue_type
+    global active_queue_type, game_number
     global queue_message_id, queue_channel_id
     global queue_started_at, queue_last_activity_at, queue_expire_at
 
@@ -3286,6 +3300,10 @@ async def create_queue_message_unlocked(channel, replace_existing=True, duration
             raise ValueError("Unknown queue type")
         active_queue_type = queue_type
 
+    # Reposts and rollback keep their existing identity. A promoted waitlist
+    # becomes a new signup once the old match is released.
+    if queue_message_id is None and not queue_locked:
+        game_number = reserve_game_number()
     if replace_existing and queue_message_id is not None:
         await delete_queue_message()
 
@@ -4150,7 +4168,7 @@ async def retire_interrupted(check):
     if channel:
         try:
             message = await channel.fetch_message(check["message"])
-            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title='Ready Check Expired', description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
+            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title=f"Ready Check Expired • Game #{globals().get('game_number', 1)}", description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
                 edit=True))
         except discord.HTTPException:
             logging.warning("Interrupted check post unavailable")
@@ -5009,12 +5027,12 @@ async def clearqueue(ctx):
                 return await match_posts.private(ctx, "Check the match status in #match-history.")
             match, number = other_game["teams_message"], other_game["game_number"]
             await refund_active_betting("Match cancelled.", other=other_game)
-            cancelled = discord.Embed(title=f"Game {number} cancelled", color=COLOR_WARNING)
+            cancelled = discord.Embed(title=f"Game #{number} cancelled", color=COLOR_WARNING)
             cancelled.set_footer(text=f"Cancelled by <@{ctx.author.id}>")
             await finish_match(ctx.guild, cancelled, other=other_game)
             await staff_audit.observed(ctx.guild.id, ctx.author.id, "Matches", "Match cancelled",
                                        key=ctx.message.id, game=match)
-            return await ctx.send(f"Game {number} cancelled. The other signup or match is unchanged.")
+            return await ctx.send(f"Game #{number} cancelled. The other signup or match is unchanged.")
         if (selection != (queue_message_id, last_teams_message_id, match_revision)
                 or (reply and reply not in (queue_message_id, last_match_history_message_id))
                 or committed_match or (other_game and not queue_message_id)):
@@ -6843,6 +6861,7 @@ async def apply_result(ctx, winner: str, *, other=None):
 
     # Save the current match and queue state so !rollback can undo a wrong result.
     pending_rollback = {
+        "game_number": other["game_number"] if other else globals().get("game_number", 1),
         "mode": mode,
         "winner": winner,
         "other": copy.deepcopy(other),
@@ -7084,8 +7103,7 @@ async def rollback_latest(ctx):
 
     # Restore teams and queue state so the correct winner can be selected.
     global game_number
-    if rollback_data.get("other"):
-        game_number = rollback_data["other"]["game_number"]
+    game_number = rollback_data.get("game_number", globals().get("game_number", 1))
     last_blue_team = copy.deepcopy(rollback_data["blue_team"])
     last_red_team = copy.deepcopy(rollback_data["red_team"])
     player_queue = copy.deepcopy(rollback_data["player_queue"])

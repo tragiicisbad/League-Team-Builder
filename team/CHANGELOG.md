@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-game-numbers-01 — Permanent game numbers (PCL-10c6a52f)
+- By — @cxal-dev • PR #142
+- Changed — Assign a permanent number to each new signup. Preserve existing live games, results and shared voice movement.
+- Public — Follow the same game number from signup through ready check, draft, team calls and final result. New signups no longer reuse Game 1 and Game 2.
+- Verified — 257 targeted tests passed. PostgreSQL returned 3, 4 and 5 across separate starts. Live Discord and parallel database sessions remain unverified.
+- Follow-up — cxal-game-numbers-acceptance-01.
+
 ## 2026-12-16 — cxal-captain-mmr-01 — Captain standings and season records
 - By — @cxal-dev · PCL-6ad2cc86
 - Changed — Capture confirmed draft captains with results. Recompute independent season streaks and MMR using the lane formula from surviving results for Discord and website boards and profiles.

@@ -183,7 +183,7 @@ def people(g, ids):
 
 def game_label(game):
     number = game.get("game_number")
-    return f"Game {number} · {game['id']}" if number in (1, 2) else f"Game {game['id']}"
+    return f"Game #{number} · {game['id']}" if number else f"Game {game['id']}"
 
 
 def detail(g, game):

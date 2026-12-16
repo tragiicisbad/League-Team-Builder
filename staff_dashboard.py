@@ -72,10 +72,10 @@ async def overview(service, guild, prefs):
             state = "Draft in progress"
         if not active and app.ready_check:
             state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
-        queue = (f"Game {getattr(app, 'game_number', 1)} • {state}\n"
+        queue = (f"Game #{getattr(app, 'game_number', 1)} • {state}\n"
                  f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting")
         if other:
-            queue += f"\nGame {other['game_number']} • Match active"
+            queue += f"\nGame #{other['game_number']} • Match active"
     failures = (len(getattr(app, "pending_results", None) or {}) + int(bool(getattr(app, "history_problem", False)))
                 + int(bool(other and other.get("history_problem"))))
     if failures:
