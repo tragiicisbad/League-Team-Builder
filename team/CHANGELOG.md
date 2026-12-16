@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-voice-time-01 — Community voice time and private Wrapped highlights
+- By — @70xrightt
+- Changed — Count observed human voice time from deployment, including solo, muted and deafened members. Exclude the designated AFK room and bots. Show community totals on the panel and individual highlights only in eligible private Wrapped recaps.
+- Public — The community panel now counts time in voice, including solo and deafened time. Your personal totals, longest session, active days and streak are saved for private PCL Wrapped. Bots and the server AFK room are excluded.
+- Verified — 58 focused tests, three disposable PostgreSQL scenarios, frontend checks and compilation passed. Full suite 683/685. Two Captains Draft display failures also reproduced on unchanged 99cfa6a. No live Discord or deployment test.
+- Follow-up — 70xrightt-voice-time-acceptance-01.
+
 ## 2026-12-16 — cxal-draft-roles-01 — Role preferences before picking
 - By — @cxal-dev
 - Changed — Show primary and secondary preferences after Solo/Duo in the available pool. Use role names for compact rows.
