@@ -221,4 +221,8 @@ def load(gid, season, uid):
         names = dict(db.execute(f"""SELECT h.discord_id,h.name FROM season_player_history h
              JOIN players p ON p.discord_id=h.discord_id WHERE season_name=%s AND archived_at=%s
              AND {database.DISCORD_LEADERBOARD_PLAYER}""", (*key, gid)))
-        return recap(uid, season, rows[0], places_row, awards, timeline, games, names)
+        import voice_time
+        story = recap(uid, season, rows[0], places_row, awards, timeline, games, names)
+        if voice := voice_time.personal(db, gid, season.sid, uid):
+            story["voice"] = voice
+        return story

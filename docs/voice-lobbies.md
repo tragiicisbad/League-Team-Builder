@@ -32,7 +32,7 @@ Use the existing PCL membership guild setting and PostgreSQL connection. The bot
 
 Open, Emerald and Diamond balanced queues create **🔵 Blue Team • Game #42** and **🔴 Red Team • Game #42** when teams are finalized. A second game gets its own **Game #43** pair. Captains Draft adds the captain’s name after the game number, for example **🔵 Blue Team • Game #43 • Optical**. Both captains must confirm. Mayrams and incomplete games are excluded.
 
-Opening the next signup leaves the first game’s rooms, players, permissions and countdown in place. Each game keeps its original number until it ends. An older game already in progress can keep its original unnumbered rooms. Use the links on the correct team post to join. Members outside a given game, including players in the other game, have spectator access to that pair. A move timer only picks up that game’s players from General. A result recalls and closes only that game’s rooms, even if Game #43 finishes first.
+Opening the next signup leaves the first game’s rooms, players, permissions and countdown in place. Each game keeps its original number until it ends. An older game already in progress can keep its original unnumbered rooms. Use the links on the correct team post to join. Members outside a given game, including players in the other game, have spectator access to that pair. A move timer only picks up that game’s players from General or shared voice channels. A result recalls and closes only that game’s rooms, even if Game #43 finishes first.
 
 ### Test-filled games
 
@@ -42,7 +42,7 @@ Test results in #match-history start the configured recall timer without saving 
 
 ### Movement and recall
 
-The same team post and dashboard show the movement deadline. Players can join their own room early. At movement, only current participants in General are eligible. The bot rechecks the source before each move. Disconnected players can join later. Returning to General or joining late does not trigger another move. Same-team role swaps leave voice assignments alone. Cross-team swaps revoke former grants and transfer affected occupants between the two managed rooms.
+The same team post and dashboard show the movement deadline. Players can join their own room early. At movement, normal games include current participants in General and other voice channels that Verified can view and join. AFK, Stage, private and managed team channels are excluded. Test games stay General-only. The bot rechecks the source before each move. Disconnected players can join later. Returning to General or joining late does not trigger another move. Same-team role swaps leave voice assignments alone. Cross-team swaps revoke former grants and transfer affected occupants between the two managed rooms.
 
 Players can speak, stream and use chat on their own team. A player cannot view or connect to the other side, even with a non-admin staff role. Spectators can speak in either room. They cannot broadcast, use soundboards, post or read chat history. Owners and Administrators bypass these restrictions. No server mute or deafen state changes. The website omits managed room IDs and channels with individual visibility overrides, including while Discord creation is being reconciled.
 
@@ -55,7 +55,7 @@ A committed standard result starts recall. Staff use #match-history buttons or `
 | `!vcsetup` | Administrator preview and enable or disable |
 | `!vclobby` | Private roster, missing players, spectators, countdown and controls |
 | `!vcstatus` | Worker, configuration, open games, failures and Diagnostics |
-| `!move` | Move remaining eligible players from General now |
+| `!move` | Move eligible players from General and shared calls now |
 | `!recall` | Cancel pending movement, return occupants and leave rooms open |
 | `!repairvc` | Recheck ownership and permissions, recreate confirmed missing rooms for an active game or retry cleanup |
 | `!resetvc` | Administrator preview of game, rooms and destination, then confirmed emergency cleanup. Spectators denied General disconnect. |

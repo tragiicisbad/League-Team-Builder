@@ -1,16 +1,171 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261209-player-directory"><script src="/static/app.js?v=20261209-player-directory" defer></script><script src="/static/profile.js?v=20261215-parallel-queue" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
-<header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Standings</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
-<main id="homepage"><section class="hero"><div class="hero-art" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg')"></div><video class="hero-video" id="hero-video" autoplay muted loop playsinline poster="https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg" aria-hidden="true"><source src="/static/opening.mp4" type="video/mp4"></video><div class="hero-shade"></div><div class="hero-inner"><div class="hero-copy reveal"><span class="eyebrow">FREE / NORTH AMERICA / ALL SKILL LEVELS</span><h1><span>Good games.</span><br><em>Better lobbies.</em></h1><p>PCL is a welcoming League of Legends custom-game community built around balanced 5v5s, friendly voices, and the simple joy of queueing together.</p><div class="hero-actions"><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join the next game &#8599;</a><a class="text-link" href="#how-it-works">See how it works &#8594;</a></div></div><div class="panel-grid reveal reveal--late">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/league.css?v=1">
+<script src="/static/season.js?v=1" defer></script>
+<script src="/static/league.js?v=1" defer></script>
+<script src="/static/app.js?v=20261216-league" defer></script><script src="/static/profile.js?v=20261216-league" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
+<header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Leaderboard</a><a href="#season" id="season-link">My season</a><a href="#updates" id="updates-link">Patch notes</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
+<main id="homepage"><section class="hero"><div class="hero-art" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg')"></div><video class="hero-video" id="hero-video" autoplay muted loop playsinline poster="https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg" aria-hidden="true"><source src="/static/opening.mp4" type="video/mp4"></video><div class="hero-shade"></div><div class="hero-inner"><div class="hero-copy reveal"><span class="eyebrow">5V5 CUSTOMS &nbsp; / &nbsp; NORTH AMERICA</span><h1><span>Prim Customs</span><br><em>League.</em></h1><p>Play balanced League of Legends 5v5s, draft with captains and track your season across all five roles.</p><div class="hero-actions"><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join the next game &#8599;</a><a class="text-link" href="#leaderboard">View leaderboard &#8594;</a></div></div><div class="panel-grid reveal reveal--late">
 <article class="discord-panel"><div class="panel-top"><div><span class="eyebrow">PCL GAMES</span><h3>Voice channels</h3></div><span class="live-pill" id="voice-status">Connecting</span></div><div id="voice-channels" class="panel-body" aria-live="polite"><div class="queue-message"><span class="spinner"></span><strong>Connecting to Discord</strong></div></div><div class="panel-foot"><span id="voice-count">Voice activity</span><a href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Open Discord &#8599;</a></div></article>
 <article class="discord-panel queue-panel"><div class="panel-top"><div><span class="eyebrow">ACTIVE QUEUE</span><h3>Summoner's Rift</h3></div><span class="live-pill" id="queue-state">Connecting</span></div><div id="queue-display" class="panel-body" aria-live="polite"><div class="queue-message"><span class="spinner"></span><strong>Checking the queue</strong></div></div><div class="panel-foot"><span id="queue-updated">Waiting for bot data</span><a href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join in Discord &#8599;</a></div></article>
 </div></div></section>
+<a id="patch-teaser" class="section-inner" href="#updates" hidden><span class="kicker">Latest update</span><strong id="teaser-title"></strong><span id="teaser-copy"></span><b aria-hidden="true">→</b></a>
 <section class="discord-explainer" id="how-it-works"><div class="section-inner two-column"><div class="section-heading"><span class="eyebrow">TWO SERVERS, ONE COMMUNITY</span><h2>A place to play. A place to stay.</h2><p>We keep game-night logistics tidy without turning the whole community into a signup sheet.</p></div><div class="server-cards"><article><div><small>PCL GAMES</small><h3>Queue up &amp; play</h3><p>Sign up, join voice, complete ready checks, and find your match lobby.</p><a class="text-link" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join PCL Games &#8599;</a></div></article><article><div><small>COMMUNITY DISCORD</small><h3>Hang out awhile</h3><p>Our separate community server is for clips, duos, patch discussions, and post-game chatter. Ask in PCL for the community invite.</p></div></article></div></div></section>
 <section class="art-section art-section--right balanced-section" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Lulu_0.jpg')"><div class="art-shade"></div><div class="section-inner"><div class="feature-copy"><div class="section-heading"><span class="eyebrow">MATCHES THAT FEEL FAIR</span><h2>Balanced 5v5s, not mystery stomps.</h2><p>The bot builds teams around community ratings and role preferences, giving mixed-skill lobbies a competitive game.</p></div><div class="stat-row"><div><strong>5v5</strong><span>Custom games</span></div><div><strong>Free</strong><span>Always</span></div><div><strong>NA</strong><span>Server region</span></div></div></div></div></section>
 <section class="role-section"><div class="section-inner"><div class="section-heading"><span class="eyebrow">PLAY YOUR WAY</span><h2>Your roles, in your order.</h2><p>Choose a primary and secondary role at signup. Your preferences help us build the next lobby.</p></div><div class="roles-row"><button type="button" class="role-card role-choice" data-role="Top" aria-label="Choose Top as primary role"><span>01</span><strong>Top</strong></button><button type="button" class="role-card role-choice" data-role="Jungle" aria-label="Choose Jungle as primary role"><span>02</span><strong>Jungle</strong></button><button type="button" class="role-card role-choice" data-role="Mid" aria-label="Choose Mid as primary role"><span>03</span><strong>Mid</strong></button><button type="button" class="role-card role-choice" data-role="Bot" aria-label="Choose Bot as primary role"><span>04</span><strong>Bot</strong></button><button type="button" class="role-card role-choice" data-role="Support" aria-label="Choose Support as primary role"><span>05</span><strong>Support</strong></button><button type="button" class="role-card role-choice" data-role="Fill" aria-label="Choose Fill as primary role"><span>06</span><strong>Fill</strong></button></div><div class="profile-role-summary"><p id="saved-role-summary">No role preferences saved on this browser.</p><button type="button" class="button button--secondary profile-open">Edit my profile</button></div></div></section>
 <section class="art-section art-section--left ready-section" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Annie_0.jpg')"><div class="art-shade"></div><div class="section-inner"><div class="feature-copy feature-copy--right"><div class="section-heading"><span class="eyebrow">READY WHEN YOU ARE</span><h2>Ready checks keep everyone on beat.</h2><p>When ten players join, the bot pings the lobby. Confirm in Discord within five minutes, then meet your team. Missing players make room for the waitlist.</p></div><div class="ready-demo"><div><small>READY CHECK</small><strong>Ten players. One clear prompt.</strong><span>Ready checks happen in Discord.</span></div><a class="button button--secondary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Go to Discord &#8599;</a></div></div></div></section>
 <section class="art-section art-section--right rating-section" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Sylas_0.jpg')"><div class="art-shade"></div><div class="section-inner"><div class="feature-copy"><div class="section-heading"><span class="eyebrow">RATINGS WITH A HUMAN TOUCH</span><h2>A rank made for customs.</h2><p>PCL ratings are separate from your official League rank. Recorded results shape your rating and help balance future games.</p></div><div class="rank-scale"><span>Iron</span><i></i><span>Gold</span><i></i><span>Diamond</span><i></i><span>Master</span></div></div></div></section>
 <section class="faq-section"><div class="section-inner faq-layout"><div class="section-heading"><span class="eyebrow">QUICK ANSWERS</span><h2>New to PCL?</h2><p>You only need a North American League account, Discord, and time for a full game.</p></div><div class="faq-list"><details open><summary>Does it cost anything?<span aria-hidden="true">+</span></summary><p>No. PCL is completely free to join and play.</p></details><details><summary>What ranks can join?<span aria-hidden="true">+</span></summary><p>All skill levels are welcome.</p></details><details><summary>How do I sign up?<span aria-hidden="true">+</span></summary><p>Join PCL through the signup-ticket invite, complete /signup, select your roles, and select JOIN on the active queue post.</p></details><details><summary>Do I need a team?<span aria-hidden="true">+</span></summary><p>No. Join solo and the bot will place you in a balanced lobby.</p></details></div></div></section></main>
-<main id="standings-page" class="standings-page" hidden><section class="standings-hero" id="standings-hero" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg')"><div class="standings-shade"></div><div class="section-inner standings-title"><span class="eyebrow">PCL COMPETITIVE RECORDS</span><h1 id="page-title">Standings</h1><p>The players. The results. The climb.</p></div></section><section class="standings-content"><div class="section-inner"><div class="tabs" role="tablist" aria-label="Standings views"><button id="leader-tab" role="tab" aria-controls="leaders" aria-selected="true">Leaderboard</button><button id="matches-tab" role="tab" aria-controls="matches" aria-selected="false">Match history</button></div><div class="coming-card" id="standings-notice" role="status"><div><span class="eyebrow">PCL RECORDS</span><h2 id="notice-title">Loading standings</h2><p id="notice-body">Checking public records...</p></div><a class="button button--secondary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Get season updates &#8599;</a></div><div class="filters" id="filters" hidden><label class="search-box"><input id="search" placeholder="Search players" aria-label="Search players"></label><label class="select-box"><select id="role-filter" aria-label="Filter by role"><option value="">All roles</option><option>Top</option><option>Jungle</option><option>Mid</option><option>Bot</option><option>Support</option><option>Fill</option></select></label></div><p id="standings-updated" class="update-note"></p><section id="leaders" role="tabpanel" aria-labelledby="leader-tab"><div class="table-wrap" id="leader-table" hidden><table><thead><tr><th>#</th><th>Player</th><th>PCL rank</th><th>MMR</th><th>Role</th><th>W / L</th><th>Win rate</th></tr></thead><tbody id="rows"></tbody></table></div><p id="no-players" hidden>No players match those filters.</p></section><section id="matches" role="tabpanel" aria-labelledby="matches-tab" hidden></section></div></section></main>
+<main id="standings-page" class="league" hidden>
+  <div class="league-wrap">
+    <header class="league-banner"><svg class="banner-art" viewBox="0 0 900 156" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="dusk" cx=".59" cy=".82" r=".68"><stop stop-color="#76dfcd"/><stop offset=".35" stop-color="#237486"/><stop offset=".72" stop-color="#153850"/><stop offset="1" stop-color="#0f1d2e"/></radialGradient>
+    <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#ffe6a3"/><stop offset="1" stop-color="#ffd791" stop-opacity=".1"/></linearGradient>
+    <path id="spire" d="M-8 0l3-19 2-2 1-18 2-12 2 12 1 18 2 2 3 19z"/>
+    <path id="spark" d="M-4 0l3-1 1-5 1 5 4 1-4 1-1 5-1-5z"/>
+  </defs>
+  <rect width="900" height="156" fill="url(#dusk)"/>
+  <g fill="none" stroke="#b1f0da" stroke-opacity=".32" stroke-width=".65">
+    <circle cx="530" cy="92" r="79"/><circle cx="530" cy="92" r="73" stroke-dasharray="1 5"/><circle cx="530" cy="92" r="100"/>
+    <path d="M290 65h470M323 83h192M546 83h221M530 0v135M408 106l122-95 122 95M462 0l68 56 68-56"/>
+  </g>
+  <circle cx="530" cy="92" r="57" fill="url(#mist)"/>
+  <g fill="#fff2bd"><use href="#spark" x="530" y="13"/><use href="#spark" x="364" y="49"/><use href="#spark" x="680" y="26"/><use href="#spark" x="802" y="66"/></g>
+  <path fill="#33828a" d="M0 150L337 77 408 99 466 76 478 89 510 105 548 91 571 97 632 66 686 72 731 47 900 95V156H0Z"/>
+  <g fill="#246175"><use href="#spire" x="517" y="123"/><use href="#spire" x="541" y="127"/><use href="#spire" transform="translate(530 120) scale(1.3)"/><path d="M420 156l28-33 52-12 25-12 51 8 87 49z"/></g>
+  <path fill="#19475b" d="M0 68L240 77 279 57 303 62 335 37 400 92 436 84 490 121 542 133 574 104 614 86 642 65 664 70 699 29 720 36 768 82 814 63 900 35V156H0Z"/>
+  <path fill="#5daca8" opacity=".58" d="M335 37l15 34-10-9 11 16-21-21-27 5zm0 0 65 55-28-14-10-15zm101 47 50 35-35-15zm263-55-15 36 13-11-18 35 41-53zm-57 36-28 21-10 15 25-15-2 7z"/>
+  <path fill="#10283c" d="M0 32L172 21 280 98 307 91 328 113 392 97 448 127 524 151 570 136 629 108 687 91 721 72 738 87 787 51 825 44 852 17 900 0V156H0Z"/>
+  <path fill="#10283c" d="M612 118l8-35 2 4 3-15 4 23 5-3 4 21zm-232-7 4-25 4 8 1-18 5 23 3-9 4 15z"/>
+  <path fill="#0c1929" d="M0 30l240 68 23-4 111 47 67-8 61 23h58l52-14 45-21 29 5 75-39 31-3 108-51v123H0z"/>
+  <g stroke="#f9d67a" stroke-width="1.5"><path d="M531 79v9m-14 7v4m25-8v5m-157 5v2m239-9v3m5 1v3"/></g>
+</svg>
+      <div><div class="kicker">PCL &nbsp; / &nbsp; Current season</div><h1>Leaderboard</h1></div>
+      <span id="standings-updated"></span>
+    </header>
+    <section id="board-status" class="board-panel" aria-live="polite" hidden>
+      <div><h2 id="board-status-title"></h2><p id="board-status-body"></p></div>
+      <button id="board-login" class="profile-open button button--primary" hidden>Sign in with Discord</button>
+      <button id="board-retry" class="button button--secondary" hidden>Try again</button>
+    </section>
+    <div id="board-content" hidden>
+      <div class="board-controls">
+        <div role="group" id="lanes" aria-label="Leaderboard role"><button data-lane="Overall" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 16V9h3v7M11 16V4h3v12M17 16v-5h3v5"/></svg>Overall</button>
+<button data-lane="Captains" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l5 4 4-7 4 7 5-4-2 11H5zM6 21h12"/></svg>Captains</button>
+<button data-lane="Top" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V3h17l-4 4H7v9zM11 11h5v5h-5z"/></svg>Top</button>
+<button data-lane="Jungle" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5 5L7 2l7 9 1 7-3 4-3-6zM21 4l-4 11-1-5z"/></svg>Jungle</button>
+<button data-lane="Mid" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3h4v4L7 21H3zM3 10V3h7M21 14v7h-7"/></svg>Mid</button>
+<button data-lane="ADC" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v17H4l4-4h9V8zM8 8h5v5H8z"/></svg>Bot</button>
+<button data-lane="Support" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h8L7 9zM22 5h-8l3 4zM12 7l3 7-3 7-3-7z"/></svg>Support</button>
+</div>
+        <div class="board-settings"><button id="toggle-chart" aria-expanded="true" aria-controls="insights">Hide charts</button><label class="minimum">Minimum games <select id="qualify"><option value="1">1+</option><option value="5" selected>5+</option><option value="10">10+</option><option value="20">20+</option><option value="50">50+</option></select></label></div>
+      </div>
+      <p id="captain-note" hidden>Captain MMR starts at 1,000 each season. Wins and losses as captain start at ±30. Each consecutive result of the same kind adds 5, up to ±50. Matchmaking uses your regular ratings.</p>
+      <div id="board-summary"></div>
+      <section id="insights" aria-label="Leaderboard analysis">
+        <div class="board-panel plot-panel">
+          <header class="section-top"><h2 id="plot-title">Games vs. win rate</h2>
+            <div role="group" aria-label="Chart view" class="switcher">
+              <button id="plot-mix" aria-pressed="true">Performance</button><button id="plot-dist" aria-pressed="false">Ranks</button><button id="plot-gains" aria-pressed="false">Movement</button>
+            </div>
+          </header>
+          <div id="plot"></div><div id="chart-note"></div>
+        </div>
+        <div class="board-panel comparison"><header class="section-top"><h2>Player comparison</h2>
+          <svg class="duel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4l11 12-3 3L4 7zM3 19l5-5m-2-1 5 5m8 3-3-3m0-6 5-5V3h-4l-5 5m2 12 6-6"/></svg></header>
+          <div id="duel"></div>
+        </div>
+      </section>
+      <section class="board-panel standings-list">
+        <header class="section-top">
+          <div><h2>Standings</h2><p id="board-count" aria-live="polite"></p></div>
+          <div class="table-tools">
+            <button id="rank-filter" hidden></button><button id="find-me" hidden>Find me</button>
+            <label class="board-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M14 14l6 6"/></svg>
+              <input type="search" id="search" placeholder="Search players" aria-label="Search players" autocomplete="off">
+            </label>
+          </div>
+        </header>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Player standings">
+          <table id="ladder" aria-label="PCL season leaderboard">
+            <thead><tr><th scope="col">#</th><th scope="col">Player</th><th id="rank-heading" scope="col">PCL rank</th>
+              <th scope="col"><button id="rating-heading" data-sort="rating">Rating</button></th><th scope="col" class="change">Season ±</th>
+              <th scope="col"><button data-sort="games">Games</button></th><th scope="col"><button data-sort="wins">W / L</button></th>
+              <th scope="col"><button data-sort="rate">Win rate</button></th><th scope="col">Profile</th><th scope="col">Compare</th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="no-players" hidden></p>
+      </section>
+      <p class="board-muted board-foot">Role boards count confirmed games in that lane. Season change is available on the overall board. <a href="#matches">Match history →</a></p>
+    </div>
+    <a href="#season" class="league-next">Explore my season <span>→</span></a>
+  </div>
+</main>
+<main id="season-page" class="league" hidden>
+  <div class="league-wrap">
+    <header class="league-banner">
+      <svg class="season-art" viewBox="0 0 470 145" aria-hidden="true">
+        <g fill="none" stroke="currentColor" opacity=".45">
+          <path d="M0 119H470M0 72H470M0 25H470M42 0V145M136 0V145M230 0V145M324 0V145M418 0V145" stroke-dasharray="2 6"/>
+          <circle cx="324" cy="51" r="40"/><circle cx="324" cy="51" r="48" stroke-dasharray="1 5"/>
+          <path d="M-10 135L71 62 145 121 187 92 222 108 324 51 378 90 471 15" stroke-width="2" />
+        </g>
+        <path d="M0 145L71 62 145 121 187 92 222 108 324 51 378 90 471 15V145Z" fill="currentColor" opacity=".08"/>
+        <path fill="#ffd381" d="M324 38l5 8 8 5-8 5-5 8-5-8-8-5 8-5z"/>
+      </svg>
+      <div><div class="kicker">PCL &nbsp; / &nbsp; Player analytics</div><h1>My season</h1></div>
+    </header>
+    <section id="season-status" class="board-panel" aria-live="polite">
+      <div><h2>Season records</h2><p id="season-notice">Checking your membership…</p></div>
+      <button id="season-login" class="profile-open button button--primary" hidden>Sign in with Discord</button>
+      <button id="season-retry" class="button button--secondary" hidden>Try again</button>
+    </section>
+    <div id="season-content" hidden>
+      <div class="board-controls">
+        <label class="minimum">Position <select id="season-lane"><option value="Overall">All roles</option><option>Top</option><option>Jungle</option><option>Mid</option><option value="ADC">Bot</option><option>Support</option></select></label>
+        <div class="switcher" role="group" aria-label="Games in trend">
+          <button data-window="0" aria-pressed="true">Season</button><button data-window="30" aria-pressed="false">Last 30</button><button data-window="10" aria-pressed="false">Last 10</button>
+        </div>
+      </div>
+      <div id="season-metrics"></div><p id="season-captain" hidden></p>
+      <div class="season-grid">
+        <section class="board-panel trend">
+          <header class="section-top"><h2>Form over time</h2>
+            <div class="switcher" role="group" aria-label="Trend metric">
+              <button id="show-rate" aria-pressed="true">Win rate</button><button id="show-net" aria-pressed="false">Net wins</button>
+            </div>
+          </header>
+          <p class="board-muted" id="trend-caption"></p>
+          <div id="trend-chart"></div>
+          <div id="trend-value" aria-live="polite"></div>
+        </section>
+        <section class="board-panel"><h2>Side advantage</h2><p class="board-muted">Your win rate vs. the league’s season rate</p><div id="season-sides"></div></section>
+        <section class="board-panel"><h2>Role breakdown</h2><p class="board-muted">Season totals · Select a lane to explore its matches</p><div id="season-roles"></div></section>
+        <section class="board-panel"><h2>Match sequence</h2><p class="board-muted">Oldest to newest · Pick a result for details</p><div id="season-recent"></div></section>
+      </div>
+      <div class="season-pairs">
+        <section class="board-panel"><h2>Frequent teammates</h2><p class="board-muted">Season record together</p><div id="season-allies"></div></section>
+        <section class="board-panel"><h2 id="rival-title">Frequent opponents</h2><p class="board-muted">Season record against</p><div id="season-rivals"></div></section>
+      </div>
+      <p class="board-muted" id="coverage"></p>
+    </div>
+    <a href="#leaderboard" class="league-next">Back to leaderboard →</a>
+  </div>
+</main>
+<main id="updates-page" class="league" hidden>
+  <div class="league-wrap">
+    <header class="league-banner"><div><div class="kicker">PCL &nbsp; / &nbsp; Dev Hour</div><h1>Patch notes</h1></div></header>
+    <div class="updates-grid">
+      <aside><h2>League updates</h2><p>Published in <strong>#dev-hour</strong> on Discord. Expand a version to see what changed.</p><a class="text-link" href="#leaderboard">Leaderboard →</a></aside>
+      <div><div id="patch-list"><p>Loading patch notes…</p></div><button id="patch-retry" class="button button--secondary" hidden>Try again</button></div>
+    </div>
+  </div>
+</main>
+<main id="history-page" class="league" hidden><div class="league-wrap">
+  <header class="league-banner"><div><div class="kicker">PCL &nbsp; / &nbsp; Records</div><h1>Match history</h1></div></header>
+  <section id="matches"></section><a href="#leaderboard" class="league-next">Back to leaderboard →</a>
+</div></main>
 <section class="join-banner"><div class="section-inner"><div><span class="eyebrow">YOUR NEXT LOBBY IS WAITING</span><h2>Come play one.</h2><p>No team required. No entry fee. Just ten people and a good game.</p></div><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join PCL on Discord &#8599;</a></div></section>
-<footer><div class="section-inner footer-main"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div><div class="footer-links"><div><strong>Explore</strong><a href="#home">Home</a><a href="#leaderboard">Standings</a></div><div><strong>Community</strong><a href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">PCL Discord</a></div></div></div><div class="section-inner legal"><p>PCL is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p><span>&copy; 2026 Prim Customs League</span></div></footer></div><dialog id="profile-dialog" aria-labelledby="profile-title"><form id="profile-form"><div class="profile-heading"><div><span class="eyebrow">YOUR PCL PROFILE</span><h2 id="profile-title">Make yourself at home.</h2></div><button type="button" id="profile-close" aria-label="Close profile">&#10005;</button></div><p class="profile-draft-note">Sign in with Discord to save your website profile.</p><label class="profile-field">Display name<input id="profile-name" maxlength="40" required autocomplete="nickname"></label><div class="profile-role-fields"><label class="profile-field">Primary role<select id="profile-primary" required><option value="">Choose a role</option><option>Top</option><option>Jungle</option><option>Mid</option><option>Bot</option><option>Support</option><option>Fill</option></select></label><label class="profile-field">Secondary role<select id="profile-secondary" required><option value="">Choose a role</option><option>Top</option><option>Jungle</option><option>Mid</option><option>Bot</option><option>Support</option><option>Fill</option></select></label></div><div class="profile-connections"><div><strong>Discord</strong><span>Not linked</span></div><div><strong>Riot account</strong><span>Not linked</span></div></div><p class="profile-draft-note">Website preferences do not replace Discord /signup. Riot account linking is coming later.</p><p id="profile-feedback" role="status"></p><div class="profile-actions"><button type="button" id="profile-reset" class="button button--ghost">Sign out</button><button type="submit" class="button button--primary">Save profile</button></div></form></dialog></body></html>
+<footer><div class="section-inner footer-main"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div><div class="footer-links"><div><strong>Explore</strong><a href="#home">Home</a><a href="#leaderboard">Leaderboard</a><a href="#season">My season</a><a href="#updates">Patch notes</a></div><div><strong>Community</strong><a href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">PCL Discord</a></div></div></div><div class="section-inner legal"><p>PCL is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p><span>&copy; 2026 Prim Customs League</span></div></footer></div><dialog id="profile-dialog" aria-labelledby="profile-title"><form id="profile-form"><div class="profile-heading"><div><span class="eyebrow">YOUR PCL PROFILE</span><h2 id="profile-title">Make yourself at home.</h2></div><button type="button" id="profile-close" aria-label="Close profile">&#10005;</button></div><p id="profile-captain" hidden></p><p class="profile-draft-note">Sign in with Discord to save your website profile.</p><label class="profile-field">Display name<input id="profile-name" maxlength="40" required autocomplete="nickname"></label><div class="profile-role-fields"><label class="profile-field">Primary role<select id="profile-primary" required><option value="">Choose a role</option><option>Top</option><option>Jungle</option><option>Mid</option><option>Bot</option><option>Support</option><option>Fill</option></select></label><label class="profile-field">Secondary role<select id="profile-secondary" required><option value="">Choose a role</option><option>Top</option><option>Jungle</option><option>Mid</option><option>Bot</option><option>Support</option><option>Fill</option></select></label></div><div class="profile-connections"><div><strong>Discord</strong><span>Not linked</span></div><div><strong>Riot account</strong><span>Not linked</span></div></div><p class="profile-draft-note">Website preferences do not replace Discord /signup. Riot account linking is coming later.</p><p id="profile-feedback" role="status"></p><div class="profile-actions"><button type="button" id="profile-reset" class="button button--ghost">Sign out</button><button type="submit" class="button button--primary">Save profile</button></div></form></dialog></body></html>

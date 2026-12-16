@@ -6,15 +6,148 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## YYYY-MM-DD — task-id — Short title
 - By — @username • PR or commit if available
 - Changed — What users or developers can now do
+- Public — One player-facing sentence per line, or skip for internal or disabled features. Without this line the title is announced.
 - Verified — Checks run and results, including anything untested
 - Follow-up — Future task ID or none
 ```
 
-## 2026-12-15 — cxal-game-numbers-01 — Permanent game numbers (PCL-10c6a52f)
-- By — @cxal-dev • cxal-dev/cxal-game-numbers-01
-- Changed — Reserve one number per signup in pcl_game_counter starting at 3. Reuse it across ready checks, draft, team posts, voice rooms, staff controls, history and rollback. Preserve existing live game IDs and prior history.
-- Verified — 652 tests passed including two new lifecycle checks covering restart, repost, concurrent games, voice names, rollover and promotion. Local previews reviewed. Production deployment and live Discord acceptance pending.
+## 2026-12-16 — cxal-game-numbers-01 — Permanent game numbers (PCL-10c6a52f)
+- By — @cxal-dev • PR #142
+- Changed — Assign a permanent number to each new signup. Preserve existing live games, results and shared voice movement.
+- Public — Follow the same game number from signup through ready check, draft, team calls and final result. New signups no longer reuse Game 1 and Game 2.
+- Verified — 257 targeted tests passed. PostgreSQL returned 3, 4 and 5 across separate starts. Live Discord and parallel database sessions remain unverified.
 - Follow-up — cxal-game-numbers-acceptance-01.
+
+## 2026-12-16 — cxal-captain-mmr-01 — Captain standings and season records
+- By — @cxal-dev · PCL-6ad2cc86
+- Changed — Capture confirmed draft captains with results. Recompute independent season streaks and MMR using the lane formula from surviving results for Discord and website boards and profiles.
+- Public — Compare captain records on the Captains leaderboard. Everyone starts at 1,000 captain MMR. Captain wins and losses follow the lane streak bonuses and never affect matchmaking.
+- Verified — 711 local Python tests passed using an offline asyncio loop. Frontend tests and Vite build passed. No production migration or live feature test.
+- Follow-up — cxal-captain-mmr-acceptance-01
+
+## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
+- By — @cxal-dev
+- Changed — Check live voice membership before moving rostered players. Skip AFK, private calls and managed team rooms. Keep test games General-only.
+- Public — Match Ready now moves players from General and other voice calls open to Verified members. The card reports how many moved.
+- Verified — 36 voice tests and 25 command directory tests passed. Includes Game 2 Captains Draft from a different call.
+- Follow-up — Verify automatic split and Move now on Discord after deployment.
+## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
+- By — @cxal-dev • PR #161
+- Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.
+- Public — Sign in on the PCL website to compare players, explore your season and check your results by lane.
+- Verified — 704 of 704 Python tests, website checks, frontend build and synthetic browser tests passed. Updated two older Captains Draft tests to require both role labels. Draft behavior is unchanged.
+- Follow-up — Verify Discord sign-in, membership, live game records and published updates on the deployed site.
+
+## 2026-12-16 — 70xrightt-missingopgg-evidence-01 — Include reviewed ticket profiles in the missing tracker
+- By — @70xrightt
+- Changed — Allow staff to publish a single verified and reviewed ticket profile without a separate public consent record. Keep conflicting, stale, pending and rejected accounts out of publication.
+- Public — skip
+- Verified — Isolated PostgreSQL publication and setup, directory, frontend, compilation and diff checks passed. 690 of 692 Python tests passed with the two known Captains Draft display failures.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
+## 2026-12-16 — 70xrightt-missingopgg-publish-01 — Publish saved OP.GG links
+- By — @70xrightt
+- Changed — Added a private, consent-checked publication preview to the missing tracker. Revalidate before saving and retain individual audits and a batch summary.
+- Public — skip
+- Verified — Isolated PostgreSQL publication, setup, directory and relationship checks, frontend regression, compilation and command metadata passed. Full suite had two Captains Draft display failures reproduced on main.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
+## 2026-12-16 — 70xrightt-dev-hour-panels-01 — Rolling Dev Hour panels
+- By — @70xrightt
+- Changed — Consolidate the original Season 2 v2 through v4 into v2 after checking the messages. Append new automatic changes until capacity.
+- Public — skip
+- Verified — 26 Dev Hour tests and disposable PostgreSQL checks passed including restart, verified cleanup, append and overflow. Live Discord unverified.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — 70xrightt-dev-hour-credits-01 — Dev Hour developer credits
+- By — @70xrightt
+- Changed — Add automatic patch bylines and silently credit existing Season 2 patch messages. Preserve private staff credits.
+- Public — New Dev Hour patch notes show who developed each change.
+- Verified — 25 Dev Hour tests and disposable PostgreSQL checks passed including silent edits, privacy, batching and retries. Live Discord unverified.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — 70xrightt-proposed-changes-01 — Shared voting panel
+- By — @70xrightt
+- Changed — Select #proposed-changes in suggestion setup. Staff get a Results view and a log alert when each vote closes.
+- Public — Choose an idea in Proposed Changes and vote privately. You can change your vote for 24 hours. Dev Hour announces whether each proposal won, lost or tied.
+- Verified — 684 of 686 unit tests passed including the command directory. Both Captains Draft display failures reproduced on unchanged fcad63e. Disposable PostgreSQL Suggestions and Dev Hour simulations passed. Live Discord unverified.
+- Follow-up — 70xrightt-proposed-changes-acceptance-01.
+
+## 2026-12-16 — 70xrightt-voice-time-01 — Community voice time and private Wrapped highlights
+- By — @70xrightt
+- Changed — Count observed human voice time from deployment, including solo, muted and deafened members. Exclude the designated AFK room and bots. Show community totals on the panel and individual highlights only in eligible private Wrapped recaps.
+- Public — The community panel now counts time in voice, including solo and deafened time. Your personal totals, longest session, active days and streak are saved for private PCL Wrapped. Bots and the server AFK room are excluded.
+- Verified — 58 focused tests, three disposable PostgreSQL scenarios, frontend checks and compilation passed. Full suite 683/685. Two Captains Draft display failures also reproduced on unchanged 99cfa6a. No live Discord or deployment test.
+- Follow-up — 70xrightt-voice-time-acceptance-01.
+
+## 2026-12-16 — cxal-draft-roles-01 — Role preferences before picking
+- By — @cxal-dev
+- Changed — Show primary and secondary preferences after Solo/Duo in the available pool. Use role names for compact rows.
+- Public — Captains can now see both preferred roles beside each available player before making a pick.
+- Verified — Eight draft rank tests and local ten-player embed checks passed. Live Discord verification pending.
+- Follow-up — None
+
+## 2026-12-16 — cxal-season-notes-01 — Season 2 patch history
+- By — @cxal-dev
+- Changed — Publish a single Season 2 recap with shortcuts. Confirm delivery before retiring the original announcement. Assign each later release a new number and preserve previous posts.
+- Public — skip
+- Verified — 22 Dev Hour tests passed including ownership checks, one-time enqueue and consecutive releases.
+- Follow-up — cxal-dev-hour-acceptance-01 for Discord verification.
+
+## 2026-12-16 — cxal-recap-repair-01 — Verify the original shared recap
+- By — @cxal-dev
+- Changed — Reconcile the original embed against the deployed release using the existing edit-only path and ownership checks.
+- Public — skip
+- Verified — Tested a stale announcement, disabled settings, duplicate checks and no replacement sends.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — cxal-team-notes-01 — Shared Dev Hour recap
+- By — @cxal-dev
+- Changed — Include updates contributed by all three developers without public bylines. Correct the first release in place.
+- Public — skip
+- Verified — 676 tests passed including 21 Dev Hour tests covering all three contributors, private credits, scoped correction and duplicate handling.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — cxal-auto-releases-01 — Automatic Dev Hour updates
+- By — @cxal-dev • Codex
+- Changed — Announce newly deployed features from the bundled changelog. Preserve private staff notes and poll delivery.
+- Public — Two games can run at once. After Match Ready, open a second queue with its own team voice rooms and result post.
+- Public — Captains Draft now opens with a 20-coin minimum bid. Raise by 2 or more in even steps. The winner faces the closest eligible PCL rating.
+- Public — Earn 5 coins per completed rated game, plus 3 for a win. Only the winning bidder pays. Check My coins during bidding.
+- Public — Spectators can watch streams and talk in either team room. Players still cannot enter the opposing room.
+- Public — A bot restart can now resume Captains Draft on the original message with picks and role assignments intact.
+- Public — Master+ signup tickets can prefill editable ratings for all five roles using verified peak LP.
+- Public — Match Ready puts Blue and Red side by side so you can compare ratings and open Solo/Duo profiles from one card.
+- Public — Verified members can submit community suggestions. When a vote passes, Dev Hour shows the result and tracks the admin decision.
+- Public — Players above Diamond now share the Masters+ Discord role. Your PCL rating stays the same.
+- Public — Signup tickets can find the right channel again when Discord returns an unfamiliar channel type.
+- Public — Dev Hour now posts new feature updates when they go live. Staff can still add extra notes to the weekly recap.
+- Verified — 673 tests passed, including 18 Dev Hour tests for deployment detection, duplicate prevention, delivery recovery and existing poll and approval paths.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — 70xrightt-masters-role-01 — Shared Masters+ Discord role
+- By — @70xrightt • Codex
+- Changed — Rank writes and recovery share Masters+ above Diamond. Diagnostics require only the shared role. Added a private account audit and targeted role repair. PCL calculations and rank display are unchanged.
+- Verified — 667 unit tests, command directory, compilation and two isolated PostgreSQL suites passed. Reproduced an unfinished write with the former lookup and recovered without rewriting ratings. Historical production cause remains unconfirmed.
+- Follow-up — 70xrightt-rating-sync-acceptance-01 for live audit and recovery.
+
+## 2026-12-16 — 70xrightt-rollover-repair-01 — Season archive compatibility
+- By — @70xrightt • Codex
+- Changed — Startup adds missing player archive counters without backfilling unknown history. Readiness checks both columns. Season Management links directly to Archives. Interrupted confirmations check the original receipt and report a sanitized phase and SQLSTATE.
+- Verified — 663 Python tests, frontend checks, compilation, diff and six isolated PostgreSQL suites passed, including a legacy schema upgrade and rollback after receipt insertion. Production logs, receipt state and Discord acceptance remain unverified.
+- Follow-up — 70xrightt-rollover-acceptance-01.
+
+## 2026-12-16 — 70xrightt-rating-sync-01 — Private readiness recovery
+- By — @70xrightt • Codex
+- Changed — Admins can inspect pending rating operations and confirm a guarded Discord retry or archive a superseded request. The original operation and outcome remain auditable. New failures include the stage.
+- Verified — 660 Python tests, compilation, diff checks and disposable PostgreSQL rating recovery, rating application and season center simulations passed. No live verification.
+- Follow-up — 70xrightt-rating-sync-acceptance-01.
+
+## 2026-12-16 — 70xrightt-devhub-sync-01 — GitHub milestone reporting
+- By — @70xrightt • [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131)
+- Changed — Publish public engineering milestones independently of source branches. Check the signed branch history against GitHub identity, ancestry and report files. Normalized the separators on the existing draft handoff entry for board import.
+- Verified — 657 Python tests, frontend tests and build, compilation, signed history validation and diff checks passed. All seven overnight merges mapped once in the local import preview. Independent editor reports and production refresh remain pending.
+- Follow-up — 70xrightt-devhub-sync-acceptance-01
 
 ## 2026-12-15 — cxal-live-bids-01 — PCL captain bidding live test
 - By — @cxal-dev • cxal-dev/cxal-live-bids-01
@@ -46,11 +179,11 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 585 tests passed, including 24 voice lobby and 25 command directory tests. Live Discord acceptance pending.
 - Follow-up — cxal-voice-spectators-acceptance-01.
 
-## 2026-12-15 - cxal-draft-ready-01 - Resume a published Captains Draft
-- By - @cxal-dev / Codex
-- Changed - Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
-- Verified - 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
-- Follow-up - cxal-draft-ready-acceptance-01.
+## 2026-12-15 — cxal-draft-ready-01 — Resume a published Captains Draft
+- By — @cxal-dev / Codex
+- Changed — Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
+- Verified — 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
+- Follow-up — cxal-draft-ready-acceptance-01.
 
 ## 2026-12-15 — cxal-ticket-peak-01 — Master+ peak LP autofill (PCL-06e930c8)
 - By — @cxal-dev • Codex

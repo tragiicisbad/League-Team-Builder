@@ -114,7 +114,7 @@ riotsetup|Register tournament callback with configured key.
 riotstatus|Inspect tournament configuration and game status.
 """)
     group("opgg_management", "OP.GG Management", STAFF, """
-missingopgg|Find missing approved accounts.
+missingopgg|Find missing accounts and confirm public linking of staff-reviewed saved profiles.
 setopgg|Link a profile or preview a replacement.|@player <OP.GG link>
 removeopgg|Preview removal of an approved link.|@player
 """)
@@ -142,7 +142,7 @@ seasonalannounce|Preview a past award announcement in this channel.
     group("voice_controls", "Voice Management", STAFF, """
 vcstatus|Check voice health.
 vclobby|Select a game's rooms, timers and controls.
-move|Move players from General. Choose via !vclobby for two games.
+move|Move teams from shared calls. Choose via !vclobby for two games.
 recall|Return occupants to General. Choose via !vclobby for two games.
 repairvc|Repair rooms and access. Choose via !vclobby for two games.
 """)
@@ -152,10 +152,10 @@ communitysetup|Configure community statistics.
 communitypanel|Publish or repair the statistics panel.
 communityrefresh|Refresh community statistics.
 """)
-    group("suggestions", "Administration", STAFF, "suggestionstatus|Check suggestion delivery and voting.")
+    group("suggestions", "Administration", STAFF, "suggestionstatus|Check suggestion panels and staff Results.")
     group("suggestions", "Administration", NAMED_ADMIN, """
-suggestionsetup|Configure community suggestions.
-suggestionpanel|Publish or repair the suggestion panel.
+suggestionsetup|Set up suggestions and #proposed-changes voting.
+suggestionpanel|Sync submission and voting panels.
 """)
     group("voice_controls", "Voice Management", ADMIN, "vcsetup|Configure voice lobbies.")
     group("staff_dashboard", "Administration", STAFF,

@@ -1,4 +1,4 @@
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from datetime import datetime
@@ -166,6 +166,14 @@ def setup_database():
     )
     """)
 
+    # Pre-counter installations already have the archive table. Leave unknown
+    # historical values NULL. Each new archive explicitly copies both counters.
+    cursor.execute("""
+    ALTER TABLE season_player_history
+        ADD COLUMN IF NOT EXISTS season_rating_change INTEGER,
+        ADD COLUMN IF NOT EXISTS coins BIGINT
+    """)
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS season_match_history (
         id SERIAL PRIMARY KEY,
@@ -188,7 +196,8 @@ def setup_database():
         cursor.execute(f"""ALTER TABLE {table}
             ADD COLUMN IF NOT EXISTS relationship_ids BIGINT[],
             ADD COLUMN IF NOT EXISTS relationship_roles TEXT[],
-            ADD COLUMN IF NOT EXISTS relationship_mode TEXT""")
+            ADD COLUMN IF NOT EXISTS relationship_mode TEXT,
+            ADD COLUMN IF NOT EXISTS captain_ids BIGINT[]""")
         cursor.execute(f"""CREATE INDEX IF NOT EXISTS {table}_relationship_ids
             ON {table} USING gin (relationship_ids)""")
     cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
@@ -268,6 +277,11 @@ def setup_database():
         discord_id BIGINT PRIMARY KEY, guild_id BIGINT NOT NULL,
         operation TEXT NOT NULL UNIQUE, payload TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    cursor.execute("""CREATE TABLE IF NOT EXISTS rating_sync_recovery (
+        operation TEXT PRIMARY KEY, guild_id BIGINT NOT NULL, discord_id BIGINT NOT NULL,
+        actor BIGINT NOT NULL, outcome TEXT NOT NULL, payload TEXT NOT NULL,
+        original_at TIMESTAMPTZ NOT NULL, resolved_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )""")
     setup_approved_profiles(cursor)
     from seasonal_title_storage import setup as setup_titles
@@ -496,6 +510,16 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
     return final_rating_change, new_streak
 
 
+@contextmanager
+def _rollover_step(name):
+    """Tag a database failure without logging SQL, parameters or row details."""
+    try:
+        yield
+    except psycopg.Error as exc:
+        exc.rollover_step = name
+        raise
+
+
 def full_season_rollover(*, gid, members, token, actor):
     import seasonal_title_storage as titles
     import season_management as seasons
@@ -504,22 +528,28 @@ def full_season_rollover(*, gid, members, token, actor):
         conn.execute("SET LOCAL lock_timeout='3s'")
         if not conn.execute("SELECT pg_try_advisory_xact_lock(737015204303)").fetchone()[0]:
             raise titles.Changed("Result or rollover in progress")
-        titles.exclusive(conn)
-        plan = seasons.snapshot(conn, gid, members, locked=True)
+        with _rollover_step("readiness locks"):
+            titles.exclusive(conn)
+            plan = seasons.snapshot(conn, gid, members, locked=True)
         if plan["blocks"] or plan["token"] != token:
             raise titles.Changed("Blocked or stale rollover preview")
         board = plan["board"]
         name = board["name"]
         stamp = conn.execute("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US')").fetchone()[0]
-        titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
-        wrapped_store.places(conn, name, stamp, gid, members)
-        result = _archive_season(conn, name, stamp, plan["rows"])
+        with _rollover_step("titles and placements"):
+            titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
+            wrapped_store.places(conn, name, stamp, gid, members)
+        with _rollover_step("player and match archive"):
+            result = _archive_season(conn, name, stamp, plan["rows"])
         if result["archived_players"] != len(plan["rows"]) or result["archived_matches"] != plan["matches"]:
             raise titles.Changed("Archive size changed")
-        wrapped_store.begin(conn)
-        ending = seasons.activate(conn, plan, result, gid, actor)
+        with _rollover_step("Wrapped tracking"):
+            wrapped_store.begin(conn)
+        with _rollover_step("activation and receipt"):
+            ending = seasons.activate(conn, plan, result, gid, actor)
         import community_store
-        community_store.activate(conn, gid, ending, members, name, stamp)
+        with _rollover_step("community activation"):
+            community_store.activate(conn, gid, ending, members, name, stamp)
         return ending
 
 
@@ -550,13 +580,13 @@ def _archive_season(conn, season_name, archived_at, projections):
             season_name, archived_at,
             original_match_id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode
+            relationship_ids, relationship_roles, relationship_mode, captain_ids
         )
         SELECT
             %s, %s,
             id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode
+            relationship_ids, relationship_roles, relationship_mode, captain_ids
         FROM matches
     """, (season_name, archived_at))
 
@@ -1254,18 +1284,23 @@ def get_leaderboard(limit=10, offset=0):
 
 def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change, *,
                assignments=None, mode=None, transaction=None, result_message_id=None):
-    ids = roles = None
+    ids = roles = captains = None
     if assignments and len(blue_team) == len(red_team) == 5 and len(assignments) == 10:
         ids = [p["discord_id"] for p in assignments]
         roles = [p.get("assigned_role") for p in assignments]
+        if mode == "captains" and len(set(ids)) == 10:
+            sides = [[p["discord_id"] for p in team if p.get("draft_captain") is True]
+                     for team in (assignments[:5], assignments[5:])]
+            if all(len(side) == 1 for side in sides):
+                captains = [side[0] for side in sides]
     with (nullcontext(transaction) if transaction is not None else connect()) as conn:
         saved = conn.execute("""
             INSERT INTO matches (
                 date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
-                relationship_ids, relationship_roles, relationship_mode, result_message_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
+                relationship_ids, relationship_roles, relationship_mode, captain_ids, result_message_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
         """, (datetime.now().strftime("%Y-%m-%d %H:%M"), winner, json.dumps(blue_team),
-              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, result_message_id)).fetchone()
+              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, captains, result_message_id)).fetchone()
         return saved[0] if saved else None
 
 

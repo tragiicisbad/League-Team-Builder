@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from discord_rank_roles import RANK_ROLE_NAMES, rank_role_name, sync_member_rank_role
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import self_management as self_mgmt
@@ -178,10 +179,6 @@ TRIGGER_GIFS = {
     "good bot": "https://klipy.com/gifs/good-boy-good-boi",
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
-RANK_ROLE_NAMES = [
-    "Iron", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Diamond",
-    "Master", "Grandmaster", "Challenger"
-]
 MAX_QUEUE_SIZE = 10
 QUEUE_INACTIVITY_TIMEOUT_SECONDS = 60 * 60
 BASE_RATING_CHANGE = 30
@@ -278,12 +275,8 @@ ROLE_EMOJIS = {
 
 
 # Display and rating helpers.
-def rank_role_name(rank):
-    return rank.split()[0]
-
-
 def rank_emoji(rank):
-    return RANK_EMOJIS.get(rank_role_name(rank), "")
+    return RANK_EMOJIS.get(rank.split()[0], "")
 
 
 def role_emoji(role):
@@ -413,53 +406,6 @@ def update_overall_rating_from_selected_roles(discord_id, *, transaction=None):
         conn.close()
 
     return new_overall
-
-
-async def sync_member_rank_role(member, overall_rating):
-    """
-    Updates the Discord rank role based on overall rating.
-    The bot needs Manage Roles permission and must be above the rank roles.
-    """
-    if member is None or member.guild is None:
-        return
-
-    new_rank = rank_for_rating(overall_rating)
-    new_rank_role_name = rank_role_name(new_rank)
-
-    rank_roles = [
-        role for role in member.guild.roles
-        if role.name in RANK_ROLE_NAMES
-    ]
-
-    role_to_add = discord.utils.get(member.guild.roles, name=new_rank_role_name)
-
-    if role_to_add is None:
-        print(f"Rank role not found: {new_rank_role_name}")
-        return
-
-    roles_to_remove = [
-        role for role in rank_roles
-        if role in member.roles and role.name != new_rank_role_name
-    ]
-
-    try:
-        if roles_to_remove:
-            await member.remove_roles(
-                *roles_to_remove,
-                reason="League bot rank role sync"
-            )
-
-        if role_to_add not in member.roles:
-            await member.add_roles(
-                role_to_add,
-                reason="League bot rank role sync"
-            )
-
-        return True
-    except discord.Forbidden:
-        print("Could not update rank role: missing Manage Roles permission or role hierarchy issue.")
-    except Exception as e:
-        print(f"Could not update rank role: {e}")
 
 
 async def sync_member_primary_queue_role(member, primary_role):
@@ -2498,16 +2444,18 @@ class CaptainDraftView(pcl_ui.View):
         solo = self.solo_ranks.get(url, "N/A")
         link = f"[{solo}]({url})" if url else "N/A"
         suffix = f" — {rank} - {link}"
+        if not compact or side is None:
+            player = self.roster[uid]
+            # Keep preferences visible even when long profile links force compact rows.
+            display = role_display_name if compact else role_emoji
+            suffix += f" ({display(player.get('primary_role', 'Fill'))} / {display(player.get('secondary_role', 'Fill'))})"
         if side is not None:
-            if not compact:
-                player = self.roster[uid]
-                suffix += f" ({role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))})"
             for role, assigned in self.assignments[side].items():
                 if assigned == uid:
                     suffix += f" - {role_display_name(role)}"
                     break
         # Budget each row in the compact layout to fit ten maximum-length links.
-        limit = max(2, min(96, 566 - 2 * len(bold) - len(suffix))) if compact else 96
+        limit = max(2, min(96, 550 - 2 * len(bold) - len(suffix))) if compact else 96
         return f"{bold}{self.draft_embed_name(name, limit)}{bold}{suffix}"
 
     @staticmethod
@@ -4918,6 +4866,12 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
     except (psycopg.Error, RuntimeError):
         url = None
     honours = None if initial == "Seasonal Titles" else await profile_text(member.id, getattr(member, "guild", None))
+    import captain_standings
+    import logging
+    try:
+        player = dict(player, captain=await asyncio.to_thread(captain_standings.profile, member.id))
+    except Exception:
+        logging.warning("Captain profile unavailable")
     return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
                        rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
                        url=url, honours=honours, lookup=approved_profile_url,
@@ -6529,6 +6483,10 @@ async def generate_teams(ctx, drafted=None):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
         best_blue, best_red = [[dict(player_queue[assignment[role]],assigned_role=role) for role in ROLES] for assignment in drafted.assignments]
+        # Copy the final captains onto match rosters only, after all replacements.
+        for team, captain in zip((best_blue, best_red), drafted.captains):
+            for player in team:
+                player["draft_captain"] = player["discord_id"] == captain
         if getattr(drafted, "auction", None) and drafted.auction["bids"]:
             uid, price = drafted.auction["bids"][-1]
             if uid in drafted.captains:

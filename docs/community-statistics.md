@@ -35,6 +35,12 @@ These are illustrative renderings with fictional data. See the private sample fo
 > **Match activity**
 > 2 today • 5 this week • 33 this season
 >
+> **Community voice activity**
+> 84h 16m today • 562h 48m this week
+> 2,348h 12m this month • 6,824h 34m this season
+> 12,486h 32m since season launch
+> 24 connected at update • 46 all-time peak
+>
 > **Server performance**
 > 20 participants • 330 appearances
 > 16.5 games per player • 1,612.5 average rating
@@ -68,6 +74,18 @@ These are illustrative renderings with fictional data. See the private sample fo
 > **Standard games** · 250 / 500
 > ▰▰▰▰▰▰▱▱▱▱▱▱ 50%
 
+## Voice time
+
+When the bot is ready it begins observing ordinary voice channels in the configured membership guild. Tell members before rollout that the bot counts presence for community totals and personal Wrapped highlights. This starts at deployment even with the panel paused or unconfigured. The first season can be partial. Earlier activity cannot be reconstructed. Match statistics still require their normal rollover.
+
+Every human in an eligible voice channel contributes one second per second. Ten people for six minutes add one community hour. Solo, muted, deafened, streaming and match-room presence all count. Bots, reserved test accounts, Stage channels and the server's designated AFK channel are excluded. Discord's AFK setting determines the exclusion, independent of the channel name. An eligible room move preserves the session. Leaving or going AFK ends it. Voice access is managed by Discord, without another role filter.
+
+The overview and Explore home show aggregate totals only. Days, Monday weeks and months use Eastern time. The season follows the active PCL season UUID. Lifetime and the concurrent peak survive rollover. Connected counts describe the last checkpoint at panel refresh. The existing automatic panel cadence is 25 minutes. Use Explore → Refresh for a newer snapshot. A stale checkpoint hides the connected count.
+
+PostgreSQL setup adds voice_clock, voice_days and wrapped_voice. The first two hold guild counts and daily totals, the third holds [private seasonal counters](pcl-wrapped.md#private-voice-highlights). No channel or audio history is stored. The bot checkpoints every 30 seconds and retries failures from up to 2,048 recent in-memory observations. A crash can lose uncommitted time. Disconnects, unavailable guilds and observation gaps over 90 seconds break sessions. Restarting counts from the new observation. Do not infer offline time.
+
+For acceptance use an isolated guild and database. Move a solo deafened human between two ordinary rooms, add another human, then move the first into the designated AFK room. Check summed member time, peak and refresh. Reconnect the bot and verify no offline credit. Confirm a rollover preserves lifetime and only an eligible requester can see their own released season. Roll back by restoring the prior bot version and preserving the additive tables.
+
 ## Reporting rules
 
 - A committed rollover receipt supplies the successor UUID and timestamp. No preview, deadline, failed transaction or bot restart begins tracking. Tracked history starts there. Each future rollover stores the ending eligible rating aggregate, preserves previous seasons and opens the successor. Registration and Verified totals are current snapshots. The registration count excludes reserved test IDs. New registrations count first successful signups observed since activation.
@@ -77,7 +95,7 @@ These are illustrative renderings with fictional data. See the private sample fo
 - Rating and preference snapshots use the standings membership filter. Only positive initialized ratings are distributed. The shared PCL converter ends at Master. Master+ covers the upper range because Grandmaster and Challenger have no separate PCL rating thresholds. Mayrams uses its own MMR and participants. Never combine the two ladders.
 - Open, Emerald and Diamond identify queue rules. Balanced and Captains Draft identify formation. Average wait uses known queue creation to team finalization. Ready rates include observed passes and confirmed timeouts, excluding interrupted checks. This optional listener can miss an event during downtime. Missing evidence is omitted.
 - Team totals and assigned ratings come from the final team snapshot before rating updates. Gap is the absolute difference. The existing lane limit is captured per game. Equal teams count for side win rates and are excluded from favorite and upset rates. Full aligned lanes are required for lane statistics. Fill is separate from explicit preferences. Queue-forced Fill retains the original preference when available.
-- The record page shows the value and ties. Names require explicit public sharing, current eligibility and visibility of the whole tied group. Small sensitive breakdowns are suppressed. There are no website routes or changes to website statistics visibility, title ownership or Wrapped.
+- The record page shows the value and ties. Names require explicit public sharing, current eligibility and visibility of the whole tied group. Small sensitive breakdowns are suppressed. There are no website routes or changes to website statistics visibility, title ownership or Wrapped release controls.
 - Reports are serializable and independent of Discord. The worker edits only changed content on the 25-minute cycle. The public timestamp reflects the last content update. Staff diagnostics also record successful unchanged checks. Private sessions replace prior chart attachments when navigating.
 
 ## Milestones and delivery

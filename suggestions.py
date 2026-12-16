@@ -13,12 +13,14 @@ from suggestion_delivery import (
     CHANNELS,
     LABELS,
     NONE,
+    PAGE_SIZE,
     ROLES,
     diagnose,
     escape,
     links,
     process,
     review,
+    submission,
     tag,
 )
 from suggestion_store import Invalid
@@ -53,7 +55,7 @@ def allow(app, member, cfg, action):
             raise Invalid("Submissions require Verified membership and an open panel.")
         return
     if (
-        action in ("yes", "no")
+        action in ("yes", "no", "browse")
         or member.guild_permissions.administrator
         or member.guild.owner_id == member.id
     ):
@@ -201,6 +203,8 @@ class Suggestions:
     async def public(self, action, i):
         try:
             mid = i.message.id
+            if action == "browse":
+                return await self.ballot(mid, i.user.id, i, new=True)
             if action in ("submit", "veto", *db.DECISIONS):
                 cfg = self.cache.get(i.guild_id, {})
                 if action != "submit" or cfg:
@@ -227,6 +231,98 @@ class Suggestions:
                 )
             await self.commit(action, mid, i.user.id, i)
         except Exception as e:  # noqa: BLE001 - sanitize at the Discord boundary
+            await self.error(i, e)
+
+    async def ballot(
+        self, mid, uid, i, *, new=False, page=0, pick=False, number=None, vote=None
+    ):
+        await i.response.defer(ephemeral=True, thinking=new)
+        try:
+            if uid != i.user.id:
+                raise Invalid("Open your own ballot.")
+            cfg, member = await self.guard(i, "browse")
+            g = i.guild_id
+            board = (await asyncio.to_thread(db.read, g, 0))["delivery"]
+            if (
+                board.get("board") != mid
+                or board.get("board_channel") != cfg["public"]
+                or i.channel_id != cfg["public"]
+                or not i.channel.permissions_for(member).view_channel
+            ):
+                raise Invalid("Use the current Proposed Changes panel.")
+            callback = partial(self.ballot, mid, uid)
+            if pick:
+                number = int(i.data["values"][0])
+            if number:
+                row = await asyncio.to_thread(db.read, g, number)
+                if (
+                    row["status"] != db.ACTIVE
+                    or row["delivery"].get("mode") != "panel"
+                    or row["deadline"] <= discord.utils.utcnow()
+                ):
+                    raise Invalid("Voting has ended. Reopen Proposed Changes.")
+                body = (
+                    submission(row)
+                    + f"\n\nShould PCL implement this change?\nEnds <t:{int(row['deadline'].timestamp())}:R>"
+                )
+                if vote:
+                    await asyncio.to_thread(
+                        db.act, g, number, uid, vote, cfg["revision"], i.id, mid=mid
+                    )
+                    body += (
+                        f"\n**Your vote: {LABELS[vote]}**. Choose again to change it."
+                    )
+                view = Screen(tag(number), body)
+                view.row(
+                    *[
+                        button(
+                            LABELS[key],
+                            partial(callback, number=number, vote=key, page=page),
+                            style,
+                        )
+                        for key, style in (
+                            ("yes", discord.ButtonStyle.success),
+                            ("no", discord.ButtonStyle.danger),
+                        )
+                    ],
+                    button("Back", partial(callback, page=page)),
+                )
+            else:
+                rows = await asyncio.to_thread(db.proposals, g)
+                page = min(page, max(0, (len(rows) - 1) // PAGE_SIZE))
+                start = page * PAGE_SIZE
+                view = Screen(
+                    "Proposed Changes",
+                    f"Choose a proposal to vote privately. Page {page + 1}"
+                    if rows
+                    else "No open proposals.",
+                )
+                if rows:
+                    menu = ui.Select(
+                        placeholder="Choose a proposal",
+                        options=[
+                            discord.SelectOption(
+                                label=f"{tag(r['num'])} - {r['title']}"[:100],
+                                value=str(r["num"]),
+                            )
+                            for r in rows[start : start + PAGE_SIZE]
+                        ],
+                    )
+                    menu.callback = partial(callback, page=page, pick=True)
+                    view.row(menu)
+                    controls = []
+                    if page:
+                        controls.append(
+                            button("Previous", partial(callback, page=page - 1))
+                        )
+                    if start + PAGE_SIZE < len(rows):
+                        controls.append(
+                            button("Next", partial(callback, page=page + 1))
+                        )
+                    if controls:
+                        view.row(*controls)
+            await i.edit_original_response(view=view, allowed_mentions=NONE)
+        except Exception as e:  # noqa: BLE001 - private interaction boundary
             await self.error(i, e)
 
     async def commit(self, action, mid, uid, i, *inputs):
@@ -404,7 +500,9 @@ class Session:
                     self.history = max(0, self.history + int(value))
                 view = await self.detail(g)
             else:
-                if action in ("search", "filter"):
+                if action == "results":
+                    self.filter, self.query, self.page = "results", "", 0
+                elif action in ("search", "filter"):
                     self.query = value.strip()
                     self.filter = i.data["values"][0] if action == "filter" else ""
                     if self.filter == "all":
@@ -495,16 +593,28 @@ class Session:
     async def listing(self, g):
         data = await self.service.summary(g)
         rows = await asyncio.to_thread(db.browse, g, self.filter, self.query, self.page)
-        text = f"Pending review {data.get(db.PENDING, 0)} • Active polls {data.get(db.ACTIVE, 0)} • Awaiting decision {data.get(db.FINAL, 0)}"
+        text = f"Pending review {data.get(db.PENDING, 0)} • Open votes {data.get(db.ACTIVE, 0)} • Awaiting decision {data.get(db.FINAL, 0)}"
         text += f"\n**{self.filter.replace('_', ' ').title() or escape(self.query) or 'All'}** • Page {self.page + 1}\n"
         text += (
             "\n".join(
                 f"{tag(r['num'])} · {escape(r['title'])} — {r['status'].replace('_', ' ').title()}"
+                + (
+                    f" | {r['outcome'].replace('_', ' ').title()} | Yes {r['yes']} / No {r['no']}"
+                    if self.filter == "results"
+                    else ""
+                )
                 for r in rows[:6]
             )
             or "No matches."
         )
-        view = Screen("Community Suggestions", text)
+        view = Screen(
+            "Results" if self.filter == "results" else "Community Suggestions", text
+        )
+        view.row(
+            self.btn("Results", "results")
+            if self.filter != "results"
+            else self.btn("All suggestions", "search")
+        )
         menu = ui.Select(
             placeholder="Filter suggestions",
             options=[discord.SelectOption(label="All", value="all")]

@@ -20,13 +20,14 @@ ROLES = dict(
 CHANNELS = {
     "panel": "Suggestions",
     "staff": "Private staff log",
-    "public": "Announcements",
+    "public": "Proposed Changes",
 }
 LABELS = {
     "submit": "＋ Submit Suggestion",
     "approve": "Approve",
     "deny": "Deny",
     "veto": "Admin Veto",
+    "browse": "Choose a proposal",
     "yes": "Yes",
     "no": "No",
     "accept": "Approve Implementation",
@@ -122,11 +123,28 @@ def card(marker, text, actions, disabled=False):
     return view
 
 
-def native(ch):
-    return bool(
-        ch.type == discord.ChannelType.text
-        and getattr(discord, "Poll", None)
-        and getattr(ch.permissions_for(ch.guild.me), "send_polls", False)
+PAGE_SIZE = 12
+
+
+def board_view(g, rows):
+    lines = [
+        "## Proposed Changes",
+        "Choose a proposal to read it and vote privately. You can change your vote until voting ends.",
+    ]
+    for row in rows[:PAGE_SIZE]:
+        deadline = row["deadline"]
+        end = (
+            f"Ends <t:{int(deadline.timestamp())}:R>"
+            if deadline
+            else "Opening for 24 hours"
+        )
+        lines.append(f"**{tag(row['num'])}** {escape(row['title'])} \u00b7 {end}")
+    if len(rows) > PAGE_SIZE:
+        lines.append(f"Showing {PAGE_SIZE} of {len(rows)}. Browse all proposals below.")
+    if not rows:
+        lines.append("No proposals are open for voting.")
+    return card(
+        f"pcl:suggestions:{g}:0:board", "\n\n".join(lines), ["browse"], not rows
     )
 
 
@@ -150,6 +168,8 @@ async def destination(guild, cfg, key, cid=None):
     for perm in ("view_channel", "read_message_history", "send_messages"):
         if not getattr(ch.permissions_for(guild.me), perm):
             raise Invalid(f"Bot needs {perm.replace('_', ' ')} in {label}.")
+    if key == "public" and not cid and ch.name != "proposed-changes":
+        raise Invalid("Select #proposed-changes in suggestion setup.")
     if key == "staff":
         if any(
             target.id != guild.me.id
@@ -195,11 +215,7 @@ async def diagnose(guild, cfg):
                     f"\n⚠ Reviews still post, but the bot cannot notify {', '.join(blocked)}. "
                     f"Grant the bot Mention Everyone in <#{ch.id}> to notify staff."
                 )
-    return (
-        "Native polls"
-        if native(ch)
-        else "Button votes • native polls need a regular text channel and Send Polls."
-    ) + warning
+    return "Shared voting panel in #proposed-changes" + warning
 
 
 def tally(raw):
@@ -248,12 +264,15 @@ async def sync_message(guild, cfg, r, key, view=None, *, notify=False):
     g = guild.id
     d = r["delivery"]
     poll = key == "poll"
-    target = "public" if poll else "staff" if n else "panel"
+    target = "public" if poll or key == "board" else "staff" if n else "panel"
     channel_key = key + "_channel"
     intent = key + "_intent"
     marker = f"pcl:suggestions:{g}:{n}:{key}"
     mode = d.get("mode") if poll else None
-    ch = await destination(guild, cfg, target, d.get(channel_key))
+    previous = d.get(channel_key)
+    if key == "board" and previous == cfg[target]:
+        previous = None
+    ch = await destination(guild, cfg, target, previous)
     msg = None
     if ch and d.get(key):
         try:
@@ -278,8 +297,13 @@ async def sync_message(guild, cfg, r, key, view=None, *, notify=False):
         ch, msg = new, None
         d.pop(intent, None)
         d.pop(key, None)
-    if poll and not mode:
-        mode = d["mode"] = "native" if native(ch) else "buttons"
+    if poll and mode == "native" and not msg:
+        # Interrupted pre-upgrade send with no matching ballot in history.
+        for field in ("mode", intent, channel_key):
+            d.pop(field, None)
+        await asyncio.to_thread(db.checkpoint, g, n, d, "queue shared vote")
+        await asyncio.to_thread(db.queue_board, g)
+        return None
     if poll and mode == "buttons":
         deadline = r["deadline"] or (
             (msg.created_at if msg else discord.utils.utcnow()) + timedelta(days=1)
@@ -304,42 +328,18 @@ async def sync_message(guild, cfg, r, key, view=None, *, notify=False):
         await asyncio.to_thread(db.checkpoint, g, n, d, "send " + key)
         nonce = hashlib.sha256(f"{marker}:{d[intent]}".encode()).hexdigest()[:24]
         kwargs = {"allowed_mentions": NONE, "nonce": nonce}
-        if notify and target == "staff" and r["status"] == db.PENDING:
+        if (
+            notify
+            and target == "staff"
+            and (r["status"] == db.PENDING or key == "result")
+        ):
             kwargs["allowed_mentions"] = discord.AllowedMentions(
                 everyone=False,
                 users=False,
                 replied_user=False,
                 roles=[discord.Object(id=cfg[k]) for k in ("admin", "moderator")],
             )
-        if mode == "native":
-            ballot = discord.Poll(
-                question="Should PCL implement this suggestion?",
-                duration=timedelta(hours=24),
-                multiple=False,
-            )
-            ballot.add_answer(text="Yes")
-            ballot.add_answer(text="No")
-            try:
-                msg = await ch.send(
-                    heading(r) + "\n" + submission(r),
-                    poll=ballot,
-                    suppress_embeds=True,
-                    **kwargs,
-                )
-            except discord.HTTPException as exc:
-                if (
-                    exc.status not in (400, 403)
-                    or exc.code in (50001, 50013)
-                    and not ch.permissions_for(guild.me).send_messages
-                ):
-                    raise
-                d["mode"] = "buttons"
-                await asyncio.to_thread(
-                    db.checkpoint, g, n, d, "native poll declined, use buttons"
-                )
-                return await sync_message(guild, cfg, r, key)
-        else:
-            msg = await ch.send(view=view, **kwargs)
+        msg = await ch.send(view=view, **kwargs)
     if d.get(key) != msg.id:
         d[key] = msg.id
         d.pop(intent, None)
@@ -366,9 +366,25 @@ async def reconcile(guild, cfg, r):
         )
         if not cfg["enabled"]:
             text += "\n**Submissions paused**"
-        await sync_message(
-            guild, cfg, r, "review", card(marker, text, ["submit"], not cfg["enabled"])
-        )
+        intake_error = None
+        try:
+            await sync_message(
+                guild,
+                cfg,
+                r,
+                "review",
+                card(marker, text, ["submit"], not cfg["enabled"]),
+            )
+        except (Invalid, discord.HTTPException, TimeoutError) as exc:
+            # Existing votes must remain usable during a submission channel outage.
+            intake_error = exc
+        rows = await asyncio.to_thread(db.proposals, g, publishing=True)
+        await sync_message(guild, cfg, r, "board", board_view(g, rows))
+        pending = [item["num"] for item in rows if not item["deadline"]]
+        if pending:
+            await asyncio.to_thread(db.activate, g, cfg["revision"], pending)
+        if intake_error:
+            raise intake_error
         return 300
     if r["status"] == db.PUBLISH:
         # Freeze staff controls even if poll delivery needs a later retry.
@@ -384,7 +400,14 @@ async def reconcile(guild, cfg, r):
         except (Invalid, discord.HTTPException) as exc:
             log.warning("Suggestion %s review pending: %s", n, type(exc).__name__)
     if r["status"] in (db.PUBLISH, db.ACTIVE):
-        msg = await sync_message(guild, cfg, r, "poll")
+        mode = r["delivery"].get("mode")
+        if not mode:
+            return 60
+        msg = None
+        if mode != "panel":
+            msg = await sync_message(guild, cfg, r, "poll")
+            if not msg:
+                return 60
         r.update(await asyncio.to_thread(db.read, g, n))
         if r["deadline"] <= discord.utils.utcnow():
             counts = None
@@ -394,7 +417,7 @@ async def reconcile(guild, cfg, r):
                 )
             await asyncio.to_thread(db.close, g, n, counts)
             r.update(await asyncio.to_thread(db.read, g, n))
-        elif msg.poll:
+        elif msg and msg.poll:
             r["delivery"]["participation"] = msg.poll.total_votes
     if (
         r["closed"]
@@ -404,8 +427,23 @@ async def reconcile(guild, cfg, r):
         await sync_message(guild, cfg, r, "poll")
         r["delivery"]["disabled"] = True
         await asyncio.to_thread(db.checkpoint, g, n, r["delivery"], "ballot disabled")
-    notify = False
     delivery = r["delivery"]
+    if r["closed"] and delivery.get("mode") == "panel" and not delivery.get("result"):
+        roles = " ".join(f"<@&{cfg[k]}>" for k in ("admin", "moderator"))
+        text = (
+            f"{roles}\n## Results \u00b7 {tag(n)}\n**{escape(r['title'])}**\n"
+            f"{r['outcome'].replace('_', ' ').title()} \u00b7 Yes {r['yes']} / No {r['no']}\n"
+            "Open Community Suggestions \u2192 Results in the staff dashboard."
+        )
+        await sync_message(
+            guild,
+            cfg,
+            r,
+            "result",
+            card(f"pcl:suggestions:{g}:{n}:result", text, []),
+            notify=not delivery.get("result_intent"),
+        )
+    notify = False
     if delivery.pop("notify", None) and not delivery and r["status"] == db.PENDING:
         notify = await asyncio.to_thread(db.take_notification, g, n, cfg["revision"])
         if notify:

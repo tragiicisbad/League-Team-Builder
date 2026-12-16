@@ -13,6 +13,7 @@ from discord.ext import commands
 import command_catalog as catalog
 import database
 import pcl_ui
+import rating_sync_recovery
 import season_delivery as delivery
 import season_management as store
 import staff_dashboard_storage as staff
@@ -172,6 +173,39 @@ def summary(plan):
     )
 
 
+def commit_or_check(sid, **kwargs):
+    """Run on the rollover thread. Never repeat a possibly committed write."""
+    try:
+        return database.full_season_rollover(**kwargs)
+    except psycopg.Error as exc:
+        try:
+            status = store.transition_status(kwargs["gid"], sid)
+        except psycopg.Error as lookup:
+            logging.warning("Rollover receipt lookup failed season=%s sqlstate=%s", sid, lookup.sqlstate)
+            status = "unknown"
+        code = exc.sqlstate or "connection"
+        phase = getattr(exc, "rollover_step", "connection or commit")
+        logging.error(
+            "Rollover season=%s step=%s sqlstate=%s error=%s table=%s column=%s constraint=%s state=%s",
+            sid, phase, code, type(exc).__name__, exc.diag.table_name, exc.diag.column_name,
+            exc.diag.constraint_name, status,
+        )
+        if status == "committed":
+            return sid
+        prefix = f"Rollover • {phase} ({code}). "
+        if status != "active":
+            raise Denied(prefix + "Outcome unknown. Do not retry. Check Health and Season Management → Archives.") from None
+        advice = {
+            "42703": "Check archive column migrations before retrying.",
+            "42P01": "Check database setup for missing tables or sequences.",
+            "42501": "Check database write and sequence permissions.",
+            "55P03": "Wait for other writes to finish, then reopen Readiness.",
+            "40P01": "Wait for competing transactions to finish, then reopen Readiness.",
+            "40001": "Reopen Readiness and review the latest state.",
+        }.get(code, "Check database health and the rollover log before retrying.")
+        raise Denied(prefix + "Season still active. No receipt found. " + advice) from None
+
+
 async def execute(p, i, plan, phrase, expiry):
     await require(p, i)
     app = p.app
@@ -200,7 +234,8 @@ async def execute(p, i, plan, phrase, expiry):
         try:
             task = asyncio.create_task(
                 asyncio.to_thread(
-                    database.full_season_rollover,
+                    commit_or_check,
+                    plan["board"]["id"],
                     gid=p.guild.id,
                     members=members(p.guild),
                     token=plan["token"],
@@ -237,13 +272,6 @@ class Confirm(discord.ui.Modal):
                 sid = await execute(self.page, j, self.plan, self.phrase.value, self.expiry)
             except Changed:
                 return await self.done(j, "Readiness", note="State changed. Review the refreshed checks.")
-            except psycopg.Error as exc:
-                logging.warning(
-                    "Rollover check receipt %s (%s)", self.plan["board"]["id"], type(exc).__name__
-                )
-                raise Denied(
-                    "Check Archives for the receipt before retrying. Database operation interrupted."
-                )
             await self.done(j, "Archives", note=f"Committed • {sid}. Follow-up work queued.")
 
         await self.page.run(i, submit)
@@ -270,6 +298,11 @@ async def show(
         p.button("Center", lambda j: go(j), 2)
         if root.setup and screen == "Archives":
             p.button("Refresh", p.refresh, 2)
+    if screen in ("Center", "Summary", "Readiness"):
+        p.button("Archives", lambda j: go(j, "Archives"), 0)
+    if screen == "Rating Sync":
+        await require(p, i)
+        return await rating_sync_recovery.panel(p, i, go, require, offset, guided, note)
     if screen == "Archives":
         return await archives(p, i, go, index, offset, admin, note)
     if screen in ("Identity", "Policy", "Successor", "Ceremony", "Summary", "Ratings"):
@@ -354,7 +387,6 @@ async def show(
             ("Readiness", status, "Review"),
             ("Titles", f"{plan['claimed']}/10 claimed", "Preview"),
             ("Wrapped", f"{plan['wrapped']} eligible • manual release", "Manage"),
-            ("Archives", "Final standings and awards", "Browse"),
         ]:
             p.section(f"**{name}**\n{details}", label, lambda j, name=name: go(j, name))
         if "Season activity" in service.routes:
@@ -376,6 +408,8 @@ async def show(
             ]
         )
         if admin:
+            if plan.get("pending_ratings"):
+                p.button("Resolve Rating Sync", lambda j: go(j, "Rating Sync", guided=guided), 1)
             p.button("Setup", lambda j: go(j, "Identity"), 1)
         if guided and blocks:
             p.button("Review again", lambda j: go(j, "Identity", guided=True), 2)
@@ -555,7 +589,7 @@ async def archives(p, i, go, index, offset, admin, note):
     result = await asyncio.to_thread(store.archive, p.guild.id, index)
     p.embed = card("PCL | Season archives", note)
     if not result:
-        p.embed.description = "No completed seasons."
+        p.embed.description = note or "No completed seasons found. No archived receipt to display."
         return await p.show(i)
     season, count, board, receipt, steps, places, games, status = result
 

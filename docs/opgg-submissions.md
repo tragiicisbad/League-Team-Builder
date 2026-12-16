@@ -51,7 +51,7 @@ Leave **Verified** without an explicit view grant. Unrelated role and member all
 - `!syncopggroles` — Admin, Moderator, or Administrator reconciliation with checked, assigned, removed, correct, and failed counts.
 - `!pendingopgg` — Admin, Moderator, or Administrator paginated DM with links to private review messages. Staff with closed DMs can use the review channel directly.
 
-`!setopgg`, `!bulkopgg`, `!missingopgg`, `!removeopgg`, and `!opgg` keep their existing behavior. The missing tracker indicates whether private evidence or an outstanding self-service submission exists without exposing the URL. Account changes through existing workflows are detected from the public approval audit, normally on the next 15-second poll. Member events also trigger reconciliation, and a full check runs periodically to recover from missed events. Discord operation failures are retried or logged rather than treated as an absent account.
+`!setopgg`, `!bulkopgg`, `!removeopgg`, and `!opgg` keep their existing behavior. The [missing tracker](opgg-management.md#publish-saved-links) offers a private review of eligible saved approvals and indicates whether private evidence or an outstanding self-service submission exists without exposing the URL. Account changes through existing workflows are detected from the public approval audit, normally on the next 15-second poll. Member events also trigger reconciliation, and a full check runs periodically to recover from missed events. Discord operation failures are retried or logged rather than treated as an absent account.
 
 ## Isolated acceptance walkthrough
 

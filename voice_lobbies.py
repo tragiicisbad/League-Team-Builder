@@ -108,13 +108,19 @@ def timing(game):
     phase = game["phase"]
     if phase in ("pending", "recall"):
         label = (
-            "Players in General move automatically" if phase == "pending" else "Voice rooms close and players return to General"
+            "Players in General or shared voice channels move automatically" if phase == "pending" else "Voice rooms close and players return to General"
         )
         return f"{label} <t:{game['deadline']}:R>"
+    if phase == "active" and "moved_count" in game:
+        count = game["moved_count"]
+        label = f"Moved {count} to team calls" if count else "No players moved · Join your team call"
+        if game.get("failed"):
+            label += f" · {game['failed']} failed · Ask staff to retry"
+        return label
     return {
         "cancelled": "Manual joining only",
         "creating": "Preparing channels",
-        "active": "Movement finished",
+        "active": "Team rooms open",
         "moving": "Moving players",
         "cleanup": "Cleanup pending",
         "completed": "Closed",
@@ -164,8 +170,8 @@ async def publish(bot, game):
         await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
 
-async def relocate(g, uid, source, dest, reason, guard=None, *, closing_spectator=False):
-    if uid not in source.voice_states:
+async def relocate(g, uid, source, dest, reason, guard=None, *, closing_spectator=False, live_source=False):
+    if not live_source and uid not in source.voice_states:
         return False
     try:
         member = g.get_member(uid) or await g.fetch_member(uid)
@@ -349,29 +355,61 @@ class Lobby:
     def current(self):
         return self.service.current(self.game)
 
+    def eligible_source(self, ch):
+        if (not isinstance(ch, discord.VoiceChannel) or ch == self.g.afk_channel
+                or ch.id in self.service.managed or ch.id in self.game["rooms"].values()):
+            return False
+        if ch.id == self.cfg["general"]:
+            return True
+        verified = self.g.get_role(self.cfg["verified"])
+        if not verified or self.game.get("test_mode"):
+            return False
+        access = ch.permissions_for(verified)
+        return access.view_channel and access.connect
+
     async def move(self):
         game = self.game
-        source = general(self.g, self.cfg)
-        # Freeze this one event. Consume each attempt before the network call.
+        default = general(self.g, self.cfg)
+        # Freeze each player's source for this event. JSON keys survive a worker restart.
         if game["phase"] != "moving":
-            ids = [uid for s in SIDES for uid in game[s] if uid in source.voice_states]
-            await self.save(phase="moving", remaining=ids, deadline=None, failed=0)
+            sources, failed = {}, 0
+            for uid in game["blue"] + game["red"]:
+                if not self.current():
+                    return
+                try:
+                    member = self.g.get_member(uid) or await self.g.fetch_member(uid)
+                    state = member.voice or await member.fetch_voice()
+                    if self.eligible_source(state.channel):
+                        sources[str(uid)] = state.channel.id
+                except discord.NotFound:
+                    continue
+                except (discord.HTTPException, OSError) as exc:
+                    failed += 1
+                    log.warning("voice lookup failed type=%s", type(exc).__name__)
+            await self.save(phase="moving", remaining=list(map(int, sources)), move_sources=sources,
+                            deadline=None, failed=failed, moved_count=0)
         while game["remaining"]:
             if not self.current() or await self.db.recorded(game["message"]):
                 return
             uid = game["remaining"].pop(0)
             await self.save()
             dest = next((self.rooms[s] for s in SIDES if uid in game[s]), None)
-            if dest:
+            # Older interrupted batches were General-only.
+            source = self.g.get_channel(game.get("move_sources", {}).get(str(uid), default.id))
+            if dest and self.eligible_source(source):
                 try:
-                    await relocate(self.g, uid, source, dest, "PCL team movement", self.current)
+                    require_perms(source.permissions_for(self.g.me), ("view_channel", "move_members"), "Voice source")
+                    if await relocate(self.g, uid, source, dest, "PCL team movement",
+                                      self.current, live_source=True):
+                        game["moved_count"] = game.get("moved_count", 0) + 1
                 except (discord.HTTPException, Issue, OSError) as exc:
                     game["failed"] += 1
                     log.warning("voice movement skipped type=%s", type(exc).__name__)
+        game.pop("move_sources", None)
         await self.save(phase="active", moved=int(time.time()))
         if game["failed"]:
             await self.notify(
-                f"{game['failed']} moves failed. Check permissions and use !move for remaining players."
+                f"{game['failed']} voice checks or moves failed. Check permissions and use Move now in !vclobby."
             )
 
     async def recall(self, cleanup):

@@ -124,6 +124,73 @@ class Center(unittest.IsolatedAsyncioTestCase):
             objpatch.start()
             self.addCleanup(objpatch.stop)
 
+    async def test_rating_recovery_private_preview(self):
+        guild = self.g
+        member = NS(id=77, guild=guild, bot=False, roles=[], display_name="Fixture")
+        admin = guild.fetch_member.return_value
+        guild.fetch_member.side_effect = lambda uid: member if uid == 77 else admin
+        item = NS(uid=77, name="Fixture", total=1800, created=datetime.now(), ticket=None,
+                  failed_at=None, reason="Forbidden", blocked="", stale=False, key="demo",
+                  payload={"verify": False, "total": 1800, "source": "!edit",
+                           "details": {"Staff": "<@6>", "Ticket": "None"}})
+        self.a.rank_for_rating = lambda value: "Platinum I"
+        self.a.rank_role_name = lambda label: label.split()[0]
+        self.a.RANK_ROLE_NAMES = ["Platinum"]
+        guild.roles = []
+        with patch.object(ui.rating_sync_recovery.ratings, "transaction", return_value=(1, 0, item)):
+            await ui.show(self.p, self.i, "Rating Sync")
+            view = self.i.edit_original_response.await_args.kwargs["view"]
+            self.assertIn("Expected one Platinum role", str(view.to_components()))
+            self.assertNotIn("Review recovery", str(view.to_components()))
+            guild.roles = [NS(name="Platinum", is_assignable=lambda: True)]
+            await ui.show(self.p, self.i, "Rating Sync")
+            view = self.i.edit_original_response.await_args.kwargs["view"]
+            self.assertIn("Fixture", str(view.to_components()))
+            self.assertIn("Forbidden", str(view.to_components()))
+            button = next(b for b in view.walk_children() if getattr(b, "label", "") == "Review recovery")
+            await button.callback(self.i)
+            confirm = self.i.edit_original_response.await_args.kwargs["view"]
+            self.assertIn("Confirm recovery", str(confirm.to_components()))
+            self.assertLessEqual(confirm.total_children_count, 40)
+            self.assertEqual(len(confirm.children), 1)
+
+    async def test_uncertain_member_lookup_is_not_departure(self):
+        for code in (10004, 10003):
+            self.g.fetch_member.side_effect = discord.NotFound(NS(status=404, reason="unknown"), {"code": code})
+            with self.assertRaises(discord.NotFound):
+                await ui.rating_sync_recovery.lookup(self.g, 77)
+
+    async def test_private_rating_recovery_dispatch(self):
+        self.plan.update(pending_ratings=1, blocks=["1 unfinished rating write"])
+        await ui.show(self.p, self.i, "Readiness")
+        view = self.i.edit_original_response.await_args.kwargs["view"]
+        button = next(b for b in view.walk_children() if getattr(b, "label", "") == "Resolve Rating Sync")
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+        bot._connection.store_view(view, self.i.message.id)
+        with patch.object(
+            ui.rating_sync_recovery.ratings, "transaction", return_value=(0, 0, None)
+        ) as read:
+            j = interaction()
+            j.guild = self.g
+            j.data = {"custom_id": button.custom_id}
+            bot._connection._view_store.dispatch_view(button.type.value, button.custom_id, j)
+            for _ in range(50):
+                if j.edit_original_response.await_count:
+                    break
+                await asyncio.sleep(0.01)
+            j.response.defer.assert_awaited_once()
+            layout = j.edit_original_response.await_args.kwargs["view"]
+            self.assertIn("0 unfinished rating writes", str(layout.to_components()))
+            self.assertEqual(len(layout.children), 1)
+            read.assert_called_once()
+            self.g.fetch_member.return_value.roles = [NS(name="Moderator")]
+            with self.assertRaises(Denied):
+                await ui.show(self.p, self.i, "Rating Sync")
+            read.assert_called_once()
+            await ui.show(self.p, self.i, "Readiness")
+            self.assertNotIn("Resolve Rating Sync", str(self.i.edit_original_response.await_args.kwargs["view"].to_components()))
+        await bot.close()
+
     async def test_wire_and_dispatch(self):
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
         for screen in [*ui.STEPS, "Announcements", "Leaderboard", "Center"]:
@@ -211,6 +278,48 @@ class Center(unittest.IsolatedAsyncioTestCase):
             modal.phrase._value = "ROLLOVER SEASON 1"
             await modal.on_submit(self.i)
             roll.assert_called_once_with(gid=1, members=[6], token="abc", actor=6)
+
+    async def test_archives_without_readiness_or_active_members(self):
+        with patch.object(store, "preview", side_effect=ui.psycopg.OperationalError()), \
+             patch.object(store, "archive", return_value=None) as read:
+            await ui.show(self.p, self.i)
+            view = self.i.edit_original_response.await_args.kwargs["view"]
+            button = next(b for b in view.walk_children() if getattr(b, "label", "") == "Archives")
+            await button.callback(self.i)
+            read.assert_called_once_with(self.g.id, 0)
+            self.assertIn("No completed seasons", str(self.i.edit_original_response.await_args.kwargs["view"].to_components()))
+
+    async def test_rollover_errors_private_and_sanitized(self):
+        failure = ui.psycopg.errors.UndefinedColumn("secret player details")
+        failure.rollover_step = "player and match archive"
+        with patch.object(ui.database, "full_season_rollover", side_effect=failure) as write, \
+             patch.object(store, "transition_status", return_value="active") as check, \
+             self.assertLogs(level="ERROR") as logs:
+            modal = ui.Confirm(self.p, self.plan, 1e20, AsyncMock())
+            modal.phrase._value = "ROLLOVER SEASON 1"
+            await modal.on_submit(self.i)
+            check.assert_called_once_with(self.g.id, "one")
+            write.assert_called_once()
+            message = self.i.followup.send.await_args
+            self.assertTrue(message.kwargs["ephemeral"])
+            self.assertIn("No receipt", message.args[0])
+            self.assertIn("42703", message.args[0])
+            self.assertIn("player and match archive", str(logs.output))
+            self.assertNotIn("secret", str(logs.output) + message.args[0])
+
+    async def test_commit_ack_lost_and_lookup_unavailable(self):
+        with patch.object(ui.database, "full_season_rollover", side_effect=ui.psycopg.OperationalError()) as write, \
+             patch.object(store, "transition_status", side_effect=["committed", ui.psycopg.OperationalError()]), \
+             self.assertLogs(level="WARNING"):
+            self.a.last_result_rollback = object()
+            result = await ui.execute(self.p, self.i, self.plan, "ROLLOVER SEASON 1", 1e20)
+            self.assertEqual(result, "one")
+            self.assertIsNone(self.a.last_result_rollback)
+            self.assertTrue(self.s.season_wake.is_set())
+            write.assert_called_once()
+            with self.assertRaisesRegex(Denied, "Do not retry"):
+                ui.commit_or_check("other", gid=1)
+            self.assertEqual(write.call_count, 2)
 
     async def test_permission_loss_after_summary(self):
         self.i.response.send_modal = AsyncMock()

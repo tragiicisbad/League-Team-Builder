@@ -11,6 +11,7 @@ import discord
 from discord import ui
 
 import community_charts
+import voice_time
 import community_store as store
 from community_reports import DEFAULTS, ET, PAGES, build
 from community_service import (
@@ -91,6 +92,9 @@ def sample():
         ],
         "reached": [],
         "events": events,
+        "voice": dict(today="84h 16m", week="562h 48m", month="2,348h 12m",
+                      season="6,824h 34m", lifetime="12,486h 32m",
+                      connected=24, peak=46, since="season launch"),
         "registered": 24,
         "verified": 20,
     }
@@ -273,8 +277,8 @@ class Session:
         else:
             names = members(i.guild, cfg)
             data = await asyncio.to_thread(store.load, i.guild.id, names)
-        if not data:
-            view = Screen("Community Statistics", overview(None, cfg))
+        if not data or "cycles" not in data:
+            view = Screen("Community Statistics", overview(data, cfg))
             view.row(self.btn("Refresh", "refresh"), self.btn("Close", "close"))
             return view, []
         if action in ("page", "home", "demo"):
@@ -615,6 +619,7 @@ def install(dashboard):
     bot.add_listener(ready_outcome, "on_community_ready")
     bot.add_listener(start, "on_ready")
     bot.add_listener(start, "on_resumed")
+    voice_time.install(bot, svc.app.membership_guild_id)
 
     async def route(page, i):
         await Session(svc, page.actor, staff=True, dashboard=True).go(

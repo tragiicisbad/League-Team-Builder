@@ -58,11 +58,19 @@ class DraftRanks(IsolatedAsyncioTestCase):
         draft = SimpleNamespace(available_player_display=lambda uid: ("Example", "Gold III", "badge"),
                                 draft_embed_name=lambda name, limit: name[:limit],
                                 captains=[1], solo_ranks={URL: "Platinum IV"},
-                                roster={1: dict(primary_role="Bot", secondary_role="Mid")},
+                                roster={1: dict(primary_role="Bot", secondary_role="Mid"),
+                                        2: dict(primary_role="Mid", secondary_role="ADC"),
+                                        3: {}},
                                 assignments=[{"Support": 1}])
         line = scope["draft_player_line"]
         self.assertEqual(line(draft, 1, {1: URL}, side=0),
                          f"**Example** — Gold III - [Platinum IV]({URL}) (Bot / Mid) - Support")
-        self.assertEqual(line(draft, 2, {}), "Example — Gold III - N/A")
+        self.assertEqual(line(draft, 2, {2: URL}),
+                         f"Example — Gold III - [Platinum IV]({URL}) (Mid / ADC)")
+        self.assertEqual(line(draft, 2, {}), "Example — Gold III - N/A (Mid / ADC)")
+        self.assertEqual(line(draft, 3, {}), "Example — Gold III - N/A (Fill / Fill)")
+        scope["role_emoji"] = lambda role: f"<{role}>"
+        self.assertTrue(line(draft, 2, {}).endswith("N/A (<Mid> / <ADC>)"))
+        self.assertTrue(line(draft, 2, {2: URL}, compact=True).endswith(" (Mid / ADC)"))
         self.assertNotIn("Platinum IV", line(draft, 1, {1: URL.replace("Example", "Other")}))
         self.assertNotIn(URL, line(draft, 1, {}))

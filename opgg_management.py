@@ -19,6 +19,7 @@ from database import ACTIVE_LEADERBOARD_PLAYER, connect, membership_guild_id
 from opgg_profiles import Profile, league_of_graphs_url, parse_profile
 from profile_accounts import (ProfileLinkError, approve_profile, approved_profile_url, change_public_profile,
                               lock_account_links, public_profile_owner_conflict, stored_public_profile)
+from opgg_saved import preview_saved, publish_saved
 from ticket_activity import record_event
 
 
@@ -497,6 +498,87 @@ class BatchReview(StaffSession):
                 edit=True))
 
 
+class SavedReview(StaffSession):
+    def __init__(self, tracker):
+        super().__init__(tracker.guild, tracker.staff_id, tracker.admin_check)
+        self.tracker = tracker
+        self.preview = tracker.saved.copy()
+        self.page = 0
+        self.outcomes = None
+
+    def render(self):
+        ready = sum(bool(link.url) for link in self.preview.values())
+        if self.outcomes is None:
+            title = "Review saved OP.GG links"
+            summary = f"Eligible: {ready} · Skipped: {len(self.preview) - ready}"
+            self.confirm.disabled = not ready
+            lines = [f"<@{uid}> · " + (f"<{link.url}>" if link.url else link.reason)
+                     for uid, link in sorted(self.preview.items(), key=lambda item: not item[1].url)]
+        else:
+            title = "Saved OP.GG publication"
+            counts = Counter(self.outcomes.values())
+            skipped = len(self.outcomes) - counts["Published"] - counts["Failed"]
+            summary = f"Published: {counts['Published']} · Skipped: {skipped} · Failed: {counts['Failed']}"
+            lines = [f"<@{uid}> · {reason}" for uid, reason in self.outcomes.items()]
+        # Six maximum-length canonical URLs fit in a single Discord card.
+        pages = max(1, (len(lines) + 5) // 6)
+        self.page = min(max(0, self.page), pages - 1)
+        self.previous.disabled = self.page == 0
+        self.next_page.disabled = self.page + 1 == pages
+        body = "\n".join(lines[self.page * 6:self.page * 6 + 6])
+        embed = discord.Embed(title=title, description=f"{summary}\n\n{body}", color=discord.Color.teal())
+        scope = " · Confirm publishes all eligible pages" if self.outcomes is None else ""
+        embed.set_footer(text=f"Page {self.page + 1}/{pages}{scope}")
+        return embed
+
+    async def turn(self, interaction, step):
+        async with self.lock:
+            self.page += step
+            await interaction.response.edit_message(**pcl_ui.card(embed=self.render(), view=self, edit=True))
+
+    @discord.ui.button(label="Previous")
+    async def previous(self, interaction, button):
+        await self.turn(interaction, -1)
+
+    @discord.ui.button(label="Next")
+    async def next_page(self, interaction, button):
+        await self.turn(interaction, 1)
+
+    @discord.ui.button(label="Confirm Publication", style=discord.ButtonStyle.success)
+    async def confirm(self, interaction, button):
+        await interaction.response.defer()
+        async with self.lock:
+            if self.outcomes is not None or not await self.allowed(interaction):
+                await interaction.followup.send("This review is unavailable.", ephemeral=True)
+                return
+            try:
+                members = await self.tracker.verified_members()
+                proof = await self_mgmt.fresh_grant(self.guild, self.staff_id)
+                if not await self.allowed(interaction):
+                    raise ProfileLinkError("Your staff session is no longer authorized.")
+                self.outcomes = await asyncio.to_thread(publish_saved, self.preview, members,
+                                                        self.guild.id, self.staff_id, proof)
+            except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
+                await respond_error(interaction, exc)
+                return
+            self.remove_item(self.confirm)
+            self.remove_item(self.cancel)
+            self.page = 0
+            try:
+                await interaction.edit_original_response(**pcl_ui.card(embed=self.render(), view=self, edit=True))
+            finally:
+                await self.tracker.refresh_display()
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.danger)
+    async def cancel(self, interaction, button):
+        async with self.lock:
+            if self.outcomes is not None or self.is_finished():
+                await interaction.response.send_message("This review has finished.", ephemeral=True)
+                return
+            self.stop()
+            await interaction.response.edit_message(**pcl_ui.card(content="Publication cancelled.", edit=True))
+
+
 class MissingTracker(StaffSession):
     def __init__(self, guild, staff_id, admin_check, verified_role_name):
         super().__init__(guild, staff_id, admin_check)
@@ -505,14 +587,21 @@ class MissingTracker(StaffSession):
         self.total, self.rows, self.page = 0, [], 0
         self.selected = None
         self.picker = None
+        self.saved = {}
 
-    async def load(self):
+    async def verified_members(self):
         role = discord.utils.get(self.guild.roles, name=self.verified_role_name)
         if role is None:
             raise ProfileLinkError(f"The server has no {self.verified_role_name} role.")
         members = await current_members(self.guild)
-        self.members = {uid: member for uid, member in members.items() if role in member.roles}
+        return {uid: member for uid, member in members.items() if role in member.roles}
+
+    async def load(self):
+        self.members = await self.verified_members()
         self.total, self.rows = await asyncio.to_thread(missing_profiles, self.members, self.guild.id)
+        proof = await self_mgmt.fresh_grant(self.guild, self.staff_id) if self.staff_id in self.members else None
+        self.saved = await asyncio.to_thread(preview_saved, [uid for uid, _ in self.rows],
+                                             self.guild.id, self.staff_id, proof)
         self.selected = None
 
     async def refresh_display(self):
@@ -534,6 +623,9 @@ class MissingTracker(StaffSession):
         visible = self.rows[self.page * PAGE_SIZE:(self.page + 1) * PAGE_SIZE]
         self.previous.disabled = self.page == 0
         self.next_page.disabled = self.page + 1 == pages
+        ready = sum(bool(link.url) for link in self.saved.values())
+        self.publish.label = f"Publish Saved OP.GG Links ({ready})"
+        self.publish.disabled = ready == 0
         self.add.disabled = self.selected not in {uid for uid, _ in visible}
         if self.picker:
             self.remove_item(self.picker)
@@ -561,9 +653,27 @@ class MissingTracker(StaffSession):
                               description=summary_text(self.total, len(self.rows)))
         lines = [f"{self.page * PAGE_SIZE + index}. <@{uid}>" + (" · Private evidence on file" if pending else "")
                  for index, (uid, pending) in enumerate(visible, 1)]
+        for index, (uid, _) in enumerate(visible):
+            link = self.saved.get(uid)
+            if link and link.reason != "No saved link":
+                lines[index] += f" · {link.reason}"
         embed.add_field(name="Missing OP.GG accounts", value="\n".join(lines) or "No missing accounts.", inline=False)
-        embed.set_footer(text=f"Page {self.page + 1}/{pages} · Confirm public display approval before linking.")
+        embed.set_footer(text=f"Page {self.page + 1}/{pages} · Check account ownership before publishing.")
         return embed
+
+    @discord.ui.button(label="Publish Saved OP.GG Links (0)", style=discord.ButtonStyle.success, row=2)
+    async def publish(self, interaction, button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        async with self.lock:
+            try:
+                if not await self.allowed(interaction):
+                    raise ProfileLinkError("This staff session is unavailable.")
+                await self.load()
+                review = SavedReview(self)
+                review.message = await interaction.followup.send(
+                    **pcl_ui.card(embed=review.render(), view=review), ephemeral=True, wait=True)
+            except (ProfileLinkError, psycopg.Error, discord.HTTPException) as exc:
+                await respond_error(interaction, exc)
 
     @discord.ui.button(label="Add OP.GG", style=discord.ButtonStyle.success, row=0)
     async def add(self, interaction, button):

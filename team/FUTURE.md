@@ -14,6 +14,16 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-missingopgg-acceptance-01 — Saved OP.GG publication
+- Status — Live acceptance after implementation merges
+- Goal — Verify saved ticket publication without separate consent, skipped unreviewed evidence and tracker refresh after approved deployment.
+- Done when — Complete the [isolated walkthrough](../docs/opgg-management.md#isolated-saved-link-acceptance) and record deployment and Discord evidence without player data.
+
+#### 70xrightt-proposed-changes-acceptance-01 — Proposed Changes live checks
+- Status — Live acceptance after implementation merges
+- Goal — Verify the shared voting panel and staff Results in an isolated guild.
+- Done when — [Suggestion checks](../docs/suggestions.md) confirm private ballots, one alert per result, recovery and outcome-only Dev Hour announcements.
+
 The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the [owner acceptance record](CHANGELOG.md#owner-acceptance-2026-12-15) for signed-off features. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
 ### High priority — next projects
@@ -198,17 +208,30 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Document provider permissions, authentication, rate limits, costs, custom-game gaps and a repeatable association method. Identify fields that cannot be recovered reliably.
 - Notes — Review `riot_integration.py`, `database.py` and website sharing controls. External data and any backfill require separate approval.
 
-## Paused work available for reassignment
-
-#### 70xrightt-devhub-sync-01 — GitHub development reports for PCL DevHub
-- Status — Paused by owner on 2026-12-15 at 90%. Available for reassignment. Claim before resuming. Leave [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131) open pending approval.
-- Goal — Maintain development activity through signed GitHub reports for all three developers.
-- Preserved — [70xrightt-devhub-sync-01](https://github.com/tragiicisbad/League-Team-Builder/tree/70xrightt-devhub-sync-01) at `ba687fe1a34a543e6a296144210fa60b346f611c` includes the reporter, schema, tests and agent instructions. Private Site v6 at `0e292d8b77e0a16743733167b85b2a7d860916f3` was published separately. Retain the independent `devhub-reports-v1` history.
-- Evidence — 580 Python tests, frontend, compilation, diff checks and eight Site tests passed. An isolated Worker imported seven signed reports and PR #131 directly. Production previously accepted five reports and showed 90% using cached PR evidence. The shared GitHub quota blocked the latest production refresh.
-- Done when — Confirm a fresh production sync reads current reports, main, PRs, checks and branch pages without cached PR evidence. Verify independent signed updates by tragiicisbad and cxal-dev, correct attribution, no duplicate cards and catch-up after idle. Preserve human decisions. Obtain final approval before merging and remove this handoff when integrated.
-
 ## Ticket verification follow-up
+
+#### 70xrightt-rollover-acceptance-01 — Verify archive compatibility and receipt state
+- Status — Live acceptance
+- Goal — Confirm the original exception and transaction state with authorized read-only Railway access.
+- Done when — Compare logs and archive metadata with the ending season, verify the additive migration and private Archives access, then check one receipt after the owner performs the authorized transition.
+- Notes — [Recovery checks](../docs/season-management.md#archive-upgrade-and-interrupted-confirmation). Never submit a live rollover as a test.
+
+#### 70xrightt-rating-sync-acceptance-01 — Confirm private recovery
+- Status — Awaiting production access and Discord verification.
+- Before recovery — Run the [private Masters+ audit](../docs/season-management.md#masters-role-audit) in the configured service. Check historical evidence privately and reconcile affected accounts. No live access during 70xrightt-masters-role-01.
+- Goal — Follow [rating sync recovery](../docs/season-management.md#unfinished-rating-writes) with an authorized administrator. Keep individual details private.
+- Done when — Confirm the specific operation, check the audit outcome and verify zero rating blockers with a fresh readiness check. Do not initiate rollover.
 
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
+
+#### 70xrightt-voice-time-acceptance-01 — Verify community voice hours and private Wrapped
+- Status — Pending review and Discord acceptance.
+- Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
+- Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.
+
+#### cxal-captain-mmr-acceptance-01 — Confirm captain standings after rollout
+- Owner — @cxal-dev
+- Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
+- Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.

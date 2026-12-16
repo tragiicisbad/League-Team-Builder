@@ -4,6 +4,8 @@
 
 The [ranked history handoff](ranked-history.md) describes the account links and sandbox fixtures. They need no new Railway variables. Live historical retrieval remains unconfigured pending an authorized source with adequate coverage.
 
+Season startup also requires ALTER privileges on `season_player_history`. See [archive upgrade and interrupted confirmation](season-management.md#archive-upgrade-and-interrupted-confirmation) before a rollover retry.
+
 For the separate seasonal standings migration, see [deployment and startup](seasonal-title-administration.md#deployment-and-startup). Stop legacy workers before switching revisions. Ticket configuration is unchanged.
 
 ## AI HANDOFF — READ THIS FIRST
@@ -18,6 +20,10 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 - **[RESOLVED]** No production root cause or fix is verified. Keep Tickety operational until retirement is explicitly approved.
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
+
+## Season readiness recovery
+
+Startup requires permission to create the additive `rating_sync_recovery` audit table. No new credentials are needed. For unresolved role writes see [private recovery](season-management.md#unfinished-rating-writes). Existing open tickets also support **Set Peak Rank → Retry Discord Sync** when the original snapshot still matches. Check **Tickets → Role sync retry** for active tickets. Use the season panel for closed tickets or confirmed departures.
 
 ## Peak application timeout checks
 
@@ -235,7 +241,7 @@ START → verify bot worker, environment, active commit and correct Discord guil
 | **The ticket operation could not finish. Please retry or ask staff to check the bot's permissions and archive setup.** (Discord) | `TicketService.error_message()` maps caught Discord HTTP or PostgreSQL exceptions to this generic response. Runtime log `Native ticket operation failed (<class>)` can report `Forbidden` (access/permissions, often HTTP 403), `NotFound` (missing/hidden resource, often HTTP 404), or a database class. Check the failing operation's destination and rights; don't assume archive configuration when the failure was in the panel, category, or message fetch. The `!testsignup` command also uses this handler for caught failures. |
 | **The test signup operation could not finish. Check bot permissions and retry !testsignup or !testsignup clear.** (Discord) | `SignupSandbox.error_message()` handles caught non-`TicketError` failures during sandbox interactions or recovery; runtime warning `Test signup operation failed (<class>)`. Check category creation and overwrites, history, embed and pin permissions or DB access. Rerun the command or current control after correction. |
 | **This ticket control is no longer active.** / **Use the current signup ticket panel.** / **This test control is stale. Use the current pinned message.** (Discord) | Stored guild/channel/message or session attempt no longer matches. Use the current panel or pinned control. Re-run `!ticketpanel publish` to recover the panel or `!testsignup` as the original administrator to recover the sandbox. |
-| **I could not assign that role. Check my Manage Roles permission and make sure my role is above Verified.** (Discord) | `EditRatingsView` Verified action received Discord Forbidden. Inspect bot Manage Roles, exact role and hierarchy separately from ticket startup. Search logs for `Rank role not found:`, `Queue role not found:`, or `Could not update rank role: missing Manage Roles permission or role hierarchy issue.` when real signup role sync fails. |
+| **I could not assign that role. Check my Manage Roles permission and make sure my role is above Verified.** (Discord) | `EditRatingsView` Verified action received Discord Forbidden. Inspect bot Manage Roles, exact role and hierarchy separately from ticket startup. For Diamond and above, check the [shared Masters+ mapping and audit](season-management.md#masters-role-audit). Search logs for `Expected one Discord rank role`, legacy `Rank role not found:`, `Queue role not found:`, or `Could not update rank role: missing Manage Roles permission or role hierarchy issue.` when real signup role sync fails. |
 
 ### Log triage and what to share
 

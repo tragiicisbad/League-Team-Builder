@@ -75,6 +75,8 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([(p["discord_id"], p["captain_price"]) for p in
                               game["blue"]+game["red"] if "captain_price" in p], [(uid,price)])
             self.assertEqual(game["voice"]["captains"], [uid,uid-1])
+            self.assertEqual([p["discord_id"] for p in game["blue"] + game["red"]
+                              if p.get("draft_captain")], [uid, uid-1])
         self.assertNotEqual(first["voice"]["id"], second["voice"]["id"])
 
     async def test_cancel_later_auction_keeps_original_price_and_rooms(self):

@@ -33,6 +33,7 @@ class Channel:
     def __init__(self, guild, cid):
         self.guild = guild
         self.id = cid
+        self.name = "proposed-changes"
         self.type = discord.ChannelType.text
         self.messages = {}
         self.overwrites = {}
@@ -166,6 +167,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for role, action in [
             (20, "submit"),
             (22, "deny"),
+            (22, "results"),
+            (21, "results"),
             (21, "approve"),
             (21, "veto"),
             (21, "accept"),
@@ -175,6 +178,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for role, action in [
             (1, "submit"),
             (20, "approve"),
+            (20, "results"),
             (22, "veto"),
             (22, "setup"),
             (22, "accept"),
@@ -205,9 +209,13 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_channels(self):
         guild = Guild()
-        self.assertIn("Native", await delivery.diagnose(guild, CFG))
+        self.assertIn("Shared", await delivery.diagnose(guild, CFG))
+        guild.channels[12].name = "announcements"
+        with self.assertRaises(db.Invalid):
+            await delivery.diagnose(guild, CFG)
+        guild.channels[12].name = "proposed-changes"
         guild.channels[12].type = discord.ChannelType.news
-        self.assertIn("Button", await delivery.diagnose(guild, CFG))
+        self.assertIn("Shared", await delivery.diagnose(guild, CFG))
         guild.channels[11].private = False
         with self.assertRaises(db.Invalid):
             await delivery.diagnose(guild, CFG)
@@ -332,6 +340,67 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         response.defer.assert_not_called()
         svc.task.cancel()
         await bot.close()
+
+    async def test_private_ballot(self):
+        from datetime import timedelta
+
+        guild = Guild()
+        member = guild.member(20)
+        svc = ui.Suggestions(NS(app=APP, bot=NS()))
+        svc.guard = AsyncMock(return_value=(dict(CFG, revision=1), member))
+        i = NS(
+            id=44,
+            guild_id=1,
+            channel_id=12,
+            channel=guild.channels[12],
+            message=NS(id=888),
+            user=member,
+            response=NS(defer=AsyncMock()),
+            edit_original_response=AsyncMock(),
+            data={},
+        )
+        row = {
+            "num": 1,
+            "status": db.ACTIVE,
+            "delivery": {"mode": "panel"},
+            "title": "New idea",
+            "display": "Member",
+            "details": "Details",
+            "deadline": discord.utils.utcnow() + timedelta(hours=1),
+        }
+        rows = [dict(row, num=n, title="*" * 80) for n in range(1, 16)]
+        panel = delivery.board_view(1, rows)
+        self.assertLessEqual(panel.content_length(), 4000)
+        self.assertNotIn("Details", str(panel.to_components()))
+        board = {"delivery": {"board": 888, "board_channel": 12}}
+        with (
+            patch.object(db, "read", side_effect=lambda g, n: row if n else board),
+            patch.object(db, "proposals", return_value=rows),
+            patch.object(db, "act") as act,
+        ):
+            await svc.public("browse", i)
+            i.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+
+            def controls():
+                return [
+                    c
+                    for c in i.edit_original_response.await_args.kwargs[
+                        "view"
+                    ].walk_children()
+                    if isinstance(c, (discord.ui.Button, discord.ui.Select))
+                ]
+
+            menu, forward = controls()
+            self.assertEqual(len(menu.options), 12)
+            await forward.callback(i)
+            self.assertEqual(len(controls()[0].options), 3)
+            i.data = {"values": ["1"]}
+            await menu.callback(i)
+            yes, no, _back = controls()
+            await yes.callback(i)
+            act.assert_called_once_with(1, 1, 20, "yes", 1, 44, mid=888)
+            await no.callback(i)
+            self.assertEqual(act.call_args.args[3], "no")
 
     async def test_private_pages(self):
         s = ui.Session(NS(), 1, True)

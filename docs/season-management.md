@@ -2,6 +2,30 @@
 
 Open **Staff Dashboard → Administration & Settings → Season Management**, or use **Season Statistics → Open**. Everything after the shared entry is private. The guild owner, native Discord Administrators and the designated Admin role can configure and execute a transition. Moderators can review operational status, awards, standings and archive summaries. Receipt details, delivery repairs and individual reset projections are administrative. Wrapped management still requires native Administrator.
 
+## Unfinished rating writes
+
+Run `!seasoncheck` → **Open privately** or **Season Management → Readiness → Review**. When there are pending writes, administrators can open **Resolve Rating Sync**. Review the player, original operation, staff actor, saved and current ratings, ticket state, timestamps, failure and current roles. Older failures may identify only an exception class. Current diagnostics cannot prove why a past request failed.
+
+- For a matching operation, restore missing roles, Manage Roles and bot hierarchy first. **Review recovery → Confirm recovery** retries the current rank and completes only the saved approval. If verification was originally approved, this can grant Verified and start normal ticket closure. Ticket support permissions and return restrictions still apply.
+- For a closed or missing-status ticket or a superseded snapshot, verify the current rating is correct. Confirmation checks or repairs its rank role and archives the obsolete request without applying old ratings or granting Verified. Use normal ticket review for any outstanding verification.
+- A fresh Discord Unknown Member response permits archiving the request without assigning roles. An outage, missing guild, inaccessible membership, missing registration or missing original save evidence cannot establish safe recovery. Resolve those issues before proceeding.
+- Confirmation expires after two minutes. Changed state requires a fresh review. If interrupted, reload to check Discord and the database before retrying. Recheck **Readiness** and confirm the unfinished-write blocker is absent. This action never initiates rollover.
+
+Startup adds `rating_sync_recovery` to preserve the original payload and resolution with actor and timestamps. The private activity event and pending operation transition commit together. Preserve this table on code rollback. Discord role changes are external and can survive a failed database confirmation. Never remove a pending row manually or reapply ratings just to clear readiness.
+
+## Masters+ role audit
+
+Diamond IV through I use **Diamond**. Master, Grandmaster and Challenger use **Masters+**. Keep one exact shared role below the bot with Manage Roles. No additional roles are needed. The rating ladder still tops out at Master from 2800. Peak tier, LP, rank icons and rating math stay separate from Discord role names.
+
+**Blocker investigation (2026-12-16).** The old first-word lookup requested Master after committing the ratings and checkpoint. In a guild with only Masters+ above Diamond, that lookup failed before Verified assignment and database confirmation. Recovery also expected Master. An isolated PostgreSQL test reproduced one readiness blocker and cleared it with the shared role, including a retry after failed audit confirmation. The player row stayed unchanged during recovery.
+
+This establishes a possible cause. The original live operation and logs were unavailable. Privately compare the original saved total, failure stage and timestamp with historical role configuration and any matching `Rank role not found: Master` log. A generic exception or current roles alone cannot establish cause. Investigate membership, permissions, ticket changes and database confirmation separately if evidence differs.
+
+1. In the authorized bot environment with DATABASE_URL, DISCORD_TOKEN and the correct PCL_MEMBERSHIP_GUILD_ID (fallback NATIVE_TICKETS_GUILD_ID), run `python audit_rank_roles.py`. It reads saved ratings and fetches registered members individually. Allow time for Discord rate limits. Output is aggregate only. Resolve lookup failures before treating coverage as complete.
+2. Use `--private-ids` only in a private terminal without shared logging. Review accounts at or above Master and lower ranks still holding shared or legacy high roles. Check **Resolve Rating Sync** separately for all pending writes, including departures. Use the guarded recovery above for those operations.
+3. During a quiet window with no games, rating edits or rollover, run `python audit_rank_roles.py --repair DISCORD_ID` for one reviewed, repairable member. This rechecks saved state under the ticket guard, changes rank roles only and fetches the member again. It skips bots, unverified members, pending writes and unresolved returns. It never changes ratings, grants Verified or clears a checkpoint. If interrupted or unconfirmed, audit again before retrying.
+4. Repeat the aggregate audit and private readiness check. Keep all account details private. Do not trigger rollover to test recovery.
+
 ## First setup
 
 1. Deploy with the existing PCL guild, PostgreSQL and member intents. Keep the same bot identity. Give it View Channel, Send Messages and Read Message History in an existing announcements text channel. Check its rank-role hierarchy and Manage Roles for follow-up synchronization. No new role or channel is required.
@@ -54,6 +78,37 @@ After commit, the delivery worker verifies archives, refreshes standings, winrat
 - **Delivery failed** — Restore channel access, role hierarchy, membership or database availability first. Choose the affected archive and **Retry a failed step**. A removed destination or unverifiable ownership may require operator repair. Do not redirect messages blindly.
 - **Uncommitted failure** — Resolve the blocker and request a new summary. No historical replay is necessary. Never use factory reset, clear history or a rating maintenance command to simulate a season change.
 - **Emergency** — Pause staff execution and writers, preserve backups and receipts, and inspect active and archived UUIDs. Prefer a compatible forward repair. A code rollback cannot undo a committed transition. Avoid older writers that bypass confirmation or omit tracking. Database restoration requires a separately authorized recovery plan accounting for any subsequent games.
+
+## Archive upgrade and interrupted confirmation
+
+On older installations, creating the archive table again left its original columns unchanged. Startup now adds missing `season_rating_change` (integer) and `coins` (bigint) to `season_player_history`. Existing rows keep their known values and missing evidence stays NULL. New archives explicitly copy both counters. No new configuration is required. Keep the added columns on rollback.
+
+1. Pause confirmation attempts. Compare Railway bot and PostgreSQL logs at the same UTC time. Earlier bot versions logged only `Rollover check receipt`, the ending UUID and exception class. SQLSTATE 42703 indicates an undefined column. Check the database log for the actual relation and column. Other errors require separate investigation.
+2. Before deployment, use an authorized read-only connection and the ending UUID from the bot log. Compare aggregate counts and archive timestamps with the last known state. Keep results private. Run the same checks after startup to verify column presence.
+
+```sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT column_name, data_type FROM information_schema.columns
+WHERE table_schema=current_schema() AND table_name='season_player_history'
+AND column_name IN ('season_rating_change','coins');
+SELECT t.finalized, t.archived, r.completed, r.successor,
+       (SELECT count(*) FROM title_seasons WHERE finalized IS NULL) AS active_seasons,
+       (SELECT count(*) FROM players) AS registered,
+       (SELECT count(*) FROM matches) AS live_games,
+       (SELECT count(*) FROM wrapped_places WHERE season=t.id) AS frozen_places,
+       (SELECT count(*) FROM season_delivery WHERE season=t.id) AS delivery_steps
+FROM title_seasons t LEFT JOIN season_receipts r ON r.season=t.id
+WHERE t.id = '<ending UUID>'::uuid;
+SELECT archived_at,count(*) FROM season_player_history GROUP BY archived_at ORDER BY archived_at DESC LIMIT 3;
+SELECT archived_at,count(*) FROM season_match_history GROUP BY archived_at ORDER BY archived_at DESC LIMIT 3;
+COMMIT;
+```
+
+3. A finalized ending UUID with a receipt means committed. Use **Season Management → Archives** for delivery recovery. An unchanged active UUID, one active season, no ending receipt, no frozen placements or delivery steps for it and unchanged source and archive counts support rollback. Missing rows, unexpected changes or uncertain outcomes require investigation before retry. A public countdown alone cannot confirm rollback.
+4. After deployment open **Archives** from Season Management, Readiness or the final summary. Check the readiness blockers, requested carryover and dates in a fresh preview. Only the authorized operator submits confirmation. A database error now triggers a separate read-only receipt check under the transition lock. The bot never automatically resubmits. Review the logged step, SQLSTATE and constraint without sharing raw errors.
+5. After a confirmed transition verify a single successor, receipt, matching archive totals, tracking starts and delivery outcomes. Never use another rollover to repair a delivery step.
+
+Run `python tests/postgres_season_upgrade.py` with the repository and tests on PYTHONPATH and the disposable local cluster configured in `tests/postgres_relationships_smoke.py`.
 
 ## Isolated acceptance
 

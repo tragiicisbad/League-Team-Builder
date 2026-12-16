@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import AsyncMock
 
 import discord
+from discord_rank_roles import rank_role_name
 from pcl_ratings import rank_for_rating
 
 import return_state as state
@@ -151,11 +152,11 @@ class ReturnTests(unittest.TestCase):
 class ManagedRoles(unittest.IsolatedAsyncioTestCase):
     async def test_sync_requires_observed_rank_and_primary_before_verified(self):
         tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
-        functions = [n for n in tree.body if getattr(n, "name", "") in ("sync_return", "rank_role_name")]
+        functions = [n for n in tree.body if getattr(n, "name", "") == "sync_return"]
         rank = rank_for_rating(1600).split()[0]
         queue_sync = AsyncMock(return_value=True)
         assign = AsyncMock()
-        namespace = dict(discord=discord, TicketError=TicketError, rank_for_rating=rank_for_rating,
+        namespace = dict(discord=discord, TicketError=TicketError, rank_for_rating=rank_for_rating, rank_role_name=rank_role_name,
                          sync_member_rank_role=AsyncMock(return_value=True), sync_member_primary_queue_role=queue_sync,
                          QUEUE_ROLE_BY_SELECTION={"ADC": "Bot"}, RANK_ROLE_NAMES=[rank], QUEUE_ROLE_NAMES=["Bot"],
                          assign_verified=assign)

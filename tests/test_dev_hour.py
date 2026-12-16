@@ -128,6 +128,98 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
 
+    async def test_verified_consolidation_and_interrupted_cleanup(self):
+        notes = dict(db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8")))
+        changes = [notes[key][0] for key in db.ORIGINAL_PANELS]
+        messages = {}
+        rows = []
+        for i, item in enumerate(changes, 2):
+            original = db.digest(dict(config(), season_patch=i-1, draft=[item]))
+            messages[i] = NS(id=i, author=self.guild.me, components=[], attachments=[], content="",
+                             embeds=[discord.Embed(description=original)], edit=AsyncMock(), delete=AsyncMock())
+            rows.append(dict(message=i, body=original))
+        combined = db.digest(dict(config(), season_patch=1, draft=changes))
+        row = dict(self.row | rows[0], status="automatic", key="digest-0.2.0",
+                   credit_body=combined, merge_sources=rows[1:])
+        self.channel.fetch_message = AsyncMock(side_effect=messages.__getitem__)
+        target = messages[2]
+        with patch.object(db, "FIRST_RECAP", (1, 12, 99)):
+            messages[4].author = NS(id=100)
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, row)
+            target.edit.assert_not_called()
+            messages[4].author = self.guild.me
+            # Simulate a successful edit response but a failed read-back.
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, row)
+            messages[3].delete.assert_not_called()
+            messages[4].delete.assert_not_called()
+            target.edit.assert_awaited_once()
+            self.assertEqual(target.edit.await_args.kwargs["allowed_mentions"].to_dict()["parse"], [])
+            target.embeds = [target.edit.await_args.kwargs["embed"]]
+            self.assertEqual(target.embeds[0].description, combined)
+            messages[4].delete.side_effect = TimeoutError
+            with self.assertRaises(TimeoutError):
+                await ui.deliver(self.guild, row)
+            messages[3].delete.assert_awaited_once()
+            def fetch(mid):
+                if mid == 3:
+                    raise discord.NotFound(NS(status=404, reason="missing"), {"code": 10008})
+                return messages[mid]
+            messages[4].delete.side_effect = None
+            self.channel.fetch_message.side_effect = fetch
+            self.assertEqual(await ui.deliver(self.guild, row), 2)
+            target.edit.assert_awaited_once()
+            self.assertEqual(messages[4].delete.await_count, 2)
+            self.channel.send.assert_not_awaited()
+
+    async def test_credit_edit_preserves_message_and_recovers(self):
+        original = discord.Embed(description=db.SEASON_START).set_footer(text="Original")
+        msg = NS(id=55, author=self.guild.me, embeds=[original], edit=AsyncMock())
+        self.channel.fetch_message = AsyncMock(return_value=msg)
+        row = dict(self.row, key="digest-s2-1", status="automatic", message=55,
+                   body=db.SEASON_START, credit_body=db.credited_recap())
+        self.assertEqual(await ui.deliver(self.guild, row), 55)
+        args = msg.edit.await_args.kwargs
+        self.assertEqual(set(args), {"embed", "allowed_mentions"})
+        self.assertEqual(args["allowed_mentions"].to_dict()["parse"], [])
+        self.assertEqual(args["embed"].footer.text, "Original")
+        self.assertEqual(args["embed"].description, db.credited_recap())
+        msg.embeds = [args["embed"]]
+        self.assertEqual(await ui.deliver(self.guild, row), 55)
+        msg.edit.assert_awaited_once()
+        msg.embeds = [discord.Embed(description=db.SEASON_START + " changed")]
+        with self.assertRaises(Denied):
+            await ui.deliver(self.guild, row)
+        msg.embeds = [original]
+        msg.author = NS(id=123)
+        with self.assertRaises(Denied):
+            await ui.deliver(self.guild, row)
+        for invalid in (dict(row, message=None), dict(row, status="approved"), dict(row, key="poll-1")):
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, invalid)
+        msg.edit.assert_awaited_once()
+        self.channel.send.assert_not_awaited()
+
+    async def test_only_retire_original_after_verified_repost(self):
+        old = NS(author=self.guild.me, embeds=[discord.Embed(description="## PCL patch notes · v0.1.0")],
+                 delete=AsyncMock())
+        new = NS(author=self.guild.me, embeds=[discord.Embed(description=db.SEASON_START)])
+        self.channel.fetch_message = AsyncMock(side_effect={55: old, 56: new}.__getitem__)
+        with patch.object(db, "FIRST_RECAP", (1, 12, 55)):
+            await ui.retire_original(self.guild, self.row, 56)
+            self.channel.fetch_message.assert_not_called()
+            row = dict(self.row, key="digest-s2-1")
+            await ui.retire_original(self.guild, row, 55)
+            old.delete.assert_not_awaited()
+            old.author = NS(id=7)
+            with self.assertRaises(ui.Denied):
+                await ui.retire_original(self.guild, row, 56)
+            old.delete.assert_not_awaited()
+            old.author = self.guild.me
+            await ui.retire_original(self.guild, row, 56)
+            old.delete.assert_awaited_once()
+
     def shortcut(self):
         i = NS(guild=self.guild, guild_id=1, response=AsyncMock(), followup=AsyncMock(),
                user=NS(id=77, bot=False, roles=[NS(name="Verified")]))
@@ -213,3 +305,138 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "state", return_value=(db.defaults(), None)), patch.object(db, "claim") as claim:
             await ui.process(self.guild)
         claim.assert_not_called()
+
+
+class LiveReleaseTests(unittest.TestCase):
+    boundary = "## 2026-12-16 — 70xrightt-masters-role-01 — Prior release\n"
+
+    def notes(self, block):
+        return db.parse_notes("## 2026-12-17 — new-feature-01 — Team stats (PCL-1234)\n"
+                              "- By — @cxal-dev\n- Changed — Internal engineering details\n"
+                              + block + "\n" + self.boundary)
+
+    def test_real_catchup_once(self):
+        s = config()
+        notes = db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8"))
+        notes = [entry for entry in notes if entry[0] == "cxal-auto-releases-01"]
+        c = Mock()
+        db.auto_release(c, 12, s, notes)
+        db.auto_release(c, 12, s, notes)
+        c.execute.assert_called_once()
+        args = c.execute.call_args.args[1]
+        self.assertEqual(args[1], "digest-0.1.0")
+        self.assertIn("20-coin", args[3])
+        self.assertIn("Two games", args[3])
+        self.assertNotIn("Internal", args[3])
+
+    def test_manual_draft_preserved_and_next_release(self):
+        s = config()
+        note(s)
+        db.advance(s, NOW + timedelta(days=8))
+        before = list(s["draft"])
+        c = Mock()
+        notes = self.notes("- Public — Choose a lane to see your stats.")
+        db.auto_release(c, 1, s, notes)
+        self.assertEqual(before, s["draft"])
+        self.assertIn("Choose a lane", c.execute.call_args.args[1][3])
+        self.assertNotIn("Role records", c.execute.call_args.args[1][3])
+        db.auto_release(c, 1, s, notes + (("another-01", (("Fix", "Fix queue", "PCL"),)),))
+        self.assertEqual(c.execute.call_args.args[1][1], "digest-0.1.1")
+        self.assertNotIn("Choose a lane", c.execute.call_args.args[1][3])
+
+    def test_title_fallback_and_no_leaks(self):
+        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats — Developed by cxal"))
+        for text in ["skip", "send @everyone", "<@123>", "https://example.org", "x"*181]:
+            self.assertFalse(self.notes("- Public — " + text))
+        with self.assertRaises(ValueError):
+            db.parse_notes("No rollout boundary")
+
+    def test_no_delivery_while_disabled(self):
+        c = Mock()
+        db.auto_release(c, 1, db.defaults(), self.notes(""))
+        c.execute.assert_not_called()
+
+    def test_split_missed_releases(self):
+        c, s = Mock(), config()
+        notes = [(str(i), (("Feature", "x"*180, "PCL"),)) for i in range(40)]
+        db.auto_release(c, 1, s, notes)
+        self.assertGreater(c.execute.call_count, 1)
+        self.assertEqual(len(s["posted_releases"]), 40)
+        for call in c.execute.call_args_list:
+            self.assertLessEqual(len(call.args[1][3].encode("utf-16-le")), 8192)
+
+    def test_only_production_main(self):
+        self.addCleanup(db.deployed_notes.cache_clear)
+        with patch.dict(db.os.environ, {}, clear=True) as env:
+            db.deployed_notes.cache_clear()
+            self.assertFalse(db.deployed_notes())
+            env.update(RAILWAY_SERVICE_ID="5efa954f-8741-41f3-8c42-713dd90f8c16",
+                       RAILWAY_ENVIRONMENT_ID="38e525fd-1664-4fab-9c23-845ce92e9633",
+                       RAILWAY_GIT_BRANCH="preview")
+            db.deployed_notes.cache_clear()
+            self.assertFalse(db.deployed_notes())
+            env["RAILWAY_GIT_BRANCH"] = "main"
+            db.deployed_notes.cache_clear()
+            self.assertTrue(db.deployed_notes())
+
+    def test_automatic_changes_credit_discord_names(self):
+        blocks = []
+        for task, user, note in [("cxal-feature", "cxal-dev", "Captain bidding"),
+                                 ("john-tickets", "tragiicisbad", "Signup tickets"),
+                                 ("70xrightt-role", "70xrightt", "Shared rank role")]:
+            blocks.append(f"## 2026-12-17 — {task} — Update\n- By — @{user}\n- Public — {note}\n")
+        c, state = Mock(), config()
+        db.auto_release(c, 123, state, db.parse_notes("".join(blocks) + self.boundary))
+        c.execute.assert_called_once()
+        body = c.execute.call_args.args[1][3]
+        for note, name in [("Captain bidding", "cxal"), ("Signup tickets", "tragiic"),
+                           ("Shared rank role", "70xrightt")]:
+            self.assertEqual(body.count(f"{note} — Developed by {name}"), 1)
+        for text in ("cxal-dev", "tragiicisbad", "@"):
+            self.assertNotIn(text, body)
+
+    def test_only_recognized_author_gets_credit(self):
+        header = "## 2026-12-17 — cxal-new-01 — Update\n"
+        lines = "- Public - First\n- Public - Second\n"
+        for by in ("", "- By - @unknown", "- By - @cxal-dev-extra",
+                   "- By - @unknown / @cxal-dev", "- By - @everyone"):
+            notes = db.parse_notes(header + by + "\n" + lines + self.boundary)
+            self.assertEqual(notes[0][1], (("Feature", "First"), ("Feature", "Second")))
+        by = "- By - @TRAGIICISBAD • private metadata @everyone\n"
+        notes = db.parse_notes(header + by + lines + self.boundary)
+        self.assertEqual(notes[0][1], tuple(
+            ("Feature", f"{line} — Developed by tragiic") for line in ("First", "Second")
+        ))
+
+    def test_history_matching_and_ambiguous_lines(self):
+        notes = self.notes("- Public - First\n- Public - Shared")
+        other = self.notes("- Public - Shared")[0][1][0][1].replace("cxal", "tragiic")
+        credits = db.historical_credits(notes + (("other", (("Feature", other),)),))
+        self.assertEqual(credits, {"• First": "• First — Developed by cxal"})
+        recap = db.credited_recap()
+        self.assertEqual(recap.count("Developed by"), db.SEASON_START.count("• "))
+        self.assertIn("tragiic & 70xrightt", recap)
+        self.assertLessEqual(len(recap.encode("utf-16-le")), 8192)
+
+    def test_manual_credits_stay_private(self):
+        s = config()
+        note(s)
+        db.advance(s, NOW + timedelta(days=8))
+        self.assertEqual(s["draft"][0][2], "Cole")
+        self.assertIn("Role records", db.digest(s))
+        self.assertNotIn("Cole", db.digest(s))
+
+    def test_season_history(self):
+        c, s = Mock(), config()
+        gid, s["channel"], _ = db.FIRST_RECAP
+        notes = (("cxal-auto-releases-01", []),)
+        for _ in range(2):
+            db.start_season(c, gid, s, notes)
+            db.auto_release(c, gid, s, notes)
+        c.execute.assert_called_once()
+        self.assertEqual(c.execute.call_args.args[1][1], "digest-s2-1")
+        self.assertLess(len(db.SEASON_START.encode("utf-16-le")), 8192)
+        for i in (2, 3):
+            db.auto_release(c, gid, s, [(str(i), [["Feature", "New feature"]])])
+            self.assertTrue(c.execute.call_args.args[1][3].startswith(f"## PCL Season 2 · Patch Notes v{i}"))
+        self.assertEqual(c.execute.call_count, 3)
