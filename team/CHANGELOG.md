@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
+- By — @cxal-dev
+- Changed — Check live voice membership before moving rostered players. Skip AFK, private calls and managed team rooms. Keep test games General-only.
+- Public — Match Ready now moves players from General and other voice calls open to Verified members. The card reports how many moved.
+- Verified — 36 voice tests and 25 command directory tests passed. Includes Game 2 Captains Draft from a different call.
+- Follow-up — Verify automatic split and Move now on Discord after deployment.
+
 ## 2026-12-16 — 70xrightt-missingopgg-publish-01 — Publish saved OP.GG links
 - By — @70xrightt
 - Changed — Added a private, consent-checked publication preview to the missing tracker. Revalidate before saving and retain individual audits and a batch summary.
