@@ -6,6 +6,8 @@ import os
 import time
 from uuid import uuid4
 import queue_recovery as recovery
+from queue_panel import SignupSync
+from queue_worker import QueueBot
 import queue_enforcement as penalties
 import queue_commands
 import staff_dashboard
@@ -101,7 +103,7 @@ intents.reactions = True
 intents.members = True
 intents.voice_states = True
 
-bot = commands.Bot(command_prefix="!", intents=intents, help_command=pcl_ui.Help())
+bot = QueueBot(command_prefix="!", intents=intents, help_command=pcl_ui.Help())
 rematch_service = None
 result_lock = asyncio.Lock()
 team_generation_lock = asyncio.Lock()
@@ -130,6 +132,7 @@ captain_draft = None
 active_queue_type = "open"
 queue_start_lock = asyncio.Lock()
 queue_creation_lock = asyncio.Lock()
+signup_sync = SignupSync(sys.modules[__name__])
 
 
 def awaiting_return(uid, member=None):
@@ -1993,11 +1996,18 @@ class QueueTeamsView(discord.ui.View):
                 if not player:
                     return await i.followup.send("Complete /signup before joining.", ephemeral=True)
                 already = uid in player_queue or uid in waitlist_queue
-                result = place_queue_player(uid, player)
+                place_queue_player(uid, player)
                 if not already:
                     touch_queue_activity()
-                    await update_queue_message()
-                text = ("You’re registered." if result == "active" else "You’re on the waitlist.")
+                # Repeat JOIN also reconciles a missing or stale public roster.
+                if not await update_queue_message():
+                    text = "Signup sync pending. Check the current panel or press JOIN again. The bot will retry."
+                elif uid in player_queue:
+                    text = "You’re registered."
+                elif uid in waitlist_queue:
+                    text = "You’re on the waitlist."
+                else:
+                    text = "Your position changed. Check the current signup and eligibility before retrying."
             elif uid in player_queue or uid in waitlist_queue:
                 await website_leave_queue(uid)
                 text = "You left the queue."
@@ -3084,20 +3094,19 @@ async def replace_missing_panel(channel, panel):
         if captain_draft and captain_draft.saved and captain_draft.saved["panel"] == panel:
             # Rebind only the published snapshot. A new panel does not extend draft time.
             captain_draft.saved = dict(captain_draft.saved, panel=msg.id)
-        save_queue_snapshot()
+        if ready_check and ready_check.get("panel") == panel:
+            ready_check["panel"] = msg.id
+            ready_check["uncertain"] = True
+        await flush_queue_snapshot()
+        return msg
 
 
 async def update_queue_message(*, refresh_only=False):
     global captain_draft
     if refresh_only:
-        panel = queue_message_id
-        channel = bot.get_channel(queue_channel_id)
-        msg = await channel.fetch_message(panel)
-        ranks = await panel_ranks(player_queue.values())
-        if panel != queue_message_id or msg.author.id != bot.user.id:
-            raise ValueError("Signup changed. Refresh Queue.")
-        await msg.edit(**pcl_ui.card(embed=build_queue_embed(ranks), view=QueueTeamsView(), edit=True))
-        return
+        if not await signup_sync.sync():
+            raise ValueError("Signup sync pending. Check Queue Diagnostics.")
+        return True
     if captain_draft and set(player_queue) != set(captain_draft.roster):
         old_draft = captain_draft
         captain_draft = None
@@ -3111,36 +3120,17 @@ async def update_queue_message(*, refresh_only=False):
         restart_queue_expire_task()
     if ready_check and not ready_check.get("passed") and not check_current(ready_check):
         cancel_ready_check()
-    await flush_queue_snapshot()
-    if queue_message_id is None or queue_channel_id is None:
-        return
-
-    channel = bot.get_channel(queue_channel_id)
-    if channel is None:
-        return
-
-    panel = queue_message_id
+    game = game_number
+    if not await signup_sync.sync():
+        return False
+    # Eligibility changes may trigger another panel render. Release the edit
+    # lock first, and check the exact roster again before returning a receipt.
     try:
-        msg = await channel.fetch_message(panel)
-        ranks = await panel_ranks(player_queue.values())
-        if panel != queue_message_id:
-            return
-        await msg.edit(**pcl_ui.card(embed=build_queue_embed(ranks),
-            view=QueueTeamsView(),
-            edit=True))
-    except discord.HTTPException as exc:
-        if panel == queue_message_id:
-            if ready_check:
-                ready_check["uncertain"] = True
-            if isinstance(exc, discord.NotFound) and exc.code == 10008 and not queue_creation_lock.locked():
-                cancel_ready_check()
-                await replace_missing_panel(channel, panel)
-        return
-    if panel != queue_message_id:
-        return
-
-    if len(player_queue) == MAX_QUEUE_SIZE and not queue_locked and not queue_test_mode and captain_draft is None:
-        await start_ready_check(channel)
+        await signup_sync.ensure_ready()
+    except (discord.HTTPException, psycopg.Error, OSError) as exc:
+        logging.warning("Ready startup deferred game=%s error=%s", game, type(exc).__name__)
+        return False
+    return game == game_number and signup_sync.verified == signup_sync.version()
 
 
 def check_current(check):
@@ -4515,9 +4505,7 @@ async def persist_queue_loop():
                     async with draft.mutex:
                         if draft.interrupted:
                             await draft.repair(False)
-            if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
-                    and not captain_draft and len(player_queue) == MAX_QUEUE_SIZE and time.time() >= ready_retry):
-                await update_queue_message()
+            await signup_sync.tick()
         except Exception as exc:
             if ready_check:
                 ready_check["uncertain"] = True
@@ -4902,7 +4890,8 @@ async def website_leave_queue(discord_id):
         changed = True
     if changed:
         touch_queue_activity()
-    await update_queue_message()
+    if not await update_queue_message():
+        raise web.HTTPServiceUnavailable(text="Queue sync pending. Check your position before retrying.")
 
 
 async def website_join_queue(discord_id):
@@ -4932,13 +4921,18 @@ async def website_join_queue(discord_id):
         if mode != active_queue_type or panel != queue_message_id or not bot.is_ready():
             raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
         already_joined = discord_id in player_queue or discord_id in waitlist_queue
-        result = place_queue_player(discord_id, player)
+        place_queue_player(discord_id, player)
     except ValueError as exc:
         raise web.HTTPForbidden(text=str(exc))
     if not already_joined:
         touch_queue_activity()
-    await update_queue_message()
-    return result
+    if not await update_queue_message():
+        raise web.HTTPServiceUnavailable(text="Signup sync pending. Check your position or retry JOIN shortly.")
+    if discord_id in player_queue:
+        return "active"
+    if discord_id in waitlist_queue:
+        return "waitlist_locked" if queue_locked else "waitlist"
+    raise web.HTTPConflict(text="Your position changed. Refresh the queue.")
 
 
 async def website_sync_roles(discord_id, primary, secondary, avoided="None"):

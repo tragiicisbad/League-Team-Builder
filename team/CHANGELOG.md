@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-queue-panel-01 — Verify signup delivery before confirming registration
+- By — @70xrightt
+- Changed — Serialize signup edits, verify persisted and displayed positions, retry failures and recover missing panels. Guard Discord startup with one PostgreSQL session lock. Queue Diagnostics shows delivery and worker status.
+- Public — If signup synchronization is pending, press JOIN again to check the current panel without losing your place.
+- Verified — 753 Python tests, Node frontend, compilation, diff checks, disposable PostgreSQL queue recovery, simulated gateway handoff and match lifecycle. Live Discord and Railway worker count unverified.
+- Follow-up — 70xrightt-queue-panel-acceptance-01
+
 ## 2026-12-16 — 70xrightt-rematch-01 — Instant rematches and roster-based series
 - By — @70xrightt • [PR #179](https://github.com/tragiicisbad/League-Team-Builder/pull/179) • PCL-1a79810d
 - Changed — Persist rematch voting, side swaps, ready checks and final scores. Added staff settings and cancellation, half coin settlement, rollback and season guards. Integrated queue recovery from #181.

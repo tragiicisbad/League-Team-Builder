@@ -1,0 +1,202 @@
+"""Exercise real JOIN callbacks against a local snapshot and Discord wire fixture."""
+import asyncio
+import json
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import discord
+import pcl_ui
+import test_two_game_lifecycle as games
+
+
+def offline():
+    return discord.HTTPException(NS(status=503, reason="offline"), "offline")
+
+
+class Signup(unittest.IsolatedAsyncioTestCase):
+    restart = games.TwoGameLifecycle.restart
+    launcher = games.TwoGameLifecycle.launcher
+    launch = games.TwoGameLifecycle.launch
+    interaction = games.TwoGameLifecycle.interaction
+    roster = games.TwoGameLifecycle.roster
+
+    async def asyncSetUp(self):
+        await games.TwoGameLifecycle.asyncSetUp(self)
+        a = self.app
+        a.get_player = lambda uid: self.roster([uid])[uid]
+        a.prepare_queue_player = lambda uid, player, member: player
+        self.post = self.channel.posts[self.first_panel]
+        self.edit = self.post.edit
+
+    async def join(self, uid):
+        i = self.interaction(self.app.queue_message_id)
+        i.user = NS(id=uid)
+        await self.app.QueueTeamsView().join.callback(i)
+        i.response.defer.assert_awaited_once()
+        return i.followup.send.await_args.args[0]
+
+    def saved(self):
+        return json.loads(self.db.execute("SELECT payload FROM bot_queue_state").fetchone()[0])
+
+    async def test_first_edit_fails_then_same_player_reconciles(self):
+        self.post.edit = AsyncMock(side_effect=offline())
+        receipt = await self.join(41)
+        self.assertIn("41", self.saved()["players"])
+        self.assertNotIn("Player41", pcl_ui.text(self.post))
+        self.assertNotIn("registered", receipt)
+        self.post.edit = self.edit
+        self.assertIn("registered", await self.join(41))
+        self.assertIn("Player41", pcl_ui.text(self.post))
+        self.assertEqual(list(self.app.player_queue), [41])
+
+    async def test_stale_duplicate_join(self):
+        await self.join(42)
+        self.post.components = []
+        await self.join(42)
+        self.assertIn("Player42", pcl_ui.text(self.post))
+
+    async def test_slow_first_edit_cannot_overwrite_later_roster(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def delay(**kwargs):
+            if not started.is_set():
+                started.set()
+                await release.wait()
+            return await self.edit(**kwargs)
+
+        self.post.edit = delay
+        first = asyncio.create_task(self.join(41))
+        await asyncio.wait_for(started.wait(), 2)
+        second = asyncio.create_task(self.join(42))
+        async def admitted():
+            while 42 not in self.app.player_queue:
+                await asyncio.sleep(0)
+        await asyncio.wait_for(admitted(), 2)
+        release.set()
+        await asyncio.gather(first, second)
+        self.assertIn("Player42", pcl_ui.text(self.post))
+        self.assertEqual(list(self.saved()["players"]), ["41", "42"])
+
+    async def test_tenth_edit_failure_retries_once_and_starts_one_real_check(self):
+        a = self.app
+        from importlib.util import spec_from_file_location
+        # Fixture suppresses automatic checks. Restore the actual publication path.
+        a.start_ready_check = self.real_start
+        a.player_queue.update(self.roster(range(1, 10)))
+        self.post.edit = AsyncMock(side_effect=offline())
+        self.assertIn("pending", await self.join(10))
+        self.assertIsNone(a.ready_check)
+        self.assertEqual(len(self.saved()["players"]), 10)
+        await a.signup_sync.tick()
+        self.assertEqual(self.post.edit.await_count, 1)
+        self.post.edit = self.edit
+        a.signup_sync.due = 0
+        await asyncio.gather(a.signup_sync.tick(), a.signup_sync.tick(), self.join(10))
+        check = a.ready_check
+        self.assertIsNotNone(check)
+        self.addCleanup(check["task"].cancel)
+        self.assertEqual(check["players"], set(range(1, 11)))
+        self.assertIn("10/10", pcl_ui.text(self.post))
+        self.assertEqual(self.saved()["ready"]["id"], check["id"])
+        self.assertEqual(sum("| Ready Check" in pcl_ui.text(p) for p in self.channel.posts.values()), 1)
+
+    async def test_missing_panel_replaced_once_and_saved(self):
+        a = self.app
+        await self.post.delete()
+        await asyncio.gather(self.join(1), self.join(2))
+        self.assertNotEqual(self.first_panel, a.queue_message_id)
+        panel = self.channel.posts[a.queue_message_id]
+        self.assertEqual(self.saved()["message_id"], panel.id)
+        self.assertEqual(sum("Registration open" in pcl_ui.text(p) for p in self.channel.posts.values()), 1)
+        self.assertIn("Player1", pcl_ui.text(panel))
+        self.assertIn("Player2", pcl_ui.text(panel))
+
+    async def test_periodic_integrity_all_modes_without_rewriting_unchanged(self):
+        a = self.app
+        await self.join(12)
+        self.post.edit = AsyncMock(wraps=self.edit)
+        for mode in a.QUEUE_TYPES:
+            a.active_queue_type = mode
+            self.post.components = []
+            a.signup_sync.due = 0
+            await a.signup_sync.tick()
+            self.assertIn("Player12", pcl_ui.text(self.post))
+            self.post.edit.reset_mock()
+            a.signup_sync.due = 0
+            await a.signup_sync.tick()
+            self.post.edit.assert_not_awaited()
+
+    async def test_write_outage_and_restart_before_edit(self):
+        a = self.app
+        with patch.object(a, "connect", side_effect=OSError("offline")):
+            self.assertIn("pending", await self.join(88))
+            self.assertIn(88, a.player_queue)
+            self.assertNotIn("Player88", pcl_ui.text(self.post))
+        self.post.edit = AsyncMock(side_effect=offline())
+        a.signup_sync.due = 0
+        await a.signup_sync.tick()
+        self.assertIn("88", self.saved()["players"])
+        self.post.edit = self.edit
+        await self.restart()
+        self.assertIn("Player88", pcl_ui.text(self.post))
+        self.assertEqual(self.app.queue_message_id, self.first_panel)
+
+    async def test_unverified_edit_and_foreign_post_do_not_acknowledge(self):
+        self.post.edit = AsyncMock(return_value=self.post)
+        self.assertIn("pending", await self.join(77))
+        self.post.edit.reset_mock()
+        self.post.author = NS(id=200)
+        self.assertIn("pending", await self.join(77))
+        self.post.edit.assert_not_awaited()
+
+    async def test_waitlist_and_web_failures(self):
+        from aiohttp import web
+        a = self.app
+        a.player_queue.update(self.roster(range(1, 11)))
+        a.queue_locked = True
+        self.guild.get_member = lambda uid: NS(id=uid)
+        self.post.edit = AsyncMock(side_effect=offline())
+        with self.assertRaises(web.HTTPServiceUnavailable):
+            await a.website_join_queue(31)
+        self.assertIn("pending", await self.join(32))
+        self.post.edit = self.edit
+        self.assertIn("waitlist", await self.join(32))
+        self.assertEqual(list(a.waitlist_queue), [31, 32])
+        self.assertIn("Player32", pcl_ui.text(self.post))
+
+    async def test_simultaneous_joins_in_each_mode_start_one_generation(self):
+        a = self.app
+        a.start_ready_check = self.real_start
+        for mode in a.QUEUE_TYPES:
+            with self.subTest(mode=mode):
+                a.active_queue_type = mode
+                a.player_queue.clear()
+                previous = set(self.channel.posts)
+                await asyncio.gather(*(self.join(uid) for uid in range(1, 11)))
+                self.assertEqual(set(a.player_queue), set(range(1, 11)))
+                self.assertEqual(set(map(int, self.saved()["players"])), set(a.player_queue))
+                self.assertEqual(len(set(self.channel.posts) - previous), 1)
+                self.assertEqual(a.ready_check["mode"], mode)
+                self.assertEqual(self.saved()["ready"]["id"], a.ready_check["id"])
+                self.assertIn("10/10", pcl_ui.text(self.post))
+                a.cancel_ready_check()
+                await asyncio.sleep(0)
+
+    async def test_deleted_signup_during_check_preserves_accepted_clicks(self):
+        a = self.app
+        a.start_ready_check = self.real_start
+        a.player_queue.update(self.roster(range(1, 11)))
+        await a.update_queue_message()
+        check = a.ready_check
+        self.addCleanup(check["task"].cancel)
+        await a.confirm_ready(check, 1)
+        await self.post.delete()
+        a.signup_sync.due = 0
+        await a.signup_sync.tick()
+        self.assertIs(check, a.ready_check)
+        self.assertEqual(check["confirmed"], {1})
+        self.assertTrue(check["uncertain"])
+        self.assertEqual(check["panel"], a.queue_message_id)
+        self.assertEqual(self.saved()["ready"]["panel"], a.queue_message_id)
+        self.assertEqual(self.saved()["ready"]["confirmed"], [1])
