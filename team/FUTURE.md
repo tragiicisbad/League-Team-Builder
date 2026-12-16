@@ -202,6 +202,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 #### 70xrightt-rating-sync-acceptance-01 — Confirm private recovery
 - Status — Awaiting production access and Discord verification.
+- Before recovery — Run the [private Masters+ audit](../docs/season-management.md#masters-role-audit) in the configured service. Check historical evidence privately and reconcile affected accounts. No live access during 70xrightt-masters-role-01.
 - Goal — Follow [rating sync recovery](../docs/season-management.md#unfinished-rating-writes) with an authorized administrator. Keep individual details private.
 - Done when — Confirm the specific operation, check the audit outcome and verify zero rating blockers with a fresh readiness check. Do not initiate rollover.
 

@@ -6,6 +6,8 @@ import time
 from uuid import uuid4
 
 import discord
+
+from discord_rank_roles import REQUIRED_RANK_ROLES
 import queue_enforcement
 from staff_dashboard import validate
 from staff_dashboard_views import card, Denied, private
@@ -68,7 +70,7 @@ async def diagnose(s, g):
         f"{indicator(bot.intents.message_content)} Message content\n"
         f"{indicator(s.view in bot.persistent_views)} Panel registered · {len(bot.persistent_views)} persistent views"))
     e.add_field(name="Shared panel delivery · this process", value=s.health.summary(), inline=False)
-    names = [a.VERIFIED_ROLE_NAME, *a.RANK_ROLE_NAMES]
+    names = [a.VERIFIED_ROLE_NAME, *REQUIRED_RANK_ROLES]
     blocked = []
     for name in names:
         role = discord.utils.get(g.roles, name=name)
