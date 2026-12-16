@@ -19,6 +19,7 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
         self.handler = standings.member_standings(self.auth, self.scope)
         self.read = self.enterContext(patch.object(standings.board, "read_rows", return_value=[]))
         self.profiles = self.enterContext(patch.object(standings, "approved_profile_urls", return_value={}))
+        self.snapshot = self.enterContext(patch.object(standings, "draft_snapshot", return_value={}))
         self.db = self.enterContext(patch.object(standings, "connect"))
         self.execute = self.db.return_value.__enter__.return_value.execute
 
@@ -85,23 +86,26 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
         url = "https://op.gg/lol/summoners/na/Example-NA1"
         self.read.return_value = [Entry(12, "Example", 2300, 3, 1, token),
                                   Entry(13, "Private", 1200, 1, 0)]
-        self.execute.return_value.fetchall.return_value = [(12, -25)]
+        self.execute.return_value.fetchall.return_value = [(12, -25, "Top", "Mid")]
         self.profiles.return_value = {12: url}
+        self.snapshot.return_value = {url: "Diamond III"}
         data = await self.request()
         self.assertFalse(data["stats_hidden"])
         self.assertEqual(data["role"], "Overall")
         self.read.assert_called_once_with(self.scope.return_value, Filters(minimum=1))
-        self.profiles.assert_called_once_with([12, 13])
+        self.assertEqual([c.args[0] for c in self.profiles.call_args_list], [[12, 13], [12]])
         self.assertEqual(self.execute.call_args.args[1], ([12, 13],))
         shared, private = data["leaderboard"]
         self.assertEqual(shared, {
             "name": "Example", "rank": "Emerald I", "rating": 2300, "role": "Overall",
             "wins": 3, "losses": 1, "games": 4, "rate": 75, "is_me": True,
             "profile_url": "/players/" + token, "opgg_url": url, "season_change": -25,
+            "solo_rank": "Diamond III", "preferred_roles": ["Top", "Mid"],
         })
         self.assertFalse(private["is_me"])
         self.assertIsNone(private["profile_url"])
         self.assertIsNone(private["opgg_url"])
+        self.assertIsNone(private["solo_rank"])
         self.assertIsNone(private["season_change"])
 
     async def test_lane_record_uses_the_discord_board_and_omits_overall_delta(self):
@@ -114,7 +118,44 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
                 self.assertEqual((data["role"], row["role"], row["games"], row["rate"]), (role, role, 1, 0))
                 self.assertIsNone(row["season_change"])
                 self.assertIsNone(row["profile_url"])
-        self.db.assert_not_called()
+        self.snapshot.assert_not_awaited()
+
+    async def test_rank_cache_never_keeps_link_approval_or_changes_pcl_rating(self):
+        url = "https://op.gg/lol/summoners/na/Example-NA1"
+        self.read.return_value = [Entry(12, "Example", 1500, 2, 0)]
+        self.profiles.return_value = {12: url}
+        self.snapshot.return_value = {url: "Master 429 LP"}
+        self.execute.return_value.fetchall.return_value = [(12, 125, "ADC", "Fill")]
+        for lane in ("Top", "Mid"):
+            row, = (await self.request(role=lane))["leaderboard"]
+            self.assertEqual((row["rank"], row["solo_rank"]), ("Gold I", "Master 429 LP"))
+            self.assertEqual(row["preferred_roles"], ["ADC", "Fill"])
+            self.assertIsNone(row["season_change"])
+        self.snapshot.assert_awaited_once()
+        self.profiles.side_effect = [{12: url}, {}]
+        row, = (await self.request())["leaderboard"]
+        self.assertIsNone(row["opgg_url"])
+        self.assertIsNone(row["solo_rank"])
+
+    async def test_optional_lookup_failure_preserves_approved_link_and_standings(self):
+        url = "https://op.gg/lol/summoners/na/Example-NA1"
+        self.read.return_value = [Entry(12, "Example", 1500, 2, 0)]
+        self.profiles.return_value = {12: url}
+        self.snapshot.side_effect = TimeoutError
+        with self.assertLogs(level="WARNING"):
+            row, = (await self.request())["leaderboard"]
+        self.assertEqual((row["opgg_url"], row["solo_rank"], row["rating"]), (url, None, 1500))
+
+    async def test_unranked_is_distinct_from_unavailable_and_batches_advance(self):
+        profiles = {i: f"https://op.gg/lol/summoners/na/Example{i}-NA1" for i in range(15)}
+        self.profiles.return_value = profiles
+        self.snapshot.side_effect = [{}, {profiles[14]: "Unranked"}]
+        reader = standings._SoloRanks()
+        await reader.read(profiles)
+        _, ranks = await reader.read(profiles)
+        self.assertEqual([len(call.args[0]) for call in self.snapshot.await_args_list], [12, 3])
+        self.assertIsNone(ranks[profiles[0]])
+        self.assertEqual(ranks[profiles[14]], "Unranked")
 
     async def test_bad_role_and_failed_reads_hide_all_data(self):
         await self.request(400, role="Any")

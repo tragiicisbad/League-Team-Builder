@@ -119,7 +119,7 @@
 .table-tools button:not(.button) { color:var(--aqua); }
 .table-tools button:not(.button):hover { border-color:var(--aqua); }
 .table-scroll { overflow-x:auto; scrollbar-color:#354b60 transparent; }
-#ladder { min-width:930px; text-align:left; }
+#ladder { min-width:1040px; text-align:left; }
 #ladder th { letter-spacing:.07em; font-size:10px; background:#ffffff05; height:43px; color:var(--label); border-top:1px solid var(--hairline); white-space:nowrap; }
 #ladder th button { font:inherit; text-transform:inherit; letter-spacing:inherit; }
 #ladder th[aria-sort=descending],#ladder th[aria-sort=ascending] { color:var(--aqua); }
@@ -143,8 +143,11 @@
 .player-cell,.rate-cell { gap:10px; }
 .board-name { max-width:185px; }
 a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { text-decoration:underline; }
-.emblem { display:block; width:18px; height:20px; background:linear-gradient(130deg,#fbffff,var(--ink-tier) 45%,#233650); clip-path:polygon(50% 0,80% 26%,100% 16%,91% 62%,50% 100%,9% 62%,0 16%,20% 26%); }
-.emblem::after { content:""; display:block; background:#08101c88; clip-path:polygon(50% 17%,72% 45%,50% 80%,28% 45%); width:100%; height:100%; }
+.emblem { display:block; flex:none; width:44px; height:44px; object-fit:contain; }
+.preferred-lanes { display:inline-flex; align-items:center; gap:3px; color:var(--label); vertical-align:middle; }
+.lane-emote { width:21px; height:21px; object-fit:contain; font-size:16px; line-height:21px; }
+#ladder .profile-ref { font-size:13px; text-decoration:underline; text-decoration-color:#96caff73; text-underline-offset:3px; }
+#ladder .profile-ref:hover { text-decoration-color:currentColor; }
 .player-cell small { text-transform:uppercase; font-size:9px; font-weight:700; border-radius:4px; background:#84e9da1c; color:var(--aqua); padding:3px 5px; }
 .rate-cell i { width:76px; height:6px; border-radius:2px; background:linear-gradient(90deg,#61cdbf var(--wr),#d37b8b var(--wr)); }
 .profile-ref,.board-foot a { color:#96caff; font-weight:600; font-size:12px; }
@@ -235,7 +238,8 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
   #ladder th:nth-child(2),#ladder td:nth-child(2) { position:sticky; left:0; background:#111b29; box-shadow:2px 0 #25303e; z-index:1; }
   .board-name { max-width:90px; }
   .player-cell { gap:5px; }
-  .emblem { width:13px; height:15px; }
+  .emblem { width:32px; height:32px; }
+  .lane-emote { width:18px; height:18px; }
   .rate-cell i { display:none; }
   #board-status { padding:22px; flex-direction:column; align-items:flex-start; }
   .patch-card { padding:0 17px; }

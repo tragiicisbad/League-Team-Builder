@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-emblems-01 — League emblems and preferred lanes
+- By — @cxal-dev
+- Changed — Website standings show PCL emblems, preferred roles and cached Solo/Duo ranks for approved profiles. PCL-5a6e69aa.
+- Public — See each player's preferred lanes and click their Solo/Duo rank to open OP.GG on the PCL leaderboard.
+- Verified — All 709 Python tests, frontend checks, build and synthetic desktop and mobile layout checks passed.
+- Follow-up — Check live approved links, rank freshness and mobile scrolling after deployment.
 ## 2026-12-16 — cxal-game-numbers-01 — Permanent game numbers (PCL-10c6a52f)
 - By — @cxal-dev • PR #142
 - Changed — Assign a permanent number to each new signup. Preserve existing live games, results and shared voice movement.
