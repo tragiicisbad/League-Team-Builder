@@ -176,6 +176,50 @@ def take_notification(g, n, revision):
         )
 
 
+def refresh_board(c, g):
+    c.execute(
+        "UPDATE suggestions SET due=now(), revision=revision+1 WHERE guild=%s AND num=0",
+        (g,),
+    )
+
+
+def queue_board(g):
+    with tx() as c:
+        refresh_board(c, g)
+
+
+def proposals(g, *, publishing=False):
+    with tx() as c:
+        return c.execute(
+            """
+            SELECT num,title,deadline FROM suggestions WHERE guild=%s AND
+            ((status=%s AND delivery->>'mode'='panel' AND deadline>clock_timestamp())
+             OR (%s AND status=%s AND delivery->>'mode' IS NULL))
+            ORDER BY deadline NULLS LAST,num""",
+            (g, ACTIVE, publishing, PUBLISH),
+        ).fetchall()
+
+
+def activate(g, revision, numbers):
+    # Start the clock only for proposals included in the successful Discord edit.
+    with tx() as c:
+        if not c.execute(
+            "SELECT 1 FROM suggestion_settings WHERE guild=%s AND revision=%s FOR SHARE",
+            (g, revision),
+        ).fetchone():
+            raise Invalid("Voting destination changed. Refresh the panel.")
+        for item in c.execute(
+            """
+            UPDATE suggestions SET status=%s,deadline=now()+interval '24 hours',
+                delivery=jsonb_set(delivery,'{mode}','"panel"'),due=now(),revision=revision+1
+            WHERE guild=%s AND num=ANY(%s) AND status=%s AND delivery->>'mode' IS NULL
+            RETURNING num""",
+            (ACTIVE, g, numbers, PUBLISH),
+        ):
+            event(c, g, item["num"], None, "published on Proposed Changes")
+        refresh_board(c, g)
+
+
 def act(g, n, actor, action, revision, request, note="", mid=None):
     with tx() as c:
         if not c.execute(
@@ -188,7 +232,13 @@ def act(g, n, actor, action, revision, request, note="", mid=None):
             (g, n),
         ).fetchone()
         community = action in ("yes", "no")
-        if not row or (
+        if row and community and row["delivery"].get("mode") == "panel":
+            board = c.execute(
+                "SELECT delivery FROM suggestions WHERE guild=%s AND num=0", (g,)
+            ).fetchone()
+            if not mid or board["delivery"].get("board") != mid:
+                raise Invalid("Use the current Proposed Changes panel.")
+        elif not row or (
             mid is not None
             and mid != row["delivery"].get("poll" if community else "review")
         ):
@@ -206,7 +256,7 @@ def act(g, n, actor, action, revision, request, note="", mid=None):
         elif (status == PENDING and action in ("approve", "deny")) or (
             community
             and status == ACTIVE
-            and row["delivery"]["mode"] == "buttons"
+            and row["delivery"]["mode"] in ("buttons", "panel")
             and row["deadline"]
             > c.execute("SELECT clock_timestamp() AS ts").fetchone()["ts"]
         ):
@@ -224,6 +274,7 @@ def act(g, n, actor, action, revision, request, note="", mid=None):
                 >= 3
             ):
                 status = PUBLISH
+                refresh_board(c, g)
         elif (
             status in (FINAL, "DEFERRED")
             and action in DECISIONS
@@ -256,7 +307,7 @@ def close(g, n, counts=None):
         ).fetchone()
         if not row:
             return
-        if row["delivery"]["mode"] == "buttons":
+        if row["delivery"]["mode"] in ("buttons", "panel"):
             vote = c.execute(
                 """SELECT count(*) FILTER(WHERE affirmative) AS yes,count(*) FILTER(WHERE NOT affirmative) AS no
                 FROM suggestion_votes WHERE guild=%s AND num=%s AND community""",
@@ -271,6 +322,8 @@ def close(g, n, counts=None):
             WHERE guild=%s AND num=%s""",
             (status, *counts, "PASSED" if status == FINAL else status, g, n),
         )
+        if row["delivery"]["mode"] == "panel":
+            refresh_board(c, g)
         event(c, g, n, None, "poll closed", status)
 
 
@@ -289,7 +342,10 @@ def read(g, n=None, mid=None):
         ).fetchall()
         row["approvals"] = [v["actor"] for v in votes if v["affirmative"]]
         row["denials"] = len(votes) - len(row["approvals"])
-        if row["status"] == ACTIVE and row["delivery"].get("mode") == "buttons":
+        if row["status"] == ACTIVE and row["delivery"].get("mode") in (
+            "buttons",
+            "panel",
+        ):
             row["delivery"]["participation"] = c.execute(
                 "SELECT count(*) AS n FROM suggestion_votes WHERE guild=%s AND num=%s AND community",
                 (g, row["num"]),
@@ -305,18 +361,20 @@ def browse(g, status="", search="", page=0, n=None):
                 (g, n, page * 6),
             ).fetchall()
         return c.execute(
-            """SELECT num,title,status,error FROM suggestions WHERE guild=%s AND num>0
-            AND (%s='' OR status=%s OR (%s='errors' AND error IS NOT NULL))
+            """SELECT num,title,status,error,closed,outcome,yes,no FROM suggestions WHERE guild=%s AND num>0
+            AND (%s='' OR status=%s OR (%s='results' AND closed IS NOT NULL) OR (%s='errors' AND error IS NOT NULL))
             AND (strpos(lower(display),lower(%s))>0 OR author::text=%s OR num::text=%s)
-            ORDER BY num DESC LIMIT 7 OFFSET %s""",
+            ORDER BY CASE WHEN %s='results' THEN closed END DESC,num DESC LIMIT 7 OFFSET %s""",
             (
                 g,
+                status,
                 status,
                 status,
                 status,
                 search,
                 search,
                 search.upper().removeprefix("PCL-").lstrip("0"),
+                status,
                 page * 6,
             ),
         ).fetchall()

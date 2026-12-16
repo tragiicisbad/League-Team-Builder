@@ -66,6 +66,20 @@ def exercise():
     db.finish(retry, 101)
     db.state(1, "tick")
     assert db.claim(1) is None
+    with db.tx() as c:
+        c.execute("""INSERT INTO suggestions(guild,num,title,status,delivery,yes,no,outcome,closed)
+            VALUES (1,5,'Example','APPROVED','{"mode":"panel"}',17,4,'PASSED',now()),
+                   (1,6,'Example','COMMUNITY_REJECTED','{"mode":"panel"}',4,17,'COMMUNITY_REJECTED',now()),
+                   (1,7,'Example','INCONCLUSIVE','{"mode":"panel"}',0,0,'INCONCLUSIVE',now())""")
+    db.state(1, "tick")
+    for n, label in enumerate(("Won", "Lost", "Inconclusive"), 5):
+        post = db.claim(1)
+        assert post["body"] == f"## Community vote \u00b7 PCL-{n:03} \u00b7 {label}\n**Example**", post
+        db.finish(post, 200+n)
+    with db.tx() as c:
+        c.execute("UPDATE suggestions SET status='IMPLEMENTED' WHERE num=5")
+    db.state(1, "tick")
+    assert not db.claim(1)
     print("PASS: activation, poll edits, guild isolation, held drafts, stale approval and stable retry")
 
 

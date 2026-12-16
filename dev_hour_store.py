@@ -143,6 +143,12 @@ def change(s, now, action, args, actor):
 
 
 def poll_body(guild, row):
+    if row.get("mode") == "panel":
+        label = {"PASSED": "Won", "COMMUNITY_REJECTED": "Lost",
+                 "INCONCLUSIVE": "Inconclusive"}.get(row["outcome"])
+        if label:
+            return f"## Community vote \u00b7 PCL-{row['num']:03} \u00b7 {label}\n**{clean(row['title'])}**"
+        return
     status = STATES.get(row["status"])
     yes, no = row["yes"], row["no"]
     channel, message = row["channel"], row["poll"]
@@ -165,13 +171,14 @@ def enqueue(c, g, s, key, body, status, actions=()):
 
 def poll_updates(c, g, s):
     rows = c.execute("""SELECT a.num,a.title,a.yes,a.no,a.outcome,a.status,delivery->>'poll' AS poll,
-            delivery->>'poll_channel' AS channel
+            delivery->>'poll_channel' AS channel,delivery->>'mode' AS mode
         FROM suggestions a JOIN suggestion_settings cfg USING(guild)
         LEFT JOIN dev_hour_posts p ON p.guild=a.guild AND p.key='poll-'||a.num::text
-        WHERE a.guild=%s AND cfg.config->>'enabled'='true' AND a.outcome='PASSED'
-          AND a.closed IS NOT NULL AND a.yes>a.no
+        WHERE a.guild=%s AND a.closed IS NOT NULL
           AND (a.closed >= to_timestamp(%s) OR p.message IS NOT NULL)
-          AND a.status IS DISTINCT FROM p.status""", (g, s["active"])).fetchall()
+          AND ((a.delivery->>'mode'='panel' AND p.key IS NULL)
+            OR (a.delivery->>'mode' IS DISTINCT FROM 'panel' AND cfg.config->>'enabled'='true'
+                AND a.outcome='PASSED' AND a.yes>a.no AND a.status IS DISTINCT FROM p.status))""", (g, s["active"])).fetchall()
     for row in rows:
         body = poll_body(g, row)
         if body:
@@ -354,7 +361,9 @@ def claim(g):
             JOIN dev_hour_settings s USING(guild)
             LEFT JOIN suggestion_settings cfg USING(guild)
             WHERE p.guild=%s AND p.due<=now() AND s.state->>'active' IS NOT NULL
-              AND (p.key LIKE 'digest-%%' OR cfg.config->>'enabled'='true')
+              AND (p.key LIKE 'digest-%%' OR cfg.config->>'enabled'='true'
+                   OR EXISTS (SELECT 1 FROM suggestions a WHERE a.guild=p.guild
+                              AND p.key='poll-'||a.num::text AND a.delivery->>'mode'='panel'))
             ORDER BY due, (p.key='digest-s2-1') DESC, p.key FOR UPDATE OF p SKIP LOCKED LIMIT 1""", (g,)).fetchone()
         if row:
             c.execute("""UPDATE dev_hour_posts SET attempted=true,attempts=attempts+1,

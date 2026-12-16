@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-proposed-changes-01 — Shared voting panel
+- By — @70xrightt
+- Changed — Select #proposed-changes in suggestion setup. Staff get a Results view and a log alert when each vote closes.
+- Public — Choose an idea in Proposed Changes and vote privately. You can change your vote for 24 hours. Dev Hour announces whether each proposal won, lost or tied.
+- Verified — 684 of 686 unit tests passed including the command directory. Both Captains Draft display failures reproduced on unchanged fcad63e. Disposable PostgreSQL Suggestions and Dev Hour simulations passed. Live Discord unverified.
+- Follow-up — 70xrightt-proposed-changes-acceptance-01.
+
 ## 2026-12-16 — 70xrightt-voice-time-01 — Community voice time and private Wrapped highlights
 - By — @70xrightt
 - Changed — Count observed human voice time from deployment, including solo, muted and deafened members. Exclude the designated AFK room and bots. Show community totals on the panel and individual highlights only in eligible private Wrapped recaps.
