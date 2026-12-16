@@ -1559,6 +1559,11 @@ async def update_teams_message(embed=None, *, other=None):
 
 
 def add_to_queue_or_waitlist(user_id, player, member=None):
+    """Synchronous admission for callers outside the interaction handlers."""
+    return place_queue_player(user_id, prepare_queue_player(user_id, player, member))
+
+
+def prepare_queue_player(user_id, player, member):
     """
     First 10 players go into the active queue.
     Any player after 10 automatically goes to the waitlist.
@@ -1579,6 +1584,16 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     if active_queue_type == "mayram":
         player = dict(player, **mayram_ratings.get_rating(user_id))
 
+    return player
+
+
+def place_queue_player(user_id, player):
+    # After every I/O yield recheck the live game and transition gates on
+    # the event loop. Only the event loop can allocate a roster position.
+    if globals().get("other_game") and queue_commands.in_game(other_game, user_id):
+        raise ValueError(queue_commands.ACTIVE_GAME_NOTICE)
+    if getattr(bot, "season_transition", False) and active_queue_type != "mayram":
+        raise ValueError("Season transition in progress. Retry shortly.")
     if user_id in player_queue:
         return "active"
 
@@ -1698,10 +1713,13 @@ async def run_test_fill_from_button(interaction, queue_name):
 
     if queue_locked or interaction.message.id != queue_message_id:
         return await interaction.response.send_message("Use the current open signup.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    if queue_locked or interaction.message.id != queue_message_id or not is_admin_member(interaction.user):
+        return await interaction.followup.send("Refresh the signup and try again.", ephemeral=True)
     added = fill_queue_with_test_players()
     await update_queue_message()
 
-    await interaction.response.send_message(
+    await interaction.followup.send(
         f"Added **{added}** test players. This queue is now in test mode and will not count results.",
         ephemeral=True
     )
@@ -1934,6 +1952,15 @@ async def restore_match_result_buttons():
                 await sync_history(guild, other=other)
 
 
+async def queue_control_error(i, error):
+    logging.warning("Queue control failed (%s)", type(error).__name__)
+    try:
+        send = i.followup.send if i.response.is_done() else i.response.send_message
+        await send("Check the current signup before retrying. Staff can use Queue Diagnostics.", ephemeral=True)
+    except discord.HTTPException:
+        logging.warning("Queue control response expired")
+
+
 class QueueTeamsView(discord.ui.View):
     primary_row = True
 
@@ -1947,6 +1974,9 @@ class QueueTeamsView(discord.ui.View):
         await interaction.response.send_message("Use the current signup in #queues.", ephemeral=True)
         return False
 
+    async def on_error(self, interaction, error, item):
+        await queue_control_error(interaction, error)
+
     async def change(self, i, join):
         from aiohttp import web
         await i.response.defer(ephemeral=True, thinking=True)
@@ -1956,13 +1986,16 @@ class QueueTeamsView(discord.ui.View):
             return await i.followup.send("Open the current queue to try again.", ephemeral=True)
         try:
             if join:
+                mode = active_queue_type
                 player = await asyncio.to_thread(get_player, uid)
-                if not bot.is_ready() or i.message.id != queue_message_id or i.channel_id != queue_channel_id:
+                if player:
+                    player = await asyncio.to_thread(prepare_queue_player, uid, player, i.user)
+                if mode != active_queue_type or not bot.is_ready() or i.message.id != queue_message_id or i.channel_id != queue_channel_id:
                     return await i.followup.send("Open the current queue to try again.", ephemeral=True)
                 if not player:
                     return await i.followup.send("Complete /signup before joining.", ephemeral=True)
                 already = uid in player_queue or uid in waitlist_queue
-                result = add_to_queue_or_waitlist(uid, player, i.user)
+                result = place_queue_player(uid, player)
                 if not already:
                     touch_queue_activity()
                     await update_queue_message()
@@ -1972,6 +2005,9 @@ class QueueTeamsView(discord.ui.View):
                 text = "You left the queue."
             else:
                 text = "You’re not in this queue."
+        except (discord.HTTPException, psycopg.Error, OSError) as exc:
+            logging.warning("Queue change incomplete (%s)", type(exc).__name__)
+            text = "Check your position on the current signup before retrying. Staff can refresh the panel."
         except web.HTTPException as exc:
             text = exc.text
         except ValueError as exc:
@@ -2026,6 +2062,22 @@ def captain_player_line(uid, player):
     return f"{label} {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
 
 
+@bot.listen("on_interaction")
+async def draft_delivery_guard(i):
+    # A superseded ID (including a pre-restart private editor) never reaches
+    # a View callback. Normal callbacks acknowledge before their first lock.
+    if not (i.data or {}).get("custom_id", "").startswith("pcl:draft:"):
+        return
+    await asyncio.sleep(1.5)
+    if not i.response.is_done():
+        try:
+            await i.response.send_message(
+                "That control expired. Reopen the current draft or Assign Roles. "
+                "If it persists, ask staff to refresh draft controls.", ephemeral=True)
+        except (discord.HTTPException, discord.InteractionResponded):
+            logging.warning("Draft fallback acknowledgement unavailable")
+
+
 class CaptainRoleView(pcl_ui.View):
     def __init__(self, draft, side):
         super().__init__(timeout=900)
@@ -2057,6 +2109,8 @@ class CaptainRoleView(pcl_ui.View):
                 if uid not in draft.teams[side]:
                     await interaction.followup.send("Choose a player on your own team.",ephemeral=True)
                     return
+                if draft.assignments[side].get(role) == uid:
+                    return await interaction.followup.send("Already assigned. Reopen Assign Roles to refresh.", ephemeral=True)
                 draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
                 draft.assignments[side][role] = uid
                 draft.confirmed[side] = False
@@ -2092,6 +2146,9 @@ class CaptainDraftView(pcl_ui.View):
         self.saved = None
         self.auction = None
         self.auction_task = None
+        self.interrupted = False
+        self.editors = {}
+        self.role_controls = ()
 
     def auction_current(self):
         return captain_draft is self and not queue_locked and set(player_queue) == set(self.roster)
@@ -2106,13 +2163,13 @@ class CaptainDraftView(pcl_ui.View):
             import captain_auction as auction
             self.auction_task = asyncio.create_task(auction.close_at_deadline(self))
 
-    def checkpoint(self):
+    async def checkpoint(self):
         from draft_recovery import checkpoint
         if captain_draft is not self or queue_locked or not self.message:
             return
         self.saved = checkpoint(self, queue_message_id, queue_test_mode)
         try:
-            save_queue_snapshot()
+            await flush_queue_snapshot()
         except (psycopg.Error, OSError):
             # The periodic writer will retry the committed view.
             logging.warning("Draft checkpoint deferred", exc_info=True)
@@ -2120,15 +2177,25 @@ class CaptainDraftView(pcl_ui.View):
     def bind(self, owner, control, action):
         async def dispatch(interaction):
             # A deferred component update still targets the clicked message.
-            await interaction.response.defer()
+            side = self.role_controls.index(control) if control in self.role_controls else None
+            seen = dict(self.assignments[side]) if side is not None else None
+            try:
+                await interaction.response.defer()
+            except discord.HTTPException as exc:
+                await queue_control_error(interaction, exc)
+                return
             async with self.mutex:
                 if not await self.valid(interaction):
                     return
                 if (owner.is_finished() or control not in owner.children
+                        or (owner is not self and self.editors.get(owner.side, owner) is not owner)
                         or (owner is self and self.message and interaction.message.id != self.message.id)):
                     text = ("This pick menu is outdated. Use the current draft menu."
                             if owner is self and isinstance(control, discord.ui.Select) else "That control changed. Use the latest draft menu.")
                     return await interaction.followup.send(text, ephemeral=True)
+                if seen is not None and seen != self.assignments[side]:
+                    return await interaction.followup.send(
+                        "Roles changed while confirming. Review the current lineup and confirm again.", ephemeral=True)
                 revision = self.revision
                 fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
                           "priority_captain", "first_pick_captain", "started", "invalid_ratings",
@@ -2143,6 +2210,8 @@ class CaptainDraftView(pcl_ui.View):
                         text = "Role saved. Reopen Assign Roles for an updated menu."
                     elif not self.completed and not queue_locked:
                         self.__dict__.update(previous)
+                        self.sync_role_controls()
+                        self.register_again()
                         text = "Draft update failed. Retry on the current draft or ask staff to check the channel."
                     else:
                         self.completed = True
@@ -2153,15 +2222,72 @@ class CaptainDraftView(pcl_ui.View):
                     logging.warning("Draft %s failed (%s)", action.__name__, type(exc).__name__)
                     await interaction.followup.send(text, ephemeral=True)
 
+        control.custom_id = "pcl:draft:" + control.custom_id
         control.callback = dispatch
         owner.add_item(control)
+
+    async def repair(self, resume):
+        """Caller holds only the draft mutex. Never redraw captains or replay picks."""
+        if (not self.auction_current() or self.completed or self.is_finished() or not self.saved
+                or self.saved["panel"] != queue_message_id or self.saved["expires"] <= time.time()):
+            return False
+        try:
+            message = await self.channel.fetch_message(self.saved["message"])
+            if message.author.id != bot.user.id:
+                return False
+        except discord.NotFound as exc:
+            if not resume or exc.code != 10008:
+                return False
+            message = None
+        if not self.children:
+            self.refresh_controls()
+        embed = await self.embed()
+        remaining = self.saved["expires"] - time.time()
+        if remaining <= 0 or not self.auction_current() or self.is_finished():
+            return False
+        self.timeout = remaining
+        payload = pcl_ui.card(embed, self, split=True, edit=message is not None,
+                              content="Continue the current draft. Reopen Assign Roles if needed.",
+                              allowed_mentions=discord.AllowedMentions.none())
+        if message is None:
+            self.message = await self.channel.send(**payload)
+            self.saved = dict(self.saved, message=self.message.id)
+            await flush_queue_snapshot()
+        else:
+            self.message = message
+            try:
+                await message.edit(**payload)
+            except discord.HTTPException:
+                self.register_again()
+                raise
+        self.interrupted = False
+        if not self.auction_task or self.auction_task.done():
+            self.schedule_auction()
+        return True
+
+    def register_again(self):
+        # Restore message tracking removed by discord.py before a failed HTTP edit.
+        if self.message and self.auction_current() and not self.is_finished():
+            bot._connection.store_view(self, self.message.id)
+
+    def sync_role_controls(self):
+        for side, button in enumerate(self.role_controls):
+            button.disabled = self.confirmed[side] or len(self.assignments[side]) != 5
+            button.label = ("Blue", "Red")[side] + (": Confirmed" if self.confirmed[side] else ": Confirm Team")
 
     async def publish(self, interaction, content, *, private=None):
         embed = await self.embed()
         if captain_draft is not self or self.is_finished() or queue_locked or set(player_queue) != set(self.roster):
             raise RuntimeError("Draft superseded")
-        with self.replacing_controls():
-            self.refresh_controls()
+        from contextlib import nullcontext
+        # Both captains and all five private selects share one role phase.
+        # Replace callback identities only when the available actions change.
+        stable = self.role_controls and all(b in self.children for b in self.role_controls)
+        with nullcontext() if stable else self.replacing_controls():
+            if stable:
+                self.sync_role_controls()
+            else:
+                self.refresh_controls()
             payload = pcl_ui.card(split=True, content=content, embed=embed, view=self, edit=True,
                                   allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
             if private is None:
@@ -2170,14 +2296,15 @@ class CaptainDraftView(pcl_ui.View):
                 await self.message.edit(**payload)
         self.revision += 1
         self.timeout = 900
-        self.checkpoint()
+        await self.checkpoint()
         if private is not None:
             # The public assignment is committed. A private refresh failure
             # must never roll it back or let a stale menu change it silently.
             try:
-                with private.replacing_controls():
-                    private.refresh_controls()
-                    await interaction.edit_original_response(**pcl_ui.card(private.embed(), private, edit=True))
+                for role, select in zip(ROLES, private.children):
+                    for option in select.options:
+                        option.default = self.assignments[private.side].get(role) == int(option.value)
+                await interaction.edit_original_response(**pcl_ui.card(private.embed(), private, edit=True))
             except Exception:
                 private.stop()
                 raise
@@ -2272,6 +2399,7 @@ class CaptainDraftView(pcl_ui.View):
             return auction.controls(self)
         remaining = self.remaining_players()
         if self.started and self.turn == len(self.order) and not remaining:
+            self.role_controls = []
             for side in (0,1):
                 button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger,row=0)
                 async def open_roles(interaction, side=side):
@@ -2280,11 +2408,14 @@ class CaptainDraftView(pcl_ui.View):
                     view = CaptainRoleView(self,side)
                     await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=view.embed(),
                         view=view))
+                    self.editors[side] = view
                 self.bind(self, button, open_roles)
                 confirm = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'}: {'Confirmed' if self.confirmed[side] else 'Confirm Team'}",style=discord.ButtonStyle.success,row=1,disabled=self.confirmed[side] or len(self.assignments[side]) != 5)
                 async def confirm_team(interaction, side=side):
                     if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                         await interaction.followup.send("Only this team's captain can confirm it.",ephemeral=True); return
+                    if self.confirmed[side]:
+                        return await interaction.followup.send("Your team is already confirmed.", ephemeral=True)
                     if len(self.assignments[side]) != 5 or set(self.assignments[side].values()) != set(self.teams[side]):
                         await interaction.followup.send("Assign all five players to different roles first.",ephemeral=True); return
                     self.confirmed[side] = True
@@ -2307,6 +2438,7 @@ class CaptainDraftView(pcl_ui.View):
                     else:
                         await self.publish(interaction, "Waiting for the other captain to confirm.")
                 self.bind(self, confirm, confirm_team)
+                self.role_controls.append(confirm)
         elif not self.started and self.priority_captain is not None:
             self.add_priority_controls()
         elif not self.started:
@@ -2528,6 +2660,9 @@ class CaptainDraftView(pcl_ui.View):
             title = f"{label} Team" + ("" if compact else f" — {name}")
             if self.confirmed[side]:
                 title += " - Confirmed"
+            elif self.turn == len(self.order) and len(self.teams[side]) == 5:
+                missing = [role for role in ROLES if role not in self.assignments[side]]
+                title += " • Missing " + ", ".join(missing) if missing else " • Ready to confirm"
             self.add_draft_roster(embed, title, (
                 self.draft_player_line(uid, profiles, side=side, compact=compact) for uid in self.teams[side]
             ), inline=True)
@@ -2596,7 +2731,7 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
         raise
     if captain_draft is draft:
         stop_queue_expire_task()
-        draft.checkpoint()
+        await draft.checkpoint()
         draft.schedule_auction()
     else:
         await draft.message.edit(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Draft canceled because the queue changed.',
@@ -2638,8 +2773,11 @@ def rotate_signup(panel_id, channel_id, mode, number):
                  players=waiting.players, waitlist=waiting.waiting, revision=match_revision + 1,
                  started=now.isoformat(), activity=now.isoformat(), expires=None,
                  pending_results=pending_results, test_voice_recalls=test_voice_recalls)
+    global last_queue_snapshot
+    state["retired_checks"] = previous.pop("retired_checks", [])
     with connect() as conn:
-        recovery.save(conn, state)
+        payload = recovery.save(conn, state)
+    last_queue_snapshot = payload
 
     other_game, game_number = previous, number
     queue_message_id, queue_channel_id = panel_id, channel_id
@@ -2697,6 +2835,9 @@ async def open_second_queue(channel, queue_type):
 
 
 class QueueLauncherView(discord.ui.View):
+    async def on_error(self, interaction, error, item):
+        await queue_control_error(interaction, error)
+
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -2706,9 +2847,11 @@ class QueueLauncherView(discord.ui.View):
             if not queue_snapshot_restored or not bot.is_ready():
                 return await interaction.followup.send("Queue is reconnecting. Try again shortly.", ephemeral=True)
             async with launcher_lock:
-                with connect() as conn:
-                    current = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",
-                                           (interaction.channel.id,)).fetchone()
+                def current_launcher():
+                    with connect() as conn:
+                        return conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",
+                                            (interaction.channel.id,)).fetchone()
+                current = await asyncio.to_thread(current_launcher)
                 if current != (interaction.message.id,):
                     return await interaction.followup.send("Use the latest queue selection panel.", ephemeral=True)
             if queue_locked and last_teams_message_id:
@@ -2946,8 +3089,17 @@ async def replace_missing_panel(channel, panel):
         save_queue_snapshot()
 
 
-async def update_queue_message():
+async def update_queue_message(*, refresh_only=False):
     global captain_draft
+    if refresh_only:
+        panel = queue_message_id
+        channel = bot.get_channel(queue_channel_id)
+        msg = await channel.fetch_message(panel)
+        ranks = await panel_ranks(player_queue.values())
+        if panel != queue_message_id or msg.author.id != bot.user.id:
+            raise ValueError("Signup changed. Refresh Queue.")
+        await msg.edit(**pcl_ui.card(embed=build_queue_embed(ranks), view=QueueTeamsView(), edit=True))
+        return
     if captain_draft and set(player_queue) != set(captain_draft.roster):
         old_draft = captain_draft
         captain_draft = None
@@ -2961,7 +3113,7 @@ async def update_queue_message():
         restart_queue_expire_task()
     if ready_check and not ready_check.get("passed") and not check_current(ready_check):
         cancel_ready_check()
-    save_queue_snapshot()
+    await flush_queue_snapshot()
     if queue_message_id is None or queue_channel_id is None:
         return
 
@@ -2980,8 +3132,10 @@ async def update_queue_message():
             edit=True))
     except discord.HTTPException as exc:
         if panel == queue_message_id:
-            cancel_ready_check()
+            if ready_check:
+                ready_check["uncertain"] = True
             if isinstance(exc, discord.NotFound) and exc.code == 10008 and not queue_creation_lock.locked():
+                cancel_ready_check()
                 await replace_missing_panel(channel, panel)
         return
     if panel != queue_message_id:
@@ -2999,16 +3153,67 @@ def check_current(check):
             and (expiry is None or datetime.now() < expiry))
 
 
-async def close_check_post(check, embed):
-    if check.get("game_number"):
-        embed.title = f"{embed.title} • Game #{check['game_number']}"
-    async with check["edit"]:
-        if check["message"]:
+def retirement(check, title):
+    message = check["message"]
+    return dict(message=getattr(message, "id", message), channel=check.get("channel", queue_channel_id),
+                guild=check["guild"], title=title, retry=0, failures=0)
+
+
+def remember_retirement(item):
+    if not hasattr(bot, "pending_ready_edits"):
+        bot.pending_ready_edits = {}
+    bot.pending_ready_edits[item["message"]] = item
+
+
+async def retry_retirements(*, force=False):
+    if not hasattr(bot, "ready_repair_lock"):
+        bot.ready_repair_lock = asyncio.Lock()
+    async with bot.ready_repair_lock:
+        pending = getattr(bot, "pending_ready_edits", {})
+        for mid, item in list(pending.items()):
+            if not force and item["retry"] > time.time():
+                continue
+            if ready_check and getattr(ready_check.get("message"), "id", None) == mid:
+                continue
             try:
-                await check["message"].edit(**pcl_ui.card(view=ReadyControls(closed=True), split=True, embed=embed,
-                    edit=True))
-            except discord.HTTPException:
-                logging.warning("Ready post unavailable for final edit")
+                channel = bot.get_channel(item["channel"])
+                if not channel or channel.guild.id != item["guild"]:
+                    raise ValueError("Channel unavailable")
+                message = await channel.fetch_message(mid)
+                if message.id != mid or message.author.id != bot.user.id:
+                    raise ValueError("Unexpected message")
+                controls = [c for c in pcl_ui.walk(pcl_ui.components(message))
+                            if c.get("custom_id") in ("pcl:ready:confirm", "pcl:ready:decline")]
+                if not controls:
+                    raise ValueError("Missing ready controls")
+                if any(not c.get("disabled") for c in controls):
+                    embed = discord.Embed(title=item["title"], color=COLOR_WARNING,
+                                          description="This check has ended. Use the current queue panel.")
+                    await message.edit(**pcl_ui.card(embed, ReadyControls(closed=True), edit=True))
+                pending.pop(mid, None)
+            except (discord.HTTPException, OSError, ValueError) as exc:
+                if isinstance(exc, discord.NotFound) and exc.code == 10008:
+                    pending.pop(mid, None)
+                    continue
+                item["failures"] += 1
+                item["retry"] = time.time() + min(300, 2 ** min(item["failures"], 9))
+                logging.warning("Ready retirement retry %s (%s)", mid, type(exc).__name__)
+
+
+async def close_check_post(check, embed):
+    if not check.get("message"):
+        return
+    if check.get("game_number") and not check.get("passed"):
+        embed.title = f"{embed.title} • Game #{check['game_number']}"
+    item = retirement(check, embed.title)
+    remember_retirement(item)
+    async with check["edit"]:
+        try:
+            await check["message"].edit(**pcl_ui.card(view=ReadyControls(closed=True), split=True,
+                                                       embed=embed, edit=True))
+            bot.pending_ready_edits.pop(item["message"], None)
+        except (discord.HTTPException, OSError) as exc:
+            logging.warning("Ready final edit queued for retry (%s)", type(exc).__name__)
 
 
 def cancel_ready_check():
@@ -3019,11 +3224,16 @@ def cancel_ready_check():
     if check.get("task") and check["task"] is not asyncio.current_task():
         check["task"].cancel()
     if not check.get("passed"):
+        if check.get("message"):
+            remember_retirement(retirement(check, "Ready Check Cancelled"))
         asyncio.create_task(close_check_post(check, discord.Embed(
             title="Ready Check Cancelled", description="This check is no longer active.", color=COLOR_WARNING)))
 
 
 class ReadyControls(discord.ui.View):
+    async def on_error(self, interaction, error, item):
+        await queue_control_error(interaction, error)
+
     def __init__(self, *, closed=False):
         super().__init__(timeout=None)
         for button in self.children:
@@ -3108,6 +3318,60 @@ def ready_check_embed(check, title="Ready Check"):
     return embed
 
 
+async def discover_expired_checks(channel):
+    """Bounded staff repair for pre-upgrade messages with no retirement receipt."""
+    import re
+    async for post in channel.history(limit=50):
+        if post.author.id != bot.user.id or not ReadyControls.available(post):
+            continue
+        if ready_check and getattr(ready_check.get("message"), "id", None) == post.id:
+            continue
+        text = pcl_ui.text(post)
+        game = re.search(r"\| Ready Check • Game #(\d+)", text)
+        end = re.search(r"Closes <t:(\d+):R>", text)
+        if (game and end and int(end[1]) + 1 < time.time()
+                and "rematch" not in text.lower()):
+            remember_retirement(retirement(
+                dict(message=post, guild=channel.guild.id, channel=channel.id),
+                f"Ready Check Expired • Game #{game[1]}"))
+
+
+async def repair_ready_check(check, channel):
+    """Only replace a confirmed deletion. Keep the original deadline and evidence."""
+    if not check or not check.get("deadline") or not check.get("message"):
+        return False
+    async with check["edit"]:
+        def active():
+            return (check_current(check) and not check.get("passed")
+                    and channel.id == queue_channel_id and time.time() < check["deadline"])
+        if not active():
+            return False
+        try:
+            message = await channel.fetch_message(check["message"].id)
+            if not active() or message.author.id != bot.user.id:
+                return False
+            if not ReadyControls.available(message):
+                check["uncertain"] = True
+            await message.edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True,
+                                             allowed_mentions=discord.AllowedMentions.none()))
+            check["message"] = message
+        except discord.NotFound as exc:
+            check["uncertain"] = True
+            if exc.code != 10008 or not active():
+                return False
+            message = await channel.send(**pcl_ui.card(ready_check_embed(check), ReadyControls(),
+                                                       allowed_mentions=discord.AllowedMentions.none()))
+            if not active():
+                remember_retirement(retirement(dict(check, message=message), "Ready Check Expired"))
+                return False
+            check["message"] = message
+            await flush_queue_snapshot()
+        except (discord.HTTPException, OSError):
+            check["uncertain"] = True
+            raise
+        return True
+
+
 async def confirm_ready(check, uid, *, received=None):
     received = time.time() if received is None else received
     if (not check_current(check) or not check["deadline"] or received >= check["deadline"]
@@ -3120,7 +3384,7 @@ async def confirm_ready(check, uid, *, received=None):
     if check["confirmed"] == check["players"]:
         check["event"].set()
     try:
-        save_queue_snapshot()
+        await flush_queue_snapshot()
         async with check["edit"]:
             if check_current(check) and count == len(check["confirmed"]) and not check.get("passed"):
                 await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
@@ -3137,14 +3401,18 @@ async def start_ready_check(channel):
     channel = bot.get_channel(queue_channel_id)
     if not channel or not bot.is_ready() or (riot.enabled() and riot.pending_game()):
         return
-    invalid = [uid for uid, player in player_queue.items() if not promotion_eligible(uid, player)]
+    roster, panel, mode = tuple(player_queue.items()), queue_message_id, active_queue_type
+    invalid = await asyncio.to_thread(lambda: [uid for uid, p in roster if not promotion_eligible(uid, p)])
+    if (ready_check or queue_locked or queue_test_mode or captain_draft or panel != queue_message_id
+            or tuple(player_queue.items()) != roster or mode != active_queue_type or not bot.is_ready()):
+        return
     if invalid:
         for uid in invalid:
             del player_queue[uid]
         refill_active_queue_from_waitlist()
         await update_queue_message()
         return
-    check = dict(id=uuid4().hex, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
+    check = dict(id=uuid4().hex, channel=channel.id, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
                  game_number=globals().get("game_number", 1),
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
                  event=asyncio.Event(), pending=set(), message=None, edit=asyncio.Lock(), uncertain=False)
@@ -3163,7 +3431,7 @@ async def start_ready_check(channel):
             return
         penalties.begin(channel, check)
         check["deadline"] = time.time() + READY_CHECK_SECONDS
-        save_queue_snapshot()
+        await flush_queue_snapshot()
         async with check["edit"]:
             await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
         if check_current(check):
@@ -3196,12 +3464,10 @@ async def finish_ready_check(check, channel):
                 cancel_ready_check()
             return
         if check["confirmed"] == check["players"]:
-            async with check["edit"]:
-                await check["message"].edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=ready_check_embed(check, 'Everyone Is Ready'),
-                    edit=True))
+            check["passed"] = True
+            await close_check_post(check, ready_check_embed(check, "Everyone Is Ready"))
             if not check_current(check):
                 return
-            check["passed"] = True
             if getattr(bot, "community_stats", None):
                 bot.dispatch("community_ready", check, True)
             ctx = SimpleNamespace(send=channel.send, channel=channel, guild=channel.guild)
@@ -3222,12 +3488,27 @@ async def finish_ready_check(check, channel):
             post = await channel.fetch_message(check["message"].id)
         if not check_current(check):
             return
-        if not ReadyControls.available(post) or not bot.is_ready() or check["uncertain"]:
+        if (not ReadyControls.available(post) or not bot.is_ready() or check["uncertain"]
+                or time.time() - check["deadline"] > 15):
             raise ValueError("Interrupted ready check")
-        # No yields from validation through durable commit and in-memory swap.
-        if not all(promotion_eligible(uid, p) for uid, p in player_queue.items()):
-            raise ValueError("Eligibility changed")
-        result = recovery.recover(player_queue, waitlist_queue, check["confirmed"], promotion_eligible)
+        roster, waiting = dict(player_queue), dict(waitlist_queue)
+
+        def evaluate():
+            if not all(promotion_eligible(uid, p) for uid, p in roster.items()):
+                raise ValueError("Eligibility changed")
+            return recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
+
+        result = await asyncio.to_thread(evaluate)
+        # Wait for accepted clicks to finish writing. Never overwrite the
+        # evidence used by recovery.commit to detect a stale confirmation set.
+        async with bot.queue_write_lock:
+            pass
+        if (not check_current(check) or check["uncertain"] or not bot.is_ready()
+                or tuple(waiting.items()) != tuple(waitlist_queue.items())):
+            raise ValueError("Roster or connection changed")
+        # No yields from final validation through durable commit and roster swap.
+        remember_retirement(retirement(check, "Ready Check Expired"))
+
         snapshot = dict(queue_snapshot(), players=result.players, waitlist=result.waiting, ready=None)
         with connect() as db:
             payload = recovery.commit(db, check, snapshot, result)
@@ -3249,9 +3530,12 @@ async def finish_ready_check(check, channel):
         if ready_check is check:
             ready_retry = time.time() + 15
             cancel_ready_check()
-            try:
+
+            def record_interruption(reason):
                 with connect() as db:
-                    recovery.event(db, check, "Interrupted check exempted", Reason=type(exc).__name__)
+                    recovery.event(db, check, "Interrupted check exempted", Reason=reason)
+            try:
+                await asyncio.to_thread(record_interruption, type(exc).__name__)
             except psycopg.Error:
                 logging.warning("Database unavailable for interruption log")
 
@@ -3261,9 +3545,9 @@ async def interrupt_ready_check():
     if ready_check and not ready_check.get("passed"):
         check = ready_check
         check["uncertain"] = True
-        cancel_ready_check()
-        with connect() as db:
-            recovery.event(db, check, "Interrupted check exempted", Reason="Discord disconnect")
+        # Preserve this generation and acknowledged clicks until its deadline.
+        # A partial check with uncertain delivery cannot issue penalties.
+        logging.warning("Ready delivery interrupted; enforcement suspended")
 
 
 async def delete_queue_message():
@@ -4118,6 +4402,7 @@ def queue_snapshot():
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
         "players": player_queue, "waitlist": waitlist_queue,
         "draft": captain_draft.saved if captain_draft and not queue_locked else None,
+        "retired_checks": list(getattr(bot, "pending_ready_edits", {}).values()),
         "ready": None if captain_draft else recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
         "queue_type": active_queue_type,
         "message_id": queue_message_id, "channel_id": queue_channel_id,
@@ -4132,6 +4417,47 @@ def queue_snapshot():
         "activity": queue_last_activity_at.isoformat() if queue_last_activity_at else None,
         "expires": queue_expire_at.isoformat() if queue_expire_at else None
     }
+
+
+async def flush_queue_snapshot():
+    """Capture only on the loop. Never let a slow write overwrite a later transition."""
+    global last_queue_snapshot
+    if not queue_snapshot_restored:
+        return
+    if not hasattr(bot, "queue_write_lock"):
+        bot.queue_write_lock = asyncio.Lock()
+    async with bot.queue_write_lock:
+        payload = json.dumps(queue_snapshot())
+        expected = last_queue_snapshot
+        if payload == expected:
+            return
+
+        def write():
+            with connect() as db:
+                return db.execute(
+                    "INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
+                    "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload "
+                    "WHERE bot_queue_state.payload = %s", (payload, expected)).rowcount
+
+        start = asyncio.get_running_loop().time()
+        worker = asyncio.create_task(asyncio.to_thread(write))
+        try:
+            changed = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            if await worker and expected == last_queue_snapshot:
+                last_queue_snapshot = payload
+            raise
+        finally:
+            bot.queue_write_ms = round((asyncio.get_running_loop().time() - start) * 1000)
+        if expected != last_queue_snapshot:
+            return  # A synchronous transition superseded this checkpoint.
+        if not changed:
+            raise OSError("Queue snapshot ownership changed")
+        last_queue_snapshot = payload
+        if voice := getattr(bot, "voice_service", None):
+            voice.checkpoint(globals().get("voice_game"), queue_locked, last_teams_message_id)
+        if panel := getattr(bot, "staff_dashboard", None):
+            panel.wake.set()
 
 
 def save_queue_snapshot():
@@ -4167,6 +4493,7 @@ async def persist_queue_loop():
     while True:
         try:
             now = time.monotonic()
+            bot.queue_tick_ms = round((now - last) * 1000)
             if ready_check and (now - last > 10 or not bot.is_ready()):
                 ready_check["uncertain"] = True
             if ready_check and ready_check.get("policy"):
@@ -4177,14 +4504,25 @@ async def persist_queue_loop():
                     ready_check["eligible"].intersection_update(
                         penalties.opportunity(channel, ready_check["roster"]))
             last = now
-            save_queue_snapshot()
+            if getattr(bot, "pending_ready_edits", None):
+                await retry_retirements()
+            await flush_queue_snapshot()
+            draft = captain_draft
+            if draft and draft.interrupted and not draft.mutex.locked():
+                if time.time() >= draft.saved["expires"]:
+                    await draft.on_timeout()
+                elif time.time() >= getattr(draft, "retry_at", 0):
+                    draft.retry_at = time.time() + 30
+                    async with draft.mutex:
+                        if draft.interrupted:
+                            await draft.repair(False)
             if (queue_message_id and not ready_check and not queue_locked and not queue_test_mode
                     and not captain_draft and len(player_queue) == MAX_QUEUE_SIZE and time.time() >= ready_retry):
                 await update_queue_message()
         except Exception as exc:
             if ready_check:
                 ready_check["uncertain"] = True
-            print(f"Queue persistence failed: {exc}")
+            logging.warning("Queue persistence interrupted (%s)", type(exc).__name__)
         await asyncio.sleep(2)
 
 
@@ -4192,14 +4530,8 @@ async def retire_interrupted(check):
     with connect() as db:
         recovery.event(db, check, "Queue recovered after restart")
         recovery.event(db, check, "Interrupted check exempted", Reason="Worker restart")
-    channel = bot.get_channel(queue_channel_id)
-    if channel:
-        try:
-            message = await channel.fetch_message(check["message"])
-            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title=f"Ready Check Expired • Game #{globals().get('game_number', 1)}", description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
-                edit=True))
-        except discord.HTTPException:
-            logging.warning("Interrupted check post unavailable")
+    remember_retirement(retirement(check, "Ready Check Expired • Queue restored"))
+    await retry_retirements(force=True)
 
 
 async def resume_captain_draft(data):
@@ -4239,7 +4571,7 @@ async def resume_captain_draft(data):
                     embed=embed, view=draft, edit=True, allowed_mentions=discord.AllowedMentions.none()))
             except (discord.NotFound, discord.Forbidden):
                 logging.warning("Saved draft message missing or inaccessible")
-                return False
+                break
             except (discord.HTTPException, OSError) as exc:
                 logging.warning("Draft restoration interrupted (%s)", type(exc).__name__)
                 continue
@@ -4247,6 +4579,13 @@ async def resume_captain_draft(data):
                 return False
             stop_queue_expire_task()
             draft.schedule_auction()
+            restored = True
+            return True
+        # A validated checkpoint owns this signup even if Discord cannot
+        # restore its message yet. Do not silently initiate another draft.
+        if draft.auction_current() and data["expires"] > time.time():
+            draft.interrupted = True
+            stop_queue_expire_task()
             restored = True
             return True
         return False
@@ -4275,7 +4614,7 @@ async def restore_queue_snapshot():
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
     global active_queue_type, queue_test_mode
-    global queue_snapshot_restored, queue_snapshot_task
+    global queue_snapshot_restored, queue_snapshot_task, last_queue_snapshot
     global player_queue, waitlist_queue, queue_message_id, queue_channel_id
     global queue_locked, queue_started_at, queue_last_activity_at, queue_expire_at
     global last_blue_team, last_red_team, last_teams_channel_id, last_teams_message_id
@@ -4288,7 +4627,9 @@ async def restore_queue_snapshot():
         penalties.setup(conn)
         row = conn.execute("SELECT payload FROM bot_queue_state WHERE id = 1").fetchone()
     if row:
+        last_queue_snapshot = row[0]
         state = json.loads(row[0])
+        bot.pending_ready_edits = {item["message"]: item for item in state.get("retired_checks", [])}
         game_number = state.get("game_number", 1)
         match_revision = state.get("revision", 0)
         active_betting_id = state.get("active_betting_id")
@@ -4579,16 +4920,20 @@ async def website_join_queue(discord_id):
             raise web.HTTPForbidden(text="Join the PCL Discord first.")
         except discord.HTTPException:
             raise web.HTTPServiceUnavailable(text="Discord is unavailable.")
-    player = get_player(discord_id)
+    player = await asyncio.to_thread(get_player, discord_id)
     if player is None:
         raise web.HTTPForbidden(text="Complete /signup in Discord first.")
     if not queue_message_id:
         raise web.HTTPConflict(text="There is no active queue. Start one in Discord first.")
     if panel != queue_message_id:
         raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
-    already_joined = discord_id in player_queue or discord_id in waitlist_queue
+    mode = active_queue_type
     try:
-        result = add_to_queue_or_waitlist(discord_id, player, member)
+        player = await asyncio.to_thread(prepare_queue_player, discord_id, player, member)
+        if mode != active_queue_type or panel != queue_message_id or not bot.is_ready():
+            raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
+        already_joined = discord_id in player_queue or discord_id in waitlist_queue
+        result = place_queue_player(discord_id, player)
     except ValueError as exc:
         raise web.HTTPForbidden(text=str(exc))
     if not already_joined:
@@ -7015,6 +7360,9 @@ async def apply_result(ctx, winner: str, *, other=None):
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
         return
+    global last_queue_snapshot
+    if queue_snapshot_restored:
+        last_queue_snapshot = json.dumps(state)
     if other is None:
         committed_match = (teams_id, committed_card)
     else:

@@ -36,7 +36,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.guild = Server()
         self.channel = self.guild.queues
-        self.db = sqlite3.connect(":memory:", factory=SQLiteConnection)
+        self.db = sqlite3.connect(":memory:", check_same_thread=False, factory=SQLiteConnection)
         self.addCleanup(self.db.close)
         self.enterContext(patch("staff_audit.observed", new_callable=AsyncMock))
         self.enterContext(patch("psycopg.connect", side_effect=AssertionError("Live DB access")))

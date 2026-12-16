@@ -112,6 +112,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Members with and without Verified can speak and watch streams in either room. Spectators cannot post, broadcast or use soundboards. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
 - Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
 
+#### 70xrightt-queue-stability-acceptance-01 — Verify queue and draft recovery
+- Status — Live acceptance pending deployment
+- Goal — Confirm Game #3 incident conditions and test the Staff Dashboard recovery controls in isolation.
+- Done when — Verify one current ready panel, disabled older posts, acknowledged captain edits and exactly one match after simultaneous confirmations. Follow the [queue walkthrough](../docs/queue-recovery.md).
+- Notes — Check Railway bot logs and worker overlap around 2026-12-16 21:57 UTC. Preserve the paused rematch branch. No active-game restarts.
+
 #### 70xrightt-queue-recovery-acceptance-01 — Decide queue enforcement policy
 - Status — Feature accepted by the owner on 2026-12-15. Policy decision required.
 - Goal — Agree on the rolling warning, cooldown and mandatory-review schedule. Keep enforcement off by default.
