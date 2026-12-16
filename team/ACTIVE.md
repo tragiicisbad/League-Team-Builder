@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-captain-profiles-01 — Captain statistics on player profiles
+- Owner and branch — @cxal-dev · cxal-dev/cxal-captain-profiles-01
+- Status and last update — In progress · 2026-12-16
+- Scope — Profile presentation and independent lookup recovery in bot.py, profile_card.py, public_player.py, captain_standings.py, website/static/profile.js, profile styles and tests. No rating or matchmaking changes.
+- Handoff — PCL-6ad2cc86. Check own and other profiles, empty records, streaks and unavailable Mayrams data.
