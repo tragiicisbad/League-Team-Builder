@@ -192,15 +192,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Document provider permissions, authentication, rate limits, costs, custom-game gaps and a repeatable association method. Identify fields that cannot be recovered reliably.
 - Notes — Review `riot_integration.py`, `database.py` and website sharing controls. External data and any backfill require separate approval.
 
-## Paused work available for reassignment
-
-#### 70xrightt-devhub-sync-01 — GitHub development reports for PCL DevHub
-- Status — Paused by owner on 2026-12-15 at 90%. Available for reassignment. Claim before resuming. Leave [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131) open pending approval.
-- Goal — Maintain development activity through signed GitHub reports for all three developers.
-- Preserved — [70xrightt-devhub-sync-01](https://github.com/tragiicisbad/League-Team-Builder/tree/70xrightt-devhub-sync-01) at `ba687fe1a34a543e6a296144210fa60b346f611c` includes the reporter, schema, tests and agent instructions. Private Site v6 at `0e292d8b77e0a16743733167b85b2a7d860916f3` was published separately. Retain the independent `devhub-reports-v1` history.
-- Evidence — 580 Python tests, frontend, compilation, diff checks and eight Site tests passed. An isolated Worker imported seven signed reports and PR #131 directly. Production previously accepted five reports and showed 90% using cached PR evidence. The shared GitHub quota blocked the latest production refresh.
-- Done when — Confirm a fresh production sync reads current reports, main, PRs, checks and branch pages without cached PR evidence. Verify independent signed updates by tragiicisbad and cxal-dev, correct attribution, no duplicate cards and catch-up after idle. Preserve human decisions. Obtain final approval before merging and remove this handoff when integrated.
-
 ## Ticket verification follow-up
 
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
