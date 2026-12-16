@@ -79,6 +79,8 @@ def shortcuts(state):
 def digest(state):
     version = ".".join(map(str, release(state)))
     sections = [f"## PCL patch notes · v{version}"]
+    if "season_patch" in state:
+        sections = [f"## PCL Season 2 · Patch Notes v{state['season_patch'] + 1}"]
     labels = ("🚀 Overhauls", "✨ Features", "⚖️ Balance changes", "🛠️ Fixes")
     for kind, label in zip(KINDS, labels):
         lines = [f"• {clean(note)}" for k, note, *_ in state["draft"] if k == kind]
@@ -131,6 +133,8 @@ def change(s, now, action, args, actor):
             if len(digest(dict(s, draft=s[group])).encode("utf-16-le")) > 6400:
                 raise Denied("Shorten the player-facing copy to fit Discord.")
     elif action == "approve" and s["draft"]:
+        if "season_patch" in s:
+            s["season_patch"] += 1
         s["version"] = release(s)
         s["draft"] = []
     else:
@@ -227,27 +231,46 @@ def parse_notes(text):
     raise ValueError("Missing Dev Hour release boundary")
 
 
-def refresh_first_recap(c, guild, s, notes):
-    """One-time correction of the published team recap, without creating a new post."""
-    key = "cxal-auto-releases-01"
-    if key not in s.get("posted_releases", ()) or s.get("team_recap_corrected"):
+FIRST_RECAP = (1515283503657259108, 1520569577770057869, 1582787329582436597)
+SEASON_START = """## PCL Season 2 · Patch Notes v1
+December 14–16
+
+**🎮 Queue & match day**
+• Two games can run at once. After Match Ready, open a second queue with its own voice rooms and result card. Waiting players keep priority.
+• Use the queue buttons to join, ready up and draft. Match Ready shows both teams side by side with ratings and linked Solo/Duo ranks.
+• Spectators can talk and watch streams in either team room. Players stay on their own side.
+• Check #match-history for lineups, the winner and rating changes on one card.
+
+**🪙 Captains Draft**
+• Bidding starts at 20 coins. Raise by 2 or more in even steps. Only the winner pays and the closest eligible PCL rating becomes the other captain.
+• Earn 5 coins per completed rated game and 3 extra for a win. Tap **My coins** during bidding to check your balance.
+• Draft cards link Solo/Duo ranks and show role preferences and assigned lanes. After a restart, the bot can resume picks on the same message.
+
+**🏆 Standings & profiles**
+• Browse the live top ten or find your rank privately. Role boards count only games played in that role.
+• Open **My Profile** for recent form, season records and approved account links. Choose a role under **Synergy & Rivals** to see who you actually faced in lane.
+• Seasonal titles and the Hall of Fame recognize standout players. Community stats and private PCL Wrapped recaps use new season tracking once enabled.
+
+**✅ Registration & ranks**
+• Signup tickets guide you through remaining steps, accept OP.GG links privately and remind you about unfinished steps. Verified players can submit account links too.
+• Master+ verified peak LP can prefill all five role ratings for staff review. Secondary Fill suggestions keep your primary at peak and place other roles two divisions lower.
+• Everyone above Diamond shares the Masters+ Discord role. This does not change your PCL rating.
+• Fixed ticket channel detection and improved recovery when rank sync or verification is interrupted.
+
+**💬 Community**
+• Browse the command directory for examples. Verified players can submit suggestions where enabled. Passed votes appear here with staff decisions.
+• Future patches get their own posts so you can scroll back through the season."""
+
+
+def start_season(c, guild, s, notes):
+    gid, channel, _ = FIRST_RECAP
+    if (guild != gid or s.get("channel") != channel or "season_patch" in s
+            or "cxal-auto-releases-01" not in dict(notes)):
         return
-    changes = dict(notes).get(key)
-    if not changes:
-        return
-    body = digest(dict(version=[0, 0, 0], draft=changes))
-    if not body.startswith("## PCL patch notes · v0.1.0\n") or len(body.encode("utf-16-le")) > 6400:
-        return
-    # Preserve message ID, version, poll posts and manual drafts. The delivery
-    # worker checks the bot author and heading and edits with mentions disabled.
-    c.execute("""UPDATE dev_hour_posts SET body=%s, due=now(), ping=NULL
-                 WHERE guild=%s AND key='digest-0.1.0' AND status='automatic'
-                   AND message IS NOT NULL AND due IS NULL AND body<>%s
-                   AND position('Two games can run at once.' in body)>0
-                 RETURNING message""", (body, guild, body))
-    if c.fetchone():
-        s["team_recap_corrected"] = True
-        s["revision"] += 1
+    enqueue(c, guild, dict(s, role=None), "digest-s2-1", SEASON_START, "automatic", SHORTCUTS)
+    s["season_patch"] = 1
+    s["posted_releases"] = sorted(set(s.get("posted_releases", ())) | {"cxal-auto-releases-01"})
+    s["revision"] += 1
 
 
 def auto_release(c, guild, s, notes):
@@ -263,6 +286,8 @@ def auto_release(c, guild, s, notes):
             s["version"] = release(preview)
             version = ".".join(map(str, s["version"]))
             enqueue(c, guild, s, "digest-" + version, digest(preview), "automatic")
+            if "season_patch" in s:
+                s["season_patch"] += 1
             pending.clear()
 
     for key, changes in notes:
@@ -275,8 +300,6 @@ def auto_release(c, guild, s, notes):
         seen.add(key)
     if pending:
         flush()
-        if "cxal-auto-releases-01" not in s.get("posted_releases", ()):
-            s["team_recap_corrected"] = True
         s["posted_releases"] = sorted(seen)
         s["revision"] += 1
 
@@ -298,7 +321,7 @@ def state(g, action="read", revision=None, actor=None, args=()):
             except (OSError, ValueError) as exc:
                 logging.warning("Dev Hour release file unavailable (%s)", type(exc).__name__)
             else:
-                refresh_first_recap(c, g, s, notes)
+                start_season(c, g, s, notes)
                 auto_release(c, g, s, notes)
         if action not in ("read", "tick"):
             if revision != s["revision"]:
@@ -332,7 +355,7 @@ def claim(g):
             LEFT JOIN suggestion_settings cfg USING(guild)
             WHERE p.guild=%s AND p.due<=now() AND s.state->>'active' IS NOT NULL
               AND (p.key LIKE 'digest-%%' OR cfg.config->>'enabled'='true')
-            ORDER BY due FOR UPDATE OF p SKIP LOCKED LIMIT 1""", (g,)).fetchone()
+            ORDER BY due, (p.key='digest-s2-1') DESC, p.key FOR UPDATE OF p SKIP LOCKED LIMIT 1""", (g,)).fetchone()
         if row:
             c.execute("""UPDATE dev_hour_posts SET attempted=true,attempts=attempts+1,
                        due=now()+interval '3 minutes' WHERE guild=%s AND key=%s""", (g, row["key"]))
