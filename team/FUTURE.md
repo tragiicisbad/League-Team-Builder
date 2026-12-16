@@ -84,12 +84,35 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Queue operations
 
+#### cxal-two-games-acceptance-01 — Verify two games in Discord
+- Status — Planned
+- Goal — Verify both result orders and four separate voice rooms on a dedicated test server.
+- Done when — Run docs/two-games.md with two rosters, complete each game first in turn, retry stale actions, restart, cancel one match and check independent ratings, history and recall. Verify the deployment separately.
+- Notes — PCL-3c7581d7. Run the PostgreSQL lifecycle check in an isolated schema. Coordinate captain auction result hooks with cxal-auction-01.
+
+#### cxal-voice-spectators-acceptance-01 — Talk and watch both team streams in Discord
+- Status — Live acceptance
+- Goal — Verify spectator access in an isolated balanced match and Captains Draft after deployment.
+- Done when — Members with and without Verified can speak and watch streams in either room. Spectators cannot post, broadcast or use soundboards. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
+- Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
+
 #### 70xrightt-queue-recovery-acceptance-01 — Decide queue enforcement policy
 - Status — Feature accepted by the owner on 2026-12-15. Policy decision required.
 - Goal — Agree on the rolling warning, cooldown and mandatory-review schedule. Keep enforcement off by default.
 - Done when — Record the team decision and any separate authorization to enable enforcement. See the [queue walkthrough](../docs/queue-recovery.md).
 
 ### Captains Draft
+
+#### cxal-auction-acceptance-01 — Verify captain bidding in live Discord
+- Status — Live acceptance
+- Goal — Check [auction behavior](../docs/captain-auction.md) on the PCL bot, including balance, shared game isolation and leader notifications.
+- Done when — Staff verify the auction after ready check, check awards and winning charges against both games, and record balance feedback. Keep legacy coins, betting and leaderboard off.
+
+#### cxal-draft-ready-acceptance-01 - Restart during Captains Draft
+- Status - Live acceptance
+- Goal - Keep one draft and one match through a bot restart.
+- Done when - In an isolated guild, ready ten players, restart mid-pick, during role assignment and after one confirmation. Reopen private menus. Verify the same post resumes with no extra check, one match starts and a changed roster requires fresh consent.
+- Notes - Check Railway restart timestamps against the reported incident. Deployment unverified.
 
 #### 70xrightt-draft-eligibility-01 — Evaluate captain availability and eligibility
 - Status — Proposed investigation.
@@ -168,3 +191,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Identify permitted external match data that can supplement existing PCL records while preserving the bot's authoritative match results.
 - Done when — Document provider permissions, authentication, rate limits, costs, custom-game gaps and a repeatable association method. Identify fields that cannot be recovered reliably.
 - Notes — Review `riot_integration.py`, `database.py` and website sharing controls. External data and any backfill require separate approval.
+
+## Ticket verification follow-up
+
+#### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
+- Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
+- Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.

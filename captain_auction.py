@@ -1,0 +1,253 @@
+"""Opt-in PCL captain auction. Only a finished match moves coins.
+
+The leader's reservation belongs to the exclusive ready roster, then travels
+with the drafted player in the existing game snapshot. No debit to refund on
+outbid, staff excuse, cancellation or abandoned recovery.
+"""
+import asyncio
+import copy
+import logging
+import math
+import os
+import random
+import time
+
+import discord
+import pcl_ui
+
+
+# Only this service/environment pair participates in the PCL live trial.
+# Railway identifiers are routing metadata, not credentials.
+LIVE_SERVICE = "5efa954f-8741-41f3-8c42-713dd90f8c16"
+LIVE_ENVIRONMENT = "38e525fd-1664-4fab-9c23-845ce92e9633"
+
+
+def enabled():
+    override = os.getenv("PCL_CAPTAIN_AUCTIONS")
+    if override is not None:
+        return override.strip() == "1"
+    return (os.getenv("RAILWAY_SERVICE_ID") == LIVE_SERVICE
+            and os.getenv("RAILWAY_ENVIRONMENT_ID") == LIVE_ENVIRONMENT)
+
+
+def setup(connect):
+    with connect() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS pcl_captain_coins (
+            guild BIGINT NOT NULL, game BIGINT NOT NULL, player BIGINT NOT NULL,
+            earned SMALLINT NOT NULL CHECK (earned IN (5,8)),
+            spent BIGINT NOT NULL CHECK (spent=0 OR (spent>=20 AND spent%2=0)),
+            PRIMARY KEY (guild,game,player))""")
+        db.execute("CREATE INDEX IF NOT EXISTS pcl_wallet ON pcl_captain_coins(guild,player)")
+
+
+def balance(db, guild, player):
+    return int(db.execute("SELECT COALESCE(SUM(earned-spent),0) FROM pcl_captain_coins "
+                          "WHERE guild=%s AND player=%s", (guild, player)).fetchone()[0])
+
+
+def wallet(guild, player):
+    from database import connect
+    with connect() as db:
+        return balance(db, guild, player)
+
+
+def settle(db, guild, game, roster, winners):
+    # Called inside the official result transaction under its advisory lock.
+    for p in roster:
+        uid = p["discord_id"]
+        db.execute("""INSERT INTO pcl_captain_coins(guild,game,player,earned,spent)
+            VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                   (guild, game, uid, 8 if uid in winners else 5, p.get("captain_price", 0)))
+
+
+def begin():
+    now = time.time()
+    return dict(end=now+30, limit=now+60, bids=[], closed=False)
+
+
+def live(draft):
+    return bool(draft.auction and not draft.auction["closed"])
+
+
+def leader(a):
+    return a["bids"][-1] if a and a["bids"] else (None, 0)
+
+
+def offer(a, uid, amount, funds, now):
+    previous, price = leader(a)
+    if a["closed"] or now >= a["end"]:
+        raise ValueError("Bidding has closed.")
+    if previous == uid:
+        raise ValueError("You already lead this auction.")
+    minimum = price + 2 if price else 20
+    if type(amount) is not int or amount < minimum or amount % 2:
+        raise ValueError(f"Bid an even amount of at least {minimum} coins.")
+    if funds < amount:
+        raise ValueError(f"You have {funds} coins available.")
+    a["bids"] = a["bids"][-3:] + [[uid, amount]]
+    a["end"] = min(a["limit"], max(a["end"], now+5))
+    return previous
+
+
+def pair(d):
+    winner, _ = leader(d.auction)
+    eligible = [u for u in d.eligibility_order if u not in d.excused]
+    if winner is None or winner in d.excused:
+        d.captains = eligible[:2]
+    else:
+        def gap(u):
+            return abs(d.roster[u]["rating"] - d.roster[winner]["rating"])
+        others = [u for u in eligible if u != winner]
+        nearest = min(map(gap, others))
+        d.captains = [winner, random.choice([u for u in others if gap(u) == nearest])]
+    d.teams = [[u] for u in d.captains]
+
+
+def restore(d, a):
+    if a is None:
+        return True
+    try:
+        if (type(a["closed"]) is not bool or not 0 <= a["limit"]-a["end"] <= 30
+                or not 0 < a["end"] <= a["limit"] <= time.time()+61
+                or len(a["bids"]) > 4 or not enabled() and not a["closed"]
+                or not a["closed"] and (d.started or d.priority_captain is not None or d.excused)):
+            return False
+        last = 18
+        for uid, amount in a["bids"]:
+            if uid not in d.roster or type(amount) is not int or amount <= last or amount%2:
+                return False
+            last = amount
+        winner, _ = leader(a)
+        if a["closed"] and winner is not None and winner not in d.excused and winner not in d.captains:
+            return False
+    except (KeyError, ValueError, TypeError, IndexError):
+        return False
+    d.auction = copy.deepcopy(a)
+    return True
+
+
+def panel(d):
+    a = d.auction
+    uid, price = leader(a)
+    high = f"<@{uid}> • **{price} coins**" if price else "No bids yet"
+    minimum = price+2 if price else 20
+    embed = discord.Embed(title="Captain auction", color=0xF7CB72,
+        description=f"{high}\nNext bid **{minimum}+** in steps of 2  •  Ends <t:{math.ceil(a['end'])}:R>\n"
+                    "The winner faces the closest eligible PCL rating. No bids? The two lowest captain.")
+    if price:
+        embed.add_field(name="Recent bids", value="\n".join(
+            f"<@{u}>  ·  {v}" for u,v in reversed(a["bids"])))
+    embed.set_footer(text="Public bids • Final 5 seconds extend up to 60 seconds total • Only the winner pays")
+    return embed
+
+
+class Custom(discord.ui.Modal, title="Public captain bid"):
+    amount = discord.ui.TextInput(label="Total coins, even amounts only", max_length=18)
+
+    def __init__(self, draft):
+        super().__init__(timeout=60)
+        self.draft = draft
+
+    async def on_submit(self, interaction):
+        raw = self.amount.value.strip()
+        if not raw.isascii() or not raw.isdecimal():
+            return await interaction.response.send_message("Enter a whole number.", ephemeral=True)
+        await submit(self.draft, interaction, int(raw))
+
+
+async def redraw(d, content):
+    embed = await d.embed()
+    if d.is_finished() or not d.auction_current():
+        raise ValueError("This roster has changed.")
+    with d.replacing_controls():
+        d.refresh_controls()
+        await d.message.edit(**pcl_ui.card(split=True, content=content, embed=embed,
+            view=d, edit=True, allowed_mentions=discord.AllowedMentions.none()))
+
+
+async def submit(d, i, amount):
+    await i.response.defer(ephemeral=True, thinking=True)
+    uid = i.user.id
+    notify = None
+    async with d.mutex:
+        if not await d.valid(i):
+            return
+        try:
+            if uid not in d.roster or uid in d.excused or not live(d):
+                raise ValueError("Only eligible players in this live auction can participate.")
+            funds = await asyncio.to_thread(wallet, d.channel.guild.id, uid)
+            if not await d.valid(i):
+                return
+            if amount is None:
+                high, price = leader(d.auction)
+                held = price if high == uid else 0
+                return await i.followup.send(f"{funds-held} available • {held} reserved. "
+                    "Completed game +5, win +3 extra.", ephemeral=True)
+            before = copy.deepcopy(d.auction)
+            previous = offer(d.auction, uid, amount, funds, time.time())
+            try:
+                await redraw(d, "Live captain bidding")
+            except BaseException:
+                d.auction = before
+                raise
+            d.checkpoint()
+            notify = d.channel.guild.get_member(previous) if previous is not None else None
+            reply = f"Leading at {amount} coins. Your bid is reserved until outbid or canceled."
+        except ValueError as exc:
+            reply = str(exc)
+        except Exception:
+            logging.exception("Auction interaction failed")
+            reply = "Could not confirm the bid. Check the current auction."
+    await i.followup.send(reply, ephemeral=True)
+    if notify:
+        try:
+            await notify.send(f"Outbid at {amount} coins. Your reservation was released. {d.message.jump_url}")
+        except discord.HTTPException:
+            pass
+
+
+def controls(d):
+    _, price = leader(d.auction)
+    def add(label, amount):
+        button = discord.ui.Button(label=label, style=discord.ButtonStyle.primary
+                                   if amount else discord.ButtonStyle.secondary)
+
+        async def callback(i):
+            if amount == "custom":
+                return await i.response.send_modal(Custom(d))
+            # Send the absolute price displayed on this button, never reprice a stale click.
+            await submit(d, i, amount)
+
+        button.callback = callback
+        d.add_item(button)
+
+    if price:
+        for step in (2, 10, 20):
+            add(f"+{step} ({price+step})", price+step)
+    else:
+        add("Bid 20", 20)
+    add("Custom bid", "custom")
+    add("My coins", None)
+
+
+async def close_at_deadline(d):
+    while live(d) and not d.is_finished() and d.auction_current():
+        await asyncio.sleep(max(0, d.auction["end"] - time.time()))
+        async with d.mutex:
+            if not live(d) or not d.auction_current() or d.is_finished():
+                return
+            if time.time() < d.auction["end"]:
+                continue
+            old = d.captains, d.teams
+            d.auction["closed"] = True
+            pair(d)
+            try:
+                await redraw(d, d.setup_content())
+            except Exception:
+                d.captains, d.teams = old
+                d.auction["closed"] = False
+                logging.exception("Retrying auction close")
+            else:
+                d.checkpoint()
+                return
+        await asyncio.sleep(2)

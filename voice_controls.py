@@ -44,7 +44,8 @@ def describe(cfg):
     return (
         f"General · {channel('general')}\nCategory · {channel('category')}\nVerified · {verified}\n"
         f"Staff log · {channel('log')}\n{' + '.join(modes) or 'No modes'}\n"
-        f"Move {cfg['delay']}s · Recall {cfg['recall']}s"
+        f"Move {cfg['delay']}s · Recall {cfg['recall']}s\n"
+        "Spectators · All server members outside the match can talk and watch streams."
     )
 
 
@@ -180,6 +181,11 @@ def people(g, ids):
     return ", ".join(names) or "None"
 
 
+def game_label(game):
+    number = game.get("game_number")
+    return f"Game {number} · {game['id']}" if number in (1, 2) else f"Game {game['id']}"
+
+
 def detail(g, game):
     lines = [("Captains Draft" if game["mode"] == "captains" else "Balanced") + " · " + timing(game)]
     if game.get("test_mode"):
@@ -216,7 +222,7 @@ async def perform(page, i, game, action):
         result = await svc.act(page.guild, page.actor, i.id, action, game["id"], game["revision"], auth)
     except (Issue, store.Busy) as exc:
         raise Denied(str(exc)) from None
-    await management(home(page), i, status=result)
+    await management(home(page), i, target=game["id"], status=result)
 
 
 async def reset(page, i, game):
@@ -225,8 +231,9 @@ async def reset(page, i, game):
     ids = " · ".join(f"<#{v}>" for v in game["rooms"].values())
     confirm.embed = card(
         "Confirm emergency cleanup",
-        f"Game {game['id']} · {ids or 'Pending creation'}\n"
-        f"Return everyone to <#{game['cfg']['general']}>. Delete only empty managed channels. "
+        f"{game_label(game)} · {ids or 'Pending creation'}\n"
+        f"Return occupants to <#{game['cfg']['general']}>. Spectators without access will disconnect. "
+        "Delete only empty managed channels. "
         "This ends voice management for this game.",
     )
     confirm.button("Confirm cleanup", lambda j: perform(confirm, j, game, "reset"), 0, danger=True)
@@ -251,21 +258,30 @@ async def management(page, i, target=None, status=None):
         child.embed = card("Voice diagnostics", describe(cfg) + "\n\n" + diagnostics(svc, page.guild, cfg))
         child.embed.add_field(
             name="Access",
-            value="Owners and Administrators bypass team restrictions. Staff spectators may speak.",
+            value=(
+                "Any server member outside the match can talk and watch streams in either team room. "
+                "Owners and Administrators bypass team restrictions."
+            ),
         )
         child.button("Voice management", child.refresh, 0)
         await child.show(j)
 
     if games:
-        game = next((r for r in games if r["id"] == target), games[0])
-        page.embed.add_field(name=f"Game {game['id']}", value=detail(page.guild, game))
-        if len(games) > 1:
+        game = next((r for r in games if r["id"] == target), None)
+        if target is None and not svc.multiple:
+            game = games[0]
+        if svc.multiple or not game:
             page.select(
                 "Open lobby",
-                {v["id"]: str(v["id"]) + " · " + timing(v) for v in games[:25]},
+                {v["id"]: game_label(v) + " · " + timing(v) for v in games[:25]},
                 lambda j, key: management(home(page), j, int(key)),
                 0,
             )
+        if not game:
+            page.embed.add_field(name="Select a game", value="Choose a lobby before using voice controls.")
+        else:
+            page.refresh = lambda j: management(home(page), j, target=game["id"])
+            page.embed.add_field(name=game_label(game), value=detail(page.guild, game))
 
         async def choose(j, key):
             if key == "reset":
@@ -278,7 +294,7 @@ async def management(page, i, target=None, status=None):
                     raise Denied("Confirm valid destinations through setup first.")
                 confirm.embed = card(
                     "Confirm voice destinations",
-                    f"Game {game['id']} · replace this lobby’s settings with:\n"
+                    f"{game_label(game)} · replace this lobby’s settings with:\n"
                     + describe(cfg)
                     + "\nExisting deadlines are unchanged.",
                 )
@@ -294,7 +310,8 @@ async def management(page, i, target=None, status=None):
             elif key in ACTIONS:
                 await perform(page, j, game, key)
 
-        page.select("Voice controls", ACTIONS, choose, 1)
+        if game:
+            page.select("Voice controls", ACTIONS, choose, 1)
     else:
         page.embed.add_field(name="Configuration", value=describe(cfg))
     page.button("Configuration", lambda j: setup(page, j), 2)
@@ -342,7 +359,10 @@ def register(bot, app):
             admin = name in ("vcsetup", "resetvc")
 
             async def auth():
-                return await dashboard.authorize(ctx.guild, ctx.author.id, admin)
+                member = await dashboard.authorize(ctx.guild, ctx.author.id, admin)
+                if name in ("move", "recall", "repairvc") and svc.multiple:
+                    raise Denied("Select an open game through !vclobby.")
+                return member
 
             try:
                 await auth()
@@ -379,7 +399,7 @@ def register(bot, app):
                 async def open_page():
                     if name == "vcsetup":
                         await setup(page, i)
-                    elif name == "resetvc" and len(svc.games) == 1:
+                    elif name == "resetvc" and len(svc.games) == 1 and not svc.multiple:
                         await reset(page, i, next(iter(svc.games.values())))
                     else:
                         await management(page, i)

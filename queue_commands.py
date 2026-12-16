@@ -14,6 +14,16 @@ from ticket_activity import record_event
 
 ERRORS = (ValueError, discord.HTTPException, psycopg.Error, OSError)
 ACTIONS = {"forgive": "Strike forgiven", "clear": "Cooldown removed", "resolve": "Queue review resolved"}
+ACTIVE_GAME_NOTICE = "You're playing in another match. Wait for its result before joining this queue."
+
+
+def in_game(game, uid):
+    """A saved match reserves its roster, never the waitlist. JSON stringifies player keys."""
+    if not game:
+        return False
+    players = game.get("players", {})
+    return (uid in players or str(uid) in players
+            or any(p["discord_id"] == uid for side in ("blue", "red") for p in game.get(side, ())))
 
 
 def now():

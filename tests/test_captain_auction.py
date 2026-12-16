@@ -1,0 +1,154 @@
+import asyncio
+import json
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch, AsyncMock
+
+import captain_auction as auction
+import draft_recovery
+import test_captains
+
+
+class Auction(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.a = auction.begin()
+        self.now = self.a["end"]-30
+
+    def test_rules(self):
+        for n in (0, 18, 21, 22.0, True, 100):
+            with self.assertRaises(ValueError):
+                auction.offer(self.a, 1, n, 50, self.now)
+        auction.offer(self.a, 1, 20, 20, self.now)
+        for uid, amount in [(1, 22), (2, 21), (2, 20)]:
+            with self.assertRaises(ValueError):
+                auction.offer(self.a, uid, amount, 50, self.now)
+        self.assertEqual(auction.offer(self.a, 2, 22, 22, self.now), 1)
+
+    def test_deadlines_and_history(self):
+        for n in range(8):
+            auction.offer(self.a, n, 20+n*2, 50, self.a["end"]-1)
+        self.assertEqual(self.a["end"], self.now+60)
+        self.assertEqual(len(self.a["bids"]), 4)
+        with self.assertRaises(ValueError):
+            auction.offer(self.a, 9, 40, 100, self.now+60)
+
+    async def draft(self):
+        self.fixture = test_captains.CaptainsTests()
+        self.ns = self.fixture.draft_namespace()
+        self.ns['is_admin_member'] = lambda user: user.id == 99
+        d = await self.fixture.make_draft(self.ns, self.fixture.draft_channel())
+        self.ns['captain_draft'] = d
+        self.addCleanup(d.stop)
+        d.auction = self.a
+        d.message.jump_url = 'draft'
+        d.refresh_controls()
+        return d
+
+    async def test_pair_and_staff_excuse(self):
+        d = await self.draft()
+        auction.offer(self.a, 9, 20, 20, self.now)
+        self.a['end'] = time.time()-1
+        await auction.close_at_deadline(d)
+        self.assertEqual(d.captains, [9,8])
+        await d.children[1].callback(self.fixture.interaction(99))
+        self.assertEqual(d.captains, [9,7])
+        await d.children[0].callback(self.fixture.interaction(99))
+        self.assertEqual(d.captains, [0,1])
+        self.assertIn(9, d.excused)
+
+    async def test_equal_gap(self):
+        d = await self.draft()
+        auction.offer(self.a, 5, 20, 20, self.now)
+        with patch.object(auction.random, 'choice', return_value=6) as choose:
+            auction.pair(d)
+            choose.assert_called_once_with([4,6])
+        self.assertEqual(d.captains, [5,6])
+
+    async def test_empty_and_isolation(self):
+        d = await self.draft()
+        other = auction.begin()
+        auction.offer(other, 8, 20, 20, self.now)
+        d.auction["end"] = time.time()-1
+        await auction.close_at_deadline(d)
+        self.assertEqual(d.captains, [0,1])
+        self.assertFalse(other['closed'])
+
+    async def test_concurrent_clicks_and_outbid(self):
+        d = await self.draft()
+        dm = AsyncMock()
+        d.channel.guild.get_member.return_value = SimpleNamespace(send=dm)
+        click = d.children[0].callback
+        with patch.object(auction, 'wallet', return_value=50):
+            await asyncio.gather(*(click(self.fixture.interaction(uid)) for uid in (6,7)))
+            self.assertEqual(len(self.a['bids']), 1)
+            self.assertEqual(d.children[0].label, '+2 (22)')
+            await d.children[0].callback(self.fixture.interaction(8))
+            dm.assert_awaited_once()
+            self.assertEqual(auction.leader(self.a), [8,22])
+            wallet = self.fixture.interaction(8)
+            await d.children[-1].callback(wallet)
+            self.assertIn("28 available", wallet.followup.send.call_args.args[0])
+
+    async def test_invalid_roster_and_cancellation(self):
+        d = await self.draft()
+        await d.children[0].callback(self.fixture.interaction(12))
+        self.ns["captain_draft"] = None
+        await d.children[0].callback(self.fixture.interaction(6))
+        self.assertFalse(self.a["bids"])
+        d.message.edit.assert_not_awaited()
+
+    async def test_failed_edit(self):
+        d = await self.draft()
+        d.message.edit.side_effect = OSError()
+        with patch.object(auction, 'wallet', return_value=50), self.assertLogs(level='ERROR'):
+            await d.children[0].callback(self.fixture.interaction(4))
+        self.assertEqual(auction.leader(d.auction), (None,0))
+        self.assertEqual(d.children[0].label, 'Bid 20')
+
+    async def test_restart(self):
+        d = await self.draft()
+        auction.offer(self.a, 9, 20, 20, self.now)
+        data = json.loads(json.dumps(draft_recovery.checkpoint(d, 123, False)))
+        d.auction = None
+        with patch.object(auction, 'enabled', return_value=True):
+            self.assertTrue(draft_recovery.restore(d, data, 123, False, self.ns['ROLES']))
+            self.assertEqual(d.auction, self.a)
+            data["auction"]["bids"] = [[13,24]]
+            self.assertFalse(draft_recovery.restore(d, data, 123, False, self.ns['ROLES']))
+
+    async def test_opt_in(self):
+        d = await self.draft()
+        d.auction = None
+        with patch.dict('os.environ', {'PCL_CAPTAIN_AUCTIONS':'0'}):
+            d.open_auction()
+            self.assertIsNone(d.auction)
+        with patch.dict('os.environ', {'PCL_CAPTAIN_AUCTIONS':'1'}):
+            self.ns["queue_test_mode"] = True
+            d.open_auction()
+            self.assertIsNone(d.auction)
+            self.ns["queue_test_mode"] = False
+            d.open_auction()
+            self.assertTrue(auction.live(d))
+
+    def test_live_trial_requires_both_identifiers(self):
+        with patch.dict("os.environ", {}, clear=True) as env:
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_SERVICE_ID"] = auction.LIVE_SERVICE
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_ENVIRONMENT_ID"] = "preview"
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_ENVIRONMENT_ID"] = auction.LIVE_ENVIRONMENT
+            self.assertTrue(auction.enabled())
+            env["RAILWAY_SERVICE_ID"] = "different-service"
+            self.assertFalse(auction.enabled())
+
+    def test_live_trial_respects_explicit_off(self):
+        live = dict(RAILWAY_SERVICE_ID=auction.LIVE_SERVICE,
+                    RAILWAY_ENVIRONMENT_ID=auction.LIVE_ENVIRONMENT)
+        with patch.dict("os.environ", live, clear=True) as env:
+            for value in ("0", "", "false", "invalid"):
+                env["PCL_CAPTAIN_AUCTIONS"] = value
+                self.assertFalse(auction.enabled())
+            env["PCL_CAPTAIN_AUCTIONS"] = "1"
+            self.assertTrue(auction.enabled())

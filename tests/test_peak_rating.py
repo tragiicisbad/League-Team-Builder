@@ -60,11 +60,25 @@ class PeakRatingTests(unittest.TestCase):
                 result = calculate_peak_proposal(42, {'primary_role': 'Top', 'secondary_role': 'Mid'}, tier, lp=lp)
                 self.assertEqual(result.minimum_rating, 2800)
                 self.assertEqual(result.peak_rating, rating)
-                self.assertEqual(result.lanes, ())
-                self.assertIn('Master+ deductions', result.review_reasons[0])
+                base = min(rating, 4800)
+                other = max(2800, base - 400)
+                self.assertEqual([lane.rating for lane in result.lanes],
+                                 [base, other, max(2800, base - 200), other, other])
+                self.assertTrue(all(lane.rank == "Master" for lane in result.lanes))
+                self.assertIn('Master+', result.review_reasons[0])
         for invalid in (-1, None, '200', True, 2.5):
             with self.assertRaises(ValueError):
                 master_bracket(invalid)
+
+    def test_master_fill_and_invalid_preferences(self):
+        player = dict(primary_role="Mid", secondary_role="Fill", avoided_role="Support")
+        result = calculate_peak_proposal(42, player, "Master", lp=429)
+        self.assertEqual([lane.rating for lane in result.lanes], [3000, 3000, 3200, 3000, 3000])
+        for invalid in (None, {}, dict(player, primary_role="Fill"), dict(player, forced_fill_secondary=True),
+                        dict(player, secondary_role="Mid"), dict(player, avoided_role="Mid")):
+            proposal = calculate_peak_proposal(42, invalid, "Master", lp=429)
+            self.assertFalse(proposal.lanes)
+            self.assertTrue(proposal.review_reasons)
 
     def test_ambiguous_preferences_require_manual_review(self):
         valid = {'primary_role': 'Top', 'secondary_role': 'Mid'}

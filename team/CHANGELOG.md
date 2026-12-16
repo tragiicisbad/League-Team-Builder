@@ -10,6 +10,48 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-live-bids-01 — PCL captain bidding live test
+- By — @cxal-dev • cxal-dev/cxal-live-bids-01
+- Changed — The PCL bot service in its production environment defaults to captain bidding. Explicit PCL_CAPTAIN_AUCTIONS settings take priority. No balance grants, legacy coins or betting changes.
+- Verified — 652 local tests passed, including service and environment separation and the explicit off switch. Discord acceptance pending.
+- Follow-up — cxal-auction-acceptance-01.
+
+## 2026-12-15 — cxal-two-games-01 — Two simultaneous games (PCL-3c7581d7)
+- By — @cxal-dev • Codex
+- Changed — After Match Ready, reopen the menu for a second signup. Keep the first match, waitlist order, four numbered team rooms, result cards, swaps and betting independent. Staff can reply to a specific match card to select it. Reject cross-game players and stale controls. Restore both matches from the existing snapshot.
+- Verified — 634 discovery tests passed including 25 command directory checks. Static website JavaScript syntax and frontend smoke tests passed. The deployed site uses static files. The reference React build was skipped because npm is unavailable. No local PostgreSQL server, production Discord games or Railway deployment were used for acceptance.
+- Follow-up — cxal-two-games-acceptance-01. Keep Riot tournament codes single-game and check captain auction integration separately.
+
+## 2026-12-15 — cxal-auction-01 — Opt-in captain auctions (PCL-87b7d95b)
+- By — @cxal-dev • cxal-dev/cxal-auction-01
+- Changed — Live 20-coin auctions in steps of 2, closest eligible rating, private wallet, draft recovery and result-linked earnings. Default off. See [setup and acceptance](../docs/captain-auction.md).
+- Verified — 650 tests passed with PR #141, including six cross-game auction tests. Frontend build passed. PostgreSQL 16 single-user checks covered duplicate settlement, correction and rollback. No live Discord or Railway checks.
+- Follow-up — cxal-auction-acceptance-01.
+
+## 2026-12-15 — cxal-spectator-talk-01 — Let spectators talk in team rooms (PCL-75191f30)
+- By — @cxal-dev • Codex
+- Changed — Spectators can speak in either active team room using voice activity or push-to-talk. Opposing players stay blocked. Spectator broadcasting, chat and soundboards stay disabled.
+- Verified — All 586 tests passed, including 25 voice tests covering room upgrades, repairs, substitutions and cleanup. Live microphone testing pending.
+- Follow-up — cxal-voice-spectators-acceptance-01.
+
+## 2026-12-15 — cxal-voice-spectators-01 — Watch team voice streams (PCL-75191f30)
+- By — @cxal-dev • Codex
+- Changed — Members outside a match can listen and watch either team without Verified. Opposing players stay blocked. Closing rooms disconnect spectators who cannot enter General, while player failures still retry.
+- Verified — 585 tests passed, including 24 voice lobby and 25 command directory tests. Live Discord acceptance pending.
+- Follow-up — cxal-voice-spectators-acceptance-01.
+
+## 2026-12-15 - cxal-draft-ready-01 - Resume a published Captains Draft
+- By - @cxal-dev / Codex
+- Changed - Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
+- Verified - 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
+- Follow-up - cxal-draft-ready-acceptance-01.
+
+## 2026-12-15 — cxal-ticket-peak-01 — Master+ peak LP autofill (PCL-06e930c8)
+- By — @cxal-dev • Codex
+- Changed — Prefill all five editable role ratings from confirmed Master+ peak LP. Preserve review, the Master floor, existing ticket evidence checks and manual handling for ambiguous roles.
+- Verified — 579 unit tests passed including 25 directory checks, Master 429 LP modal, bracket boundaries, Secondary Fill and sandbox review. No live player changes.
+- Follow-up — cxal-ticket-peak-acceptance-01 for isolated Discord verification after deployment.
+
 ## 2026-12-15 — 70xrightt-suggestion-alerts-01 — Staff suggestion notifications
 - By — @70xrightt • Codex • 60d5d6b
 - Changed — New private review cards mention the configured Admin and Moderator roles once. Diagnostics identify blocked roles. Repairs and subsequent edits remain silent.

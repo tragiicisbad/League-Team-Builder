@@ -8,6 +8,10 @@ Every full replacement roster gets a new message, identity and five-minute windo
 
 A voluntary departure invalidates that check, preserves the remaining roster and fills vacancies. A reset, interrupted publication, lost Discord connection, missing check post or unreliable button delivery cannot produce penalties. An interrupted check is replaced after connectivity recovers. Test queues bypass automatic checks. Captains Draft starts only after unanimous confirmation and keeps its established captain policy.
 
+Once all ten confirm, the completed timer leaves the queue before the bot posts the draft. The bot saves the latest published draft in the existing queue snapshot. After a restart, the same eligible roster can continue on the original Discord message within the remaining 15-minute draft window. Picks, published role assignments and the first team confirmation survive. Captains should reopen **Assign Roles** for a new private menu. Restarting does not extend the deadline.
+
+If the lineup changes, the draft expires, or the bot cannot recover the post, normal queue rules apply. A full eligible lineup must confirm again. Drafts created before this change have no saved draft state.
+
 ## Persistence and rollout
 
 Run one bot worker for the shared queue. PostgreSQL startup reuses bot_queue_state and ticket_activity. The text snapshot now preserves insertion order and records test mode and the ready generation, mode, roster, confirmations, message and deadline. Earlier sorted snapshots cannot reveal their original signup order. Finish any existing game before the approved rollout. Do not clear historic tables.
