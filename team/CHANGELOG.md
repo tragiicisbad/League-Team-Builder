@@ -6,9 +6,23 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## YYYY-MM-DD — task-id — Short title
 - By — @username • PR or commit if available
 - Changed — What users or developers can now do
+- Public — One player-facing sentence per line, or skip for internal or disabled features. Without this line the title is announced.
 - Verified — Checks run and results, including anything untested
 - Follow-up — Future task ID or none
 ```
+
+## 2026-12-16 — cxal-auto-releases-01 — Automatic Dev Hour updates
+- By — @cxal-dev • Codex
+- Changed — Announce newly deployed features from the bundled changelog. Preserve private staff notes and poll delivery.
+- Public — Two games can run at once. After Match Ready, open a second queue with its own team voice rooms and result post.
+- Public — Captains Draft now opens with a 20-coin minimum bid. Raise by 2 or more in even steps. The winner faces the closest eligible PCL rating.
+- Public — Earn 5 coins per completed rated game, plus 3 for a win. Only the winning bidder pays. Check My coins during bidding.
+- Public — Spectators can watch streams and talk in either team room. Players still cannot enter the opposing room.
+- Public — A bot restart can now resume Captains Draft on the original message with picks and role assignments intact.
+- Public — Master+ signup tickets can prefill editable ratings for all five roles using verified peak LP.
+- Public — Dev Hour now posts new feature updates when they go live. Staff can still add extra notes to the weekly recap.
+- Verified — 673 tests passed, including 18 Dev Hour tests for deployment detection, duplicate prevention, delivery recovery and existing poll and approval paths.
+- Follow-up — cxal-dev-hour-acceptance-01.
 
 ## 2026-12-16 — 70xrightt-masters-role-01 — Shared Masters+ Discord role
 - By — @70xrightt • Codex

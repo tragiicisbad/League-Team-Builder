@@ -213,3 +213,76 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "state", return_value=(db.defaults(), None)), patch.object(db, "claim") as claim:
             await ui.process(self.guild)
         claim.assert_not_called()
+
+
+class LiveReleaseTests(unittest.TestCase):
+    boundary = "## 2026-12-16 — 70xrightt-masters-role-01 — Prior release\n"
+
+    def notes(self, block):
+        return db.parse_notes("## 2026-12-17 — new-feature-01 — Team stats (PCL-1234)\n"
+                              "- By — @cxal-dev\n- Changed — Internal engineering details\n"
+                              + block + "\n" + self.boundary)
+
+    def test_real_catchup_once(self):
+        s = config()
+        notes = db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8"))
+        notes = [entry for entry in notes if entry[0] == "cxal-auto-releases-01"]
+        c = Mock()
+        db.auto_release(c, 12, s, notes)
+        db.auto_release(c, 12, s, notes)
+        c.execute.assert_called_once()
+        args = c.execute.call_args.args[1]
+        self.assertEqual(args[1], "digest-0.1.0")
+        self.assertIn("20-coin", args[3])
+        self.assertIn("Two games", args[3])
+        self.assertNotIn("Internal", args[3])
+
+    def test_manual_draft_preserved_and_next_release(self):
+        s = config()
+        note(s)
+        db.advance(s, NOW + timedelta(days=8))
+        before = list(s["draft"])
+        c = Mock()
+        notes = self.notes("- Public — Choose a lane to see your stats.")
+        db.auto_release(c, 1, s, notes)
+        self.assertEqual(before, s["draft"])
+        self.assertIn("Choose a lane", c.execute.call_args.args[1][3])
+        self.assertNotIn("Role records", c.execute.call_args.args[1][3])
+        db.auto_release(c, 1, s, notes + (("another-01", (("Fix", "Fix queue", "PCL"),)),))
+        self.assertEqual(c.execute.call_args.args[1][1], "digest-0.1.1")
+        self.assertNotIn("Choose a lane", c.execute.call_args.args[1][3])
+
+    def test_title_fallback_and_no_leaks(self):
+        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats", "cxal-dev"))
+        for text in ["skip", "send @everyone", "<@123>", "https://example.org", "x"*181]:
+            self.assertFalse(self.notes("- Public — " + text))
+        with self.assertRaises(ValueError):
+            db.parse_notes("No rollout boundary")
+
+    def test_no_delivery_while_disabled(self):
+        c = Mock()
+        db.auto_release(c, 1, db.defaults(), self.notes(""))
+        c.execute.assert_not_called()
+
+    def test_split_missed_releases(self):
+        c, s = Mock(), config()
+        notes = [(str(i), (("Feature", "x"*180, "PCL"),)) for i in range(40)]
+        db.auto_release(c, 1, s, notes)
+        self.assertGreater(c.execute.call_count, 1)
+        self.assertEqual(len(s["posted_releases"]), 40)
+        for call in c.execute.call_args_list:
+            self.assertLessEqual(len(call.args[1][3].encode("utf-16-le")), 6400)
+
+    def test_only_production_main(self):
+        self.addCleanup(db.deployed_notes.cache_clear)
+        with patch.dict(db.os.environ, {}, clear=True) as env:
+            db.deployed_notes.cache_clear()
+            self.assertFalse(db.deployed_notes())
+            env.update(RAILWAY_SERVICE_ID="5efa954f-8741-41f3-8c42-713dd90f8c16",
+                       RAILWAY_ENVIRONMENT_ID="38e525fd-1664-4fab-9c23-845ce92e9633",
+                       RAILWAY_GIT_BRANCH="preview")
+            db.deployed_notes.cache_clear()
+            self.assertFalse(db.deployed_notes())
+            env["RAILWAY_GIT_BRANCH"] = "main"
+            db.deployed_notes.cache_clear()
+            self.assertTrue(db.deployed_notes())

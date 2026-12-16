@@ -1,4 +1,9 @@
 """Weekly draft state and durable Discord delivery, scoped to one guild."""
+import logging
+import os
+import re
+from functools import lru_cache
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -169,6 +174,90 @@ def poll_updates(c, g, s):
             enqueue(c, g, s, f"poll-{row['num']}", body, row["status"])
 
 
+
+# This file ships with the running bot. No GitHub token, network poll or webhook.
+# Never publish commit bodies, test output or private dashboard text.
+@lru_cache(maxsize=1)
+def deployed_notes():
+    if (os.getenv("RAILWAY_SERVICE_ID") != "5efa954f-8741-41f3-8c42-713dd90f8c16"
+            or os.getenv("RAILWAY_ENVIRONMENT_ID") != "38e525fd-1664-4fab-9c23-845ce92e9633"
+            or os.getenv("RAILWAY_GIT_BRANCH", "main") != "main"):
+        return ()
+    return parse_notes((Path(__file__).parent / "team" / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+
+def parse_notes(text):
+    """Read newest-first changelog entries above the last pre-rollout release."""
+    entries = []
+    for block in re.split(r"(?m)^## (?=\d{4}-\d\d-\d\d )", text)[1:]:
+        header, _, body = block.partition("\n")
+        parts = re.split(r"\s+(?:—|–|-)\s+", header, maxsplit=2)
+        if len(parts) != 3:
+            continue
+        _, key, title = parts
+        if key == "70xrightt-masters-role-01":
+            return tuple(reversed(entries))
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{3,100}", key):
+            continue
+        title = re.sub(r"\s*\(PCL-[a-zA-Z0-9]+\)", "", title).strip()
+        public = re.findall(r"(?im)^- Public\s+[—–-]\s+([^\n]+)", body)
+        changed = re.search(r"(?im)^- Changed\s+[—–-]\s+([^\n]+)", body)
+        if not public and not changed:
+            continue
+        if public:
+            if any(x.strip().lower() == "skip" for x in public):
+                continue
+            copy = [x.strip() for x in public]
+        else:
+            # Only the public heading is safe by default. Never expose engineering prose.
+            if re.search(r"(?i)\b(staff|admin|internal|devhub|chore|refactor|diagnostics?|"
+                         r"tests?|ci|dependencies|documentation|database|migration|reporting|private)\b", title):
+                continue
+            if re.search(r"(?i)\b(disabled by default|default off|not enabled|not live|staging only|"
+                         r"behind a flag|disabled pending)\b", changed.group(1)):
+                continue
+            copy = [title]
+        if any(not line or len(line) > 180 or re.search(
+                r"(?i)https?://|www\.|@|[<>]|\d{15,}|\b(token|password|secret|credential|api.key)\b",
+                line) for line in copy):
+            continue
+        author = re.search(r"(?im)^- By\s+[—–-]\s+@([\w-]{1,39})\b", body)
+        credit = author.group(1) if author else "PCL"
+        kind = "Fix" if re.search(r"(?i)\b(fix|fixes|repair|restore)\b", title) else "Feature"
+        entries.append((key, tuple((kind, line, credit) for line in copy)))
+    # A missing history boundary must never replay the historic changelog.
+    raise ValueError("Missing Dev Hour release boundary")
+
+
+def auto_release(c, guild, s, notes):
+    """Under the settings row lock, commit seen IDs, version and outbox together."""
+    if not s["active"] or not notes:
+        return
+    seen = set(s.get("posted_releases", []))
+    pending = []
+
+    def flush():
+        if pending:
+            preview = dict(s, draft=pending)
+            s["version"] = release(preview)
+            version = ".".join(map(str, s["version"]))
+            enqueue(c, guild, s, "digest-" + version, digest(preview), "automatic")
+            pending.clear()
+
+    for key, changes in notes:
+        if key in seen:
+            continue
+        for change_line in changes:
+            if len(digest(dict(s, draft=pending+[change_line])).encode("utf-16-le")) > 6400:
+                flush()
+            pending.append(change_line)
+        seen.add(key)
+    if pending:
+        flush()
+        s["posted_releases"] = sorted(seen)
+        s["revision"] += 1
+
+
 def state(g, action="read", revision=None, actor=None, args=()):
     with tx() as c:
         if action != "tick":
@@ -180,6 +269,13 @@ def state(g, action="read", revision=None, actor=None, args=()):
         old = s["revision"]
         now = datetime.now(timezone.utc)
         advance(s, now)
+        if action == "tick" and s["active"]:
+            try:
+                notes = deployed_notes()
+            except (OSError, ValueError) as exc:
+                logging.warning("Dev Hour release file unavailable (%s)", type(exc).__name__)
+            else:
+                auto_release(c, g, s, notes)
         if action not in ("read", "tick"):
             if revision != s["revision"]:
                 raise Denied("This preview changed. Refresh before continuing.")
