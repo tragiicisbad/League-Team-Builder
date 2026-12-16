@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-season-notes-01 — Season 2 patch history
+- By — @cxal-dev
+- Changed — Publish a single Season 2 recap with shortcuts. Confirm delivery before retiring the original announcement. Assign each later release a new number and preserve previous posts.
+- Public — skip
+- Verified — 22 Dev Hour tests passed including ownership checks, one-time enqueue and consecutive releases.
+- Follow-up — cxal-dev-hour-acceptance-01 for Discord verification.
+
 ## 2026-12-16 — cxal-recap-repair-01 — Verify the original shared recap
 - By — @cxal-dev
 - Changed — Reconcile the original embed against the deployed release using the existing edit-only path and ownership checks.
