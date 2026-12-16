@@ -9,9 +9,17 @@ def render(row):
     stats = ratings.pop() if ratings and isinstance(ratings[-1], dict) else None
     captain = ""
     if stats:
-        rate_label = f" · {stats['rate']}% WR" if stats["games"] else ""
-        captain = (f"<h2>Captain MMR</h2><div><b>{stats['rating']:,}</b>"
-                   f"<span>{stats['wins']}W · {stats['losses']}L{rate_label}</span></div>")
+        captain = f"<h2>Captain Stats</h2><div>Captain MMR<b>{stats['rating']:,}</b></div>"
+        if stats["games"]:
+            streak = stats["streak"]
+            run = f"{abs(streak)}{'W' if streak > 0 else 'L'}" if streak else "—"
+            captain += (
+                f"<div>{stats['games']} GP · {stats['wins']}W / {stats['losses']}L"
+                f"<b>{stats['rate']}% WR</b></div>"
+                f"<div>Change {stats['rating'] - 1000:+,}<b>Streak {run}</b></div>"
+            )
+        else:
+            captain += "<p>No drafts yet</p>"
     player = escape(name or "Player")
     rate = f"{wins/(wins+losses):.0%}" if wins+losses else "—"
     roles = "".join(

@@ -4851,6 +4851,8 @@ async def send_analytics(ctx, view):
 
 
 async def build_player_analytics(member, player, actor_id, *, initial="Overview"):
+    import logging
+    import captain_standings
     from profile_card import ProfileCard
     from seasonal_title_discord import profile_text
     lazy = initial in ("Synergy & Rivals", "Seasonal Titles")
@@ -4866,8 +4868,6 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
     except (psycopg.Error, RuntimeError):
         url = None
     honours = None if initial == "Seasonal Titles" else await profile_text(member.id, getattr(member, "guild", None))
-    import captain_standings
-    import logging
     try:
         player = dict(player, captain=await asyncio.to_thread(captain_standings.profile, member.id))
     except Exception:
