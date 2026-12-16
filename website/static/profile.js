@@ -151,6 +151,7 @@
   search.addEventListener('input',filterPlayers); playerSelect.addEventListener('change',showPlayer);
   async function modRequest(body) {
     if (modBusy) return;
+    if (body?.action === 'cancel' || body?.action === 'remove') body.queue_id = modData?.queue?.queue_id;
     modBusy = true;
     modDialog.querySelectorAll('button').forEach(b=>{if (b !== modClose) b.disabled = true;});
     try {
@@ -269,7 +270,7 @@
     const s = queueState;
     queueButton.hidden = !!(s?.queued || s?.waitlist_position);
     leaveButton.hidden = !(s?.queued || s?.waitlist_position);
-    queueButton.disabled = actionBusy || (!!account?.authenticated && (!s || !s.signed_up || !s.active));
+    queueButton.disabled = actionBusy || (!!account?.authenticated && (!s || !s.signed_up || !s.active || s.in_other_game));
     leaveButton.disabled = actionBusy || !!(s?.queued && s.locked);
     readyButton.hidden = !s?.ready_check;
     readyButton.disabled = actionBusy || !!s?.confirmed;
@@ -287,7 +288,7 @@
       readyDialog.showModal();
       playReadySound();
     }
-    statusLine.textContent = !account?.authenticated ? 'Sign in to join the queue.' : !s ? 'Queue connection unavailable. Retrying...' : !s.signed_up ? 'Complete /signup in Discord to join.' : s.ready_check ? (s.confirmed ? 'You are ready.' : 'Your lobby is ready. Confirm below.') + timer : s.queued ? (s.locked ? 'You are in the game.' : "You're queued.") + timer : s.waitlist_position ? 'Waitlist position: ' + s.waitlist_position + timer : !s.active ? 'No active queue. Start one in Discord.' : 'You can join the queue.' + timer;
+    statusLine.textContent = !account?.authenticated ? 'Sign in to join the queue.' : !s ? 'Queue connection unavailable. Retrying...' : !s.signed_up ? 'Complete /signup in Discord to join.' : s.in_other_game ? 'Your match is still in progress. Wait for its result before joining another queue.' : s.ready_check ? (s.confirmed ? 'You are ready.' : 'Your lobby is ready. Confirm below.') + timer : s.queued ? (s.locked ? 'You are in the game.' : "You're queued.") + timer : s.waitlist_position ? 'Waitlist position: ' + s.waitlist_position + timer : !s.active ? 'No active queue. Start one in Discord.' : 'You can join the queue.' + timer;
     if (account?.authenticated && s?.queue_notice) statusLine.textContent += " " + s.queue_notice;
     document.querySelectorAll('.queue-user').forEach(row => row.classList.remove('is-current-player'));
     const lists = document.querySelectorAll('#queue-display .queue-list');
