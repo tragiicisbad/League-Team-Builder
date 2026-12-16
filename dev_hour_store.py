@@ -197,6 +197,20 @@ def deployed_notes():
     return parse_notes((Path(__file__).parent / "team" / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
+# Only these public display names may leave the changelog's By field.
+DISCORD_CREDITS = {
+    "cxal-dev": "cxal",
+    "tragiicisbad": "tragiic",
+    "70xrightt": "70xrightt",
+}
+
+
+def developer_credit(body):
+    author = re.search(r"(?im)^- By[ \t]+[—–-][ \t]+@([a-z0-9-]+)(?=\s|$)", body)
+    name = DISCORD_CREDITS.get(author[1].lower()) if author else None
+    return f" — Developed by {name}" if name else ""
+
+
 def parse_notes(text):
     """Read newest-first changelog entries above the last pre-rollout release."""
     entries = []
@@ -233,7 +247,8 @@ def parse_notes(text):
                 line) for line in copy):
             continue
         kind = "Fix" if re.search(r"(?i)\b(fix|fixes|repair|restore)\b", title) else "Feature"
-        entries.append((key, tuple((kind, line) for line in copy)))
+        credit = developer_credit(body)
+        entries.append((key, tuple((kind, line + credit) for line in copy)))
     # A missing history boundary must never replay the historic changelog.
     raise ValueError("Missing Dev Hour release boundary")
 

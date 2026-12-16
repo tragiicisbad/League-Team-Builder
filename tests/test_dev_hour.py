@@ -272,7 +272,7 @@ class LiveReleaseTests(unittest.TestCase):
         self.assertNotIn("Choose a lane", c.execute.call_args.args[1][3])
 
     def test_title_fallback_and_no_leaks(self):
-        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats"))
+        self.assertEqual(self.notes("")[0][1][0], ("Feature", "Team stats — Developed by cxal"))
         for text in ["skip", "send @everyone", "<@123>", "https://example.org", "x"*181]:
             self.assertFalse(self.notes("- Public — " + text))
         with self.assertRaises(ValueError):
@@ -306,7 +306,7 @@ class LiveReleaseTests(unittest.TestCase):
             db.deployed_notes.cache_clear()
             self.assertTrue(db.deployed_notes())
 
-    def test_all_three_developers_and_no_public_credits(self):
+    def test_automatic_changes_credit_discord_names(self):
         blocks = []
         for task, user, note in [("cxal-feature", "cxal-dev", "Captain bidding"),
                                  ("john-tickets", "tragiicisbad", "Signup tickets"),
@@ -316,10 +316,24 @@ class LiveReleaseTests(unittest.TestCase):
         db.auto_release(c, 123, state, db.parse_notes("".join(blocks) + self.boundary))
         c.execute.assert_called_once()
         body = c.execute.call_args.args[1][3]
-        for note in ("Captain bidding", "Signup tickets", "Shared rank role"):
-            self.assertEqual(body.count(note), 1)
-        for user in ("cxal-dev", "70xrightt", "tragiicisbad"):
-            self.assertNotIn(user, body)
+        for note, name in [("Captain bidding", "cxal"), ("Signup tickets", "tragiic"),
+                           ("Shared rank role", "70xrightt")]:
+            self.assertEqual(body.count(f"{note} — Developed by {name}"), 1)
+        for text in ("cxal-dev", "tragiicisbad", "@"):
+            self.assertNotIn(text, body)
+
+    def test_only_recognized_author_gets_credit(self):
+        header = "## 2026-12-17 — cxal-new-01 — Update\n"
+        lines = "- Public - First\n- Public - Second\n"
+        for by in ("", "- By - @unknown", "- By - @cxal-dev-extra",
+                   "- By - @unknown / @cxal-dev", "- By - @everyone"):
+            notes = db.parse_notes(header + by + "\n" + lines + self.boundary)
+            self.assertEqual(notes[0][1], (("Feature", "First"), ("Feature", "Second")))
+        by = "- By - @TRAGIICISBAD • private metadata @everyone\n"
+        notes = db.parse_notes(header + by + lines + self.boundary)
+        self.assertEqual(notes[0][1], tuple(
+            ("Feature", f"{line} — Developed by tragiic") for line in ("First", "Second")
+        ))
 
     def test_manual_credits_stay_private(self):
         s = config()

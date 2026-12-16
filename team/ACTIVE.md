@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## 70xrightt-dev-hour-credits-01 — Automatic Dev Hour credits
-- Owner and branch — @70xrightt • 70xrightt-dev-hour-credits-01
-- Status and last update — In progress • 2026-12-16
-- Scope — dev_hour_store.py, tests/test_dev_hour.py and docs/dev-hour.md. Credit known authors on new automatic changes.
-- Handoff — Verify display names, privacy and release batching.
