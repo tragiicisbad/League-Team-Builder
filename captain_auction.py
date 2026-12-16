@@ -34,9 +34,18 @@ def setup(connect):
     with connect() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_captain_coins (
             guild BIGINT NOT NULL, game BIGINT NOT NULL, player BIGINT NOT NULL,
-            earned SMALLINT NOT NULL CHECK (earned IN (5,8)),
+            earned SMALLINT NOT NULL CHECK (earned IN (2,4,5,8)),
             spent BIGINT NOT NULL CHECK (spent=0 OR (spent>=20 AND spent%2=0)),
             PRIMARY KEY (guild,game,player))""")
+        # Upgrade the original generated constraint once. Existing ledger rows stay intact.
+        if hasattr(db, "info"):  # PostgreSQL catalog migration for existing ledgers
+            db.execute("""DO $$ BEGIN
+                IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='pcl_captain_coins'::regclass
+                               AND conname='pcl_coin_reward_range') THEN
+                    ALTER TABLE pcl_captain_coins DROP CONSTRAINT IF EXISTS pcl_captain_coins_earned_check,
+                        ADD CONSTRAINT pcl_coin_reward_range CHECK (earned IN (2,4,5,8));
+                END IF;
+            END $$""")
         db.execute("CREATE INDEX IF NOT EXISTS pcl_wallet ON pcl_captain_coins(guild,player)")
 
 
@@ -55,9 +64,11 @@ def settle(db, guild, game, roster, winners):
     # Called inside the official result transaction under its advisory lock.
     for p in roster:
         uid = p["discord_id"]
+        reward = 8 if uid in winners else 5
+        replay = bool(p.get("series_id"))
         db.execute("""INSERT INTO pcl_captain_coins(guild,game,player,earned,spent)
             VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                   (guild, game, uid, 8 if uid in winners else 5, p.get("captain_price", 0)))
+                   (guild, game, uid, reward // 2 if replay else reward, 0 if replay else p.get("captain_price", 0)))
 
 
 def begin():

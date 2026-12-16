@@ -30,6 +30,8 @@ def build(match, queue, blue, red, role_emoji, role_name, *, mayram=False, testi
     mode = f"{queue} · Test" if testing else queue
     card = discord.Embed(title="🏆 PCL | Match Result", colour=pcl_ui.TEAL,
                          description=f"Match #{match} • {mode} • <t:{timestamp}:f>")
+    if blue and blue[0].get("series_label") and not winner:
+        card.description += "\n" + blue[0]["series_label"]
     for side, icon, team in (("blue", "🔵", blue), ("red", "🔴", red)):
         heading = f"{icon} {side.title()} Team"
         if winner == side:
@@ -54,17 +56,22 @@ def completed(message, marker):
     return any(c["type"] == 10 and c.get("id") == credit for c in pcl_ui.walk(pcl_ui.components(message)))
 
 
-def payload(embed, controller, *, marker, edit):
+def payload(embed, controller, *, marker, edit, series=None):
     """One container with nested persistent controls. Also accepts legacy pending results."""
     root, header = pcl_ui.identity(marker)
     view = ui.LayoutView(timeout=None)
     box = ui.Container(accent_colour=pcl_ui.TEAL, id=root)
     view.add_item(box)
     box.add_item(ui.TextDisplay(f"## {embed.title}\n{embed.description or ''}".rstrip(), id=header))
+    reserve = 0
+    if series:
+        import rematch_discord
+        text = rematch_discord.summary(series)
+        reserve = len(text)
     for index, field in enumerate(embed.fields):
         section = f"### {field.name}\n{field.value}"
         # Never let optional promotion or waitlist notes crowd out either team or credit.
-        if index >= 2 and view.content_length() + len(section) + len(embed.footer.text or "") > 3950:
+        if index >= 2 and view.content_length() + len(section) + len(embed.footer.text or "") > 3950 - reserve:
             continue
         if index < 2:
             box.add_item(ui.Separator())
@@ -77,6 +84,11 @@ def payload(embed, controller, *, marker, edit):
         box.add_item(ui.Separator())
         credit, _ = pcl_ui.identity(marker + " completed")
         box.add_item(ui.TextDisplay(f"-# {embed.footer.text}", id=credit))
+    if series:
+        box.add_item(ui.Separator())
+        box.add_item(ui.TextDisplay(text))
+        if series["state"] == "offer":
+            box.add_item(ui.ActionRow(*(rematch_discord.Choice(series["token"], yes) for yes in (True,False))))
     view.stop()  # MatchResultView owns dispatch across edits and restarts.
     result = dict(view=view, allowed_mentions=pcl_ui.NONE)
     if edit:

@@ -19,6 +19,10 @@ import interactive_board
 import leaderboard_post
 import voice_controls
 import sys
+import rematch_discord
+import rematch_store
+
+rematch_service = None
 import itertools
 import json
 import copy
@@ -161,11 +165,12 @@ def in_active_game(uid):
             or (queue_locked and any(p["discord_id"] == uid for p in last_blue_team + last_red_team)))
 
 
-def queue_eligibility(player):
+def queue_eligibility(player, mode=None):
+    mode = mode or active_queue_type
     rating = player["rating"]
-    if active_queue_type == "emerald" and rating >= RANK_RATINGS["Diamond IV"]:
+    if mode == "emerald" and rating >= RANK_RATINGS["Diamond IV"]:
         return "This queue is for Emerald and below (PCL rating below Diamond IV)."
-    if active_queue_type == "diamond" and rating < RANK_RATINGS["Diamond IV"]:
+    if mode == "diamond" and rating < RANK_RATINGS["Diamond IV"]:
         return "This queue is for Diamond and up (PCL rating Diamond IV or higher)."
     return None
 WINRATE_CHANNEL_NAME = "winrates"
@@ -1289,9 +1294,13 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None, 
         number = other["game_number"]
         betting_id = other.get("active_betting_id")
     embed = discord.Embed(title=f"{heading} | {title} • Game #{number}", description=description, color=color)
-    embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
+    label = teams[0][0].get("series_label") if teams[0] else None
+    if label:
+        embed.description = "\n".join(filter(None, (description, label)))
+    footer = history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108))
+    embed.set_footer(text=footer.split("\n")[-1] if label else footer)
     if mode == "mayram":
-        embed.description = "Separate Mayrams ratings • No lane assignments"
+        embed.description = "Separate Mayrams ratings • No lane assignments" + ("\n" + label if label else "")
         totals = [sum(p["rating"] for p in team) for team in teams]
         match_ready.columns(embed, totals, *(
             [f"{match_ready.player_label(p)}\n**{p['rating']:,}**" for p in team] for team in teams
@@ -1355,6 +1364,10 @@ def build_match_history_teams_embed(*, winner=None, actor=None, changes=None, ot
         role_emoji, role_display_name, mayram=mode == "mayram", testing=game.get("test_mode", queue_test_mode),
         winner=winner, actor=actor, changes=changes,
     )
+
+
+def match_guild_id():
+    return membership_guild_id() or 1515283503657259108
 
 
 def history_footer(guild):
@@ -1428,7 +1441,8 @@ async def flush_results(guild):
         if not match_posts.allowed(guild, channel):
             break
         try:
-            await match_posts.render(channel, int(match),
+            render = rematch_service.deliver if globals().get('rematch_service') else match_posts.render
+            await render(channel, int(match),
                 item["message"] if item["channel"] == channel.id else None,
                 discord.Embed.from_dict(item["embed"]))
         except (discord.HTTPException, ValueError, OSError) as exc:
@@ -1571,6 +1585,9 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     if user_id in waitlist_queue:
         return "waitlist"
 
+    if globals().get("rematch_service"):
+        rematch_store.transaction(rematch_store.conflict, match_guild_id(), user_id)
+        rematch_service.wake.set()
     if queue_locked:
         waitlist_queue[user_id] = player
         return "waitlist_locked"
@@ -2668,6 +2685,8 @@ async def open_second_queue(channel, queue_type):
             raise
         restart_queue_expire_task()
     await update_queue_message()
+    if not other_game.get("message_id"):
+        return panel
     try:
         old = await channel.fetch_message(other_game["message_id"])
         if old.author.id == bot.user.id:
@@ -3045,6 +3064,8 @@ class ReadyControls(discord.ui.View):
                 else:
                     await website_leave_queue(uid)
                     text = "You left the queue. The remaining players keep their positions."
+            elif not current and globals().get("rematch_service"):
+                text = await rematch_service.vote(i, accept)
         except asyncio.CancelledError:
             if current:
                 check["uncertain"] = True
@@ -3076,7 +3097,8 @@ def ready_check_embed(check, title="Ready Check"):
     size = len(check["roster"])
     clock = f"Closes {pcl_ui.relative(check['deadline'])}" if check["deadline"] else "Preparing check…"
     done = title != "Ready Check"
-    embed = discord.Embed(title=f"{queue_heading()} | {title} • Game #{check.get('game_number', 1)}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
+    heading = f"{QUEUE_TYPES[check['mode']]} Rematch" if check.get("rematch") else queue_heading()
+    embed = discord.Embed(title=f"{heading} | {title} • Game #{check.get('game_number', 1)}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
         description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
                     + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE leaves the queue."))
     for state, label in ((False, "Waiting"), (True, "Confirmed")):
@@ -3944,6 +3966,11 @@ async def on_ready():
         captain_auction.setup(connect)
     mayram_ratings.setup()
     riot.setup()
+    global rematch_service
+    if rematch_service is None:
+        rematch_service = rematch_discord.Service(sys.modules[__name__])
+        bot.rematches = rematch_service
+        bot.add_dynamic_items(rematch_discord.Choice)
     start_native_tickets()
     start_membership_monitor()
     opgg_submission_service.start()
@@ -3965,6 +3992,7 @@ async def on_ready():
     bot.voice_service.start()
     await ensure_queue_launcher()
     await restore_match_result_buttons()
+    rematch_service.start()
 
     if SYNC_SLASH_COMMANDS:
         try:
@@ -4324,7 +4352,7 @@ async def restore_queue_snapshot():
                 bot.voice_service.result(voice_game)
                 voice_game = None
             await finish_match(guild, discord.Embed.from_dict(committed))
-    elif not queue_message_id and queue_channel_id and (player_queue or waitlist_queue):
+    elif not queue_locked and not queue_message_id and queue_channel_id and (player_queue or waitlist_queue):
         channel = bot.get_channel(queue_channel_id)
         if channel:
             await create_queue_message(channel, replace_existing=False)
@@ -6627,6 +6655,9 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match
         return
 
     other, post, first, second = matches[0]
+    if first[3].get("series_id"):
+        await ctx.send("Rematches keep their original teams and roles.")
+        return
     if ((last_result_rollback or {}).get("last_teams_message_id") == post
             or (committed_match and committed_match[0] == post) or (other or {}).get("committed_result")):
         await ctx.send("A result is already being recorded for this match.")
@@ -6846,12 +6877,14 @@ async def apply_result(ctx, winner: str, *, other=None):
         await finish_match(ctx.guild, embed, **scope)
         return True
 
+    series = (rematch_discord.options(sys.modules[__name__], ctx, other, teams_id, mode, blue, red, winner)
+              if globals().get("rematch_service") else None)
     if mode == "mayram":
         try:
             changes = mayram_ratings.record(teams_id,
                 [p["discord_id"] for p in blue], [p["discord_id"] for p in red],
                 winner, calculate_streak_rating_change, guild=ctx.guild.id,
-                community_roster=blue + red, actor=actor)
+                community_roster=blue + red, actor=actor, **({"series": series} if series else {}))
         except ValueError as exc:
             await ctx.send(str(exc))
             return False
@@ -6922,6 +6955,8 @@ async def apply_result(ctx, winner: str, *, other=None):
             result_message_id=teams_id or pending_rollback["last_match_history_message_id"],
         )
         if saved_match_id is not None:
+            if series:
+                rematch_store.record(conn, **series)
             import captain_auction as auction
             if auction.enabled() or any("captain_price" in p for p in lobby_players):
                 auction.settle(conn, ctx.guild.id, saved_match_id, lobby_players,
@@ -7071,6 +7106,8 @@ async def rollback_latest(ctx):
             (rollback_data["match_id"], rollback_data["last_teams_message_id"] or
              rollback_data["last_match_history_message_id"])).rowcount == 1
         if deleted_match:
+            if globals().get("rematch_service"):
+                rematch_store.rollback(conn, ctx.guild.id, rollback_data["last_teams_message_id"])
             import community_store
             if rollback_data.get("captain_coins"):
                 conn.execute("DELETE FROM pcl_captain_coins WHERE guild=%s AND game=%s",

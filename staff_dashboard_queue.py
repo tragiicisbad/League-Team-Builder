@@ -160,6 +160,8 @@ async def queue(page, i):
                     page.button("Start ready check", lambda j: request(j, "Start ready check"), 1)
     if waiting:
         page.button("Waitlist", waitlist, 2)
+    import rematch_discord
+    page.button("Rematches", lambda j: rematch_discord.manage(page, j), 2)
     for name in ("Matches", "Moderation", "Voice Management"):
         page.button(name, lambda j, name=name: page.service.open(j, page.guild, name), 2)
     await page.show(i)
