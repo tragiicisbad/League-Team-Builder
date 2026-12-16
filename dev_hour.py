@@ -151,6 +151,8 @@ async def dashboard(p, i):
         text += f"\nRetrying {problem['key']} ({problem['error']}). Check channel and role access."
     if s["draft"]:
         text += "\n\n**Private preview**\n" + db.digest(s)
+        credits = dict.fromkeys(db.clean(item[2]) for item in s["draft"])
+        text += "\n\n**Staff only · credits** " + ", ".join(credits)
         if actions := db.shortcuts(s):
             text += "\n**Buttons** · " + " · ".join(db.SHORTCUTS[key] for key in actions)
     else:
@@ -186,7 +188,7 @@ async def dashboard(p, i):
 
     def fields(item):
         return [("Overhaul, Feature, Balance or Fix", item[0]), ("Player-facing change", item[1]),
-                ("Developer credits (max 40)", item[2]),
+                ("Private developer credits (max 40)", item[2]),
                 ("Try buttons: leaderboard, profile, rivals?", ", ".join(item[4]) if len(item) > 4 else "")]
 
     async def add(j, *values):

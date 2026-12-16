@@ -81,7 +81,7 @@ def digest(state):
     sections = [f"## PCL patch notes · v{version}"]
     labels = ("🚀 Overhauls", "✨ Features", "⚖️ Balance changes", "🛠️ Fixes")
     for kind, label in zip(KINDS, labels):
-        lines = [f"• {clean(note)} — {clean(dev)}" for k, note, dev, *_ in state["draft"] if k == kind]
+        lines = [f"• {clean(note)}" for k, note, *_ in state["draft"] if k == kind]
         if lines:
             sections.append(f"**{label}**\n" + "\n".join(lines))
     return "\n\n".join(sections)
@@ -221,12 +221,33 @@ def parse_notes(text):
                 r"(?i)https?://|www\.|@|[<>]|\d{15,}|\b(token|password|secret|credential|api.key)\b",
                 line) for line in copy):
             continue
-        author = re.search(r"(?im)^- By\s+[—–-]\s+@([\w-]{1,39})\b", body)
-        credit = author.group(1) if author else "PCL"
         kind = "Fix" if re.search(r"(?i)\b(fix|fixes|repair|restore)\b", title) else "Feature"
-        entries.append((key, tuple((kind, line, credit) for line in copy)))
+        entries.append((key, tuple((kind, line) for line in copy)))
     # A missing history boundary must never replay the historic changelog.
     raise ValueError("Missing Dev Hour release boundary")
+
+
+def refresh_first_recap(c, guild, s, notes):
+    """One-time correction of the published team recap, without creating a new post."""
+    key = "cxal-auto-releases-01"
+    if key not in s.get("posted_releases", ()) or s.get("team_recap_corrected"):
+        return
+    changes = dict(notes).get(key)
+    if not changes:
+        return
+    body = digest(dict(version=[0, 0, 0], draft=changes))
+    if not body.startswith("## PCL patch notes · v0.1.0\n") or len(body.encode("utf-16-le")) > 6400:
+        return
+    # Preserve message ID, version, poll posts and manual drafts. The delivery
+    # worker checks the bot author and heading and edits with mentions disabled.
+    c.execute("""UPDATE dev_hour_posts SET body=%s, due=now(), ping=NULL
+                 WHERE guild=%s AND key='digest-0.1.0' AND status='automatic'
+                   AND message IS NOT NULL AND due IS NULL AND body<>%s
+                   AND position('Two games can run at once.' in body)>0
+                 RETURNING message""", (body, guild, body))
+    if c.fetchone():
+        s["team_recap_corrected"] = True
+        s["revision"] += 1
 
 
 def auto_release(c, guild, s, notes):
@@ -254,6 +275,8 @@ def auto_release(c, guild, s, notes):
         seen.add(key)
     if pending:
         flush()
+        if "cxal-auto-releases-01" not in s.get("posted_releases", ()):
+            s["team_recap_corrected"] = True
         s["posted_releases"] = sorted(seen)
         s["revision"] += 1
 
@@ -275,6 +298,7 @@ def state(g, action="read", revision=None, actor=None, args=()):
             except (OSError, ValueError) as exc:
                 logging.warning("Dev Hour release file unavailable (%s)", type(exc).__name__)
             else:
+                refresh_first_recap(c, g, s, notes)
                 auto_release(c, g, s, notes)
         if action not in ("read", "tick"):
             if revision != s["revision"]:

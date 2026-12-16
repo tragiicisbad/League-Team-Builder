@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-team-notes-01 — Shared Dev Hour recap
+- By — @cxal-dev
+- Changed — Include updates contributed by all three developers without public bylines. Correct the first release in place.
+- Public — skip
+- Verified — 676 tests passed including 21 Dev Hour tests covering all three contributors, private credits, scoped correction and duplicate handling.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
 ## 2026-12-16 — cxal-auto-releases-01 — Automatic Dev Hour updates
 - By — @cxal-dev • Codex
 - Changed — Announce newly deployed features from the bundled changelog. Preserve private staff notes and poll delivery.
@@ -20,6 +27,10 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — Spectators can watch streams and talk in either team room. Players still cannot enter the opposing room.
 - Public — A bot restart can now resume Captains Draft on the original message with picks and role assignments intact.
 - Public — Master+ signup tickets can prefill editable ratings for all five roles using verified peak LP.
+- Public — Match Ready puts Blue and Red side by side so you can compare ratings and open Solo/Duo profiles from one card.
+- Public — Verified members can submit community suggestions. When a vote passes, Dev Hour shows the result and tracks the admin decision.
+- Public — Players above Diamond now share the Masters+ Discord role. Your PCL rating stays the same.
+- Public — Signup tickets can find the right channel again when Discord returns an unfamiliar channel type.
 - Public — Dev Hour now posts new feature updates when they go live. Staff can still add extra notes to the weekly recap.
 - Verified — 673 tests passed, including 18 Dev Hour tests for deployment detection, duplicate prevention, delivery recovery and existing poll and approval paths.
 - Follow-up — cxal-dev-hour-acceptance-01.
