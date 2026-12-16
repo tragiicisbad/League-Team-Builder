@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## 70xrightt-dev-hour-panels-01 — Rolling Dev Hour patch panels
+- Owner and branch — @70xrightt • 70xrightt-dev-hour-panels-01
+- Status and last update — In progress • 2026-12-16
+- Scope — dev_hour_store.py, dev_hour.py, Dev Hour tests and docs. Reuse automatic patch panels up to capacity and handle existing season history.
+- Handoff — Check ownership, capacity, retry safety and preserved credits.
