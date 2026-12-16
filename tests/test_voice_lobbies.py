@@ -1,7 +1,9 @@
 """Fictional guild, real discord.py parsing, permission resolution, routing and movement HTTP payloads."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from copy import deepcopy
+import json
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -630,9 +632,12 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.g._voice_states[106].channel.id, 62)
 
     async def test_public_endpoint_omits_managed_and_uncommitted_channels(self):
-        await self.step()
-        f = self.f
-        f.join(12, 61)
+        f, pair = self.f, self.concurrent()
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        self.assertEqual(len(f.svc.managed), 4)
+        f.join(12, pair.records[888]["rooms"]["blue"])
+        f.join(11, pair.records[889]["rooms"]["red"])
         f.bot.get_guild = lambda gid: self.g
         ns = dict(
             discord=discord,
@@ -647,6 +652,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         )
         ns["membership_guild_id"] = lambda: 42
         load_bot(ns, "website_voice_channels")
+        f.svc.loaded = False
         self.assertIsNone(ns["website_voice_channels"]())
         f.svc.loaded = True
         for managed in (True, False):
@@ -685,16 +691,17 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         )
         load_bot(ns, "generate_teams", "record_tournament_result", "resolve_tournament_result")
         await ns["generate_teams"](ctx)
-        self.assertEqual(ns["voice_game"], f.q["voice"])
+        self.assertEqual(ns["voice_game"], dict(f.q["voice"], game_number=1))
         caps = NS(
             captains=[101, 106],
             confirmed=[True, True],
             roster=players,
             assignments=[dict(zip(ns["ROLES"], ids)) for ids in (range(101, 106), range(106, 111))],
         )
-        ns.update(active_queue_type="captains", captain_draft=caps, queue_locked=False)
+        ns.update(active_queue_type="captains", captain_draft=caps, queue_locked=False, game_number=2)
         await ns["generate_teams"](ctx, caps)
         self.assertEqual(ns["voice_game"]["captains"], [101, 106])
+        self.assertEqual(ns["voice_game"]["game_number"], 2)
         game = dict(
             code="fiction",
             status="pending",
@@ -723,12 +730,14 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         await ns["resolve_tournament_result"](game, "blue", "fictional")
         ns["apply_result"].assert_awaited_once()
 
-    async def test_two_active_games_do_not_share_rooms_or_timers(self):
+    def concurrent(self):
+        """Persist the signup and both voice records across fresh worker instances."""
         f = self.f
-        from contextlib import asynccontextmanager
-
+        first = f.q
+        first["game_number"] = 1
         second = deepcopy(f.q)
-        second["voice"]["id"] = second["teams_message"] = 889
+        second.update(game_number=2, teams_message=889, queue_type="captains")
+        second["voice"].update(id=889, mode="captains", captains=[201, 206], game_number=2)
         for side in access.SIDES:
             for p in second[side]:
                 uid = p["discord_id"] + 100
@@ -736,26 +745,214 @@ class Voice(unittest.IsolatedAsyncioTestCase):
                 self.g._add_member(
                     discord.Member(data=Server.member(uid, [43]), state=self.g._state, guild=self.g)
                 )
-        f.svc.sources[889] = lambda: second
+        blank = dict(voice=None, locked=False, teams_message=None, queue_type="open", blue=[], red=[])
+
+        def activate(primary, other=None):
+            f.q = primary
+            f.app.voice_game = primary["voice"]
+            f.app.queue_locked = primary["locked"]
+            f.app.last_teams_message_id = primary["teams_message"]
+            f.app.active_queue_type = primary["queue_type"]
+            f.app.last_blue_team, f.app.last_red_team = primary["blue"], primary["red"]
+            f.app.other_game = other
+            f.svc.checkpoint(primary["voice"], primary["locked"], primary["teams_message"])
+
+        records = {}
+
+        def save(game):
+            f.save(game)
+            records[game["id"]] = deepcopy(game)
+
+        def insert(game):
+            self.assertNotIn(game["id"], records)
+            records[game["id"]] = deepcopy(game)
+            return True
+
+        def queue():
+            return json.loads(json.dumps(dict(f.q, other_game=f.app.other_game)))
+
         f.db.config = AsyncMock(return_value=f.cfg)
-        f.db.games = AsyncMock(return_value=[])
-        f.db.queue = AsyncMock(return_value=f.q)
-        f.db.insert = AsyncMock(return_value=True)
+        f.db.games = AsyncMock(
+            side_effect=lambda: [deepcopy(r) for r in records.values() if r["phase"] != "completed"]
+        )
+        f.db.queue = AsyncMock(side_effect=queue)
+        f.db.insert = AsyncMock(side_effect=insert)
+        f.db.reserve = AsyncMock()
+        f.db.save.side_effect = save
 
         @asynccontextmanager
         async def session(_):
             yield f.db
 
-        with patch("voice_store.session", session):
-            await f.svc.tick(self.g, True)
-            self.assertEqual(len(f.svc.managed), 4)
-            f.join(101, 50)
-            f.join(201, 50)
-            f.svc.games[889]["deadline"] = 1
-            f.db.games.return_value = list(f.svc.games.values())
-            await f.svc.tick(self.g, True)
-            self.assertEqual(self.g._voice_states[101].channel.id, 50)
-            self.assertEqual(self.g._voice_states[201].channel.id, f.svc.games[889]["rooms"]["blue"])
+        clock = Mock(return_value=1000)
+        self.enterContext(patch("voice_store.session", session))
+        self.enterContext(patch("voice_lobbies.time", NS(time=clock)))
+        activate(first)
+        return NS(first=first, second=second, blank=blank, activate=activate, records=records, clock=clock)
+
+    async def test_two_active_games_do_not_share_rooms_or_timers(self):
+        f, pair = self.f, self.concurrent()
+        await f.svc.tick(self.g, True)
+        rooms = deepcopy(pair.records[888]["rooms"])
+        self.assertEqual(self.g.get_channel(rooms["blue"]).name, "🔵 Blue Team • Game 1")
+        pair.activate(pair.blank, pair.first)
+        await f.svc.tick(self.g, True)
+        self.assertEqual(f.svc.managed, set(rooms.values()))
+        pair.clock.return_value = 1010
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        self.assertEqual(len(f.svc.managed), 4)
+        self.assertEqual(pair.records[888]["rooms"], rooms)
+        self.assertEqual(pair.records[888]["deadline"], 1060)
+        self.assertEqual(pair.records[889]["deadline"], 1070)
+        blue = self.g.get_channel(pair.records[889]["rooms"]["blue"])
+        self.assertEqual(blue.name, "🔵 Blue Team • Game 2 • " + self.g.get_member(201).display_name)
+        self.assertTrue(blue.permissions_for(self.g.get_member(101)).speak)
+        self.assertFalse(blue.permissions_for(self.g.get_member(101)).stream)
+        f.join(101, 50)
+        f.join(201, 50)
+        f.svc = f.bot.voice_service = voice.Service(f.bot, f.app)
+        pair.clock.return_value = 1060
+        await f.svc.tick(self.g)
+        self.assertEqual(self.g._voice_states[101].channel.id, rooms["blue"])
+        self.assertEqual(self.g._voice_states[201].channel.id, 50)
+        pair.clock.return_value = 1070
+        await f.svc.tick(self.g)
+        self.assertEqual(self.g._voice_states[201].channel.id, blue.id)
+        self.assertEqual(f.http.create_channel.await_count, 4)
+        f.http.delete_channel.assert_not_awaited()
+
+    async def test_both_swaps_publish_and_only_affected_players_cross_rooms(self):
+        f, pair = self.f, self.concurrent()
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        first, second = pair.records[888]["rooms"], pair.records[889]["rooms"]
+        f.join(101, first["blue"])
+        f.join(202, second["blue"])
+        f.join(203, second["blue"])
+        self.pub.reset_mock()
+        for game, position in ((pair.first, 0), (pair.second, 1)):
+            blue, red = game["blue"], game["red"]
+            blue[position], red[position] = red[position], blue[position]
+            f.svc.swapped(game["voice"])
+        await f.svc.tick(self.g, True)
+        self.assertEqual(self.g._voice_states[101].channel.id, first["red"])
+        self.assertEqual(self.g._voice_states[202].channel.id, second["red"])
+        self.assertEqual(self.g._voice_states[203].channel.id, second["blue"])
+        self.assertEqual({call.args[1]["id"] for call in self.pub.await_args_list}, {888, 889})
+        self.assertEqual(f.http.create_channel.await_count, 4)
+        f.http.delete_channel.assert_not_awaited()
+
+    async def test_stale_signup_read_cannot_remove_existing_legacy_rooms(self):
+        f, pair = self.f, self.concurrent()
+        pair.first.pop("game_number")
+        await f.svc.tick(self.g, True)
+        original = deepcopy(pair.records[888]["rooms"])
+        pair.activate(pair.blank, pair.first)
+        queue = f.db.queue.side_effect
+        f.db.queue.side_effect = lambda: pair.blank
+        await f.svc.tick(self.g, True)
+        self.assertEqual(pair.records[888]["phase"], "pending")
+        f.db.queue.side_effect = queue
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        self.assertEqual(pair.records[888]["rooms"], original)
+        self.assertEqual(self.g.get_channel(original["blue"]).name, "🔵 Blue Team")
+        self.assertEqual(len(f.svc.managed), 4)
+        f.http.delete_channel.assert_not_awaited()
+
+    async def finish_one(self, ended):
+        f, pair = self.f, self.concurrent()
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        active = 889 if ended == 888 else 888
+        survivor = deepcopy(pair.records[active])
+        f.join(101, pair.records[888]["rooms"]["blue"])
+        f.join(201, pair.records[889]["rooms"]["blue"])
+        if ended == 888:
+            self.assertEqual(f.svc.result(pair.first["voice"]), 1015)
+            pair.activate(pair.second)
+        else:
+            # The process stopped after the result committed, before result() was called.
+            f.db.recorded.side_effect = lambda key: key == ended
+            pair.activate(pair.blank, pair.first)
+            f.svc = f.bot.voice_service = voice.Service(f.bot, f.app)
+        await f.svc.tick(self.g, True)
+        self.assertEqual(pair.records[ended]["deadline"], 1015)
+        self.assertEqual(pair.records[ended]["phase"], "recall")
+        pair.clock.return_value = 1015
+        await f.svc.tick(self.g)
+        self.assertEqual(pair.records[ended]["phase"], "completed")
+        self.assertEqual(f.svc.managed, set(survivor["rooms"].values()))
+        self.assertEqual(pair.records[active]["deadline"], survivor["deadline"])
+        self.assertEqual(pair.records[active]["phase"], "pending")
+        self.assertEqual(self.g._voice_states[101 if ended == 888 else 201].channel.id, 50)
+        self.assertEqual(
+            self.g._voice_states[201 if ended == 888 else 101].channel.id, survivor["rooms"]["blue"]
+        )
+
+    async def test_first_game_ending_leaves_second_voice_intact(self):
+        await self.finish_one(888)
+
+    async def test_second_game_ending_leaves_first_voice_intact_after_restart(self):
+        await self.finish_one(889)
+
+    async def test_second_game_failure_and_selected_repair_leave_first_intact(self):
+        f, pair = self.f, self.concurrent()
+        await f.svc.tick(self.g, True)
+        rooms = deepcopy(pair.records[888]["rooms"])
+        pair.activate(pair.second, pair.first)
+        f.join(101, 50)
+        pair.clock.return_value = 1060
+        pair.second["red"].pop()
+        await f.svc.tick(self.g, True)
+        self.assertIn("889", f.svc.error)
+        self.assertEqual(self.g._voice_states[101].channel.id, rooms["blue"])
+        pair.second["red"].append(dict(discord_id=210))
+        f.http.create_channel.side_effect = forbidden()
+        await f.svc.tick(self.g, True)
+        self.assertIn("VC-", pair.records[889]["error"])
+        f.http.create_channel.side_effect = f.create
+        await f.svc.act(self.g, 13, 2, "repair", 889, pair.records[889]["revision"], AsyncMock())
+        self.assertEqual(len(f.svc.managed), 4)
+        self.assertEqual(pair.records[888]["rooms"], rooms)
+        self.assertEqual(pair.records[888]["phase"], "active")
+        # A corrupt receipt on second must not let a reset touch a room owned by first.
+        pair.records[889]["rooms"]["blue"] = rooms["blue"]
+        error = await f.svc.act(self.g, 10, 3, "reset", 889, pair.records[889]["revision"], AsyncMock())
+        self.assertIn("Conflicting channel IDs", error)
+        f.http.delete_channel.assert_not_awaited()
+
+    async def test_multiple_lobbies_require_explicit_target_even_with_stale_selection(self):
+        f, pair = self.f, self.concurrent()
+        pair.activate(pair.second, pair.first)
+        await f.svc.tick(self.g, True)
+        f.bot.staff_dashboard.authorize = AsyncMock()
+        ctx = NS(author=self.g.get_member(10), guild=self.g, send=AsyncMock(), message=NS(id=42))
+        for command in ("move", "recall", "repairvc"):
+            await f.bot.get_command(command).callback(ctx)
+            ctx.send.assert_awaited_with("Select an open game through !vclobby.")
+        f.db.reserve.assert_not_awaited()
+
+        async def panel(target=None):
+            page = Page(f.bot.staff_dashboard, self.g, 13, controls.MODULE, setup=True)
+            await controls.management(page, interaction(13), target)
+            wire(page.layout)
+            return str(page.layout.to_components())
+
+        chooser = await panel()
+        self.assertIn("Open lobby", chooser)
+        self.assertIn("Game 1 · 888", chooser)
+        self.assertIn("Game 2 · 889", chooser)
+        self.assertNotIn("Voice controls", chooser)
+        self.assertIn("Voice controls", await panel(888))
+        revision = pair.records[888]["revision"]
+        await f.svc.act(self.g, 10, 3, "reset", 888, revision, AsyncMock())
+        pair.activate(pair.second)
+        self.assertNotIn("Voice controls", await panel(888))
+        with self.assertRaisesRegex(access.Issue, "Lobby changed"):
+            await f.svc.act(self.g, 10, 4, "recall", 888, revision, AsyncMock())
+        self.assertEqual(f.svc.managed, set(pair.records[889]["rooms"].values()))
 
     async def test_no_deletion_from_uncertain_creation_or_missing_queue(self):
         f = self.f
