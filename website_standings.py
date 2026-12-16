@@ -3,11 +3,13 @@ import asyncio
 from datetime import datetime
 import logging
 import re
+import time
 
 from aiohttp import web
 
 import interactive_board as board
 from database import SEASONAL_PLAYER, connect
+from draft_ranks import draft_snapshot
 from historical_identity_recovery import resolve
 from pcl_ratings import ROLES, rank_for_rating
 from player_relationships import Record, ranking, summarize, tournament_evidence
@@ -24,16 +26,21 @@ def _rows(scope, role):
     entries = board.read_rows(scope, board.Filters(board=role, minimum=1))
     ids = [entry.uid for entry in entries]
     changes = {}
-    if ids and role == "Overall":
-        # A season delta is stored for the player, never for a particular role.
+    preferences = {}
+    if ids:
         with connect() as conn:
-            changes = dict(conn.execute(
-                "SELECT discord_id, season_rating_change FROM players WHERE discord_id = ANY(%s)",
-                (ids,)).fetchall())
-    return entries, changes, approved_profile_urls(ids)
+            rows = conn.execute("""
+                SELECT discord_id, season_rating_change, primary_role, secondary_role
+                FROM players WHERE discord_id = ANY(%s)
+            """, (ids,)).fetchall()
+        for uid, delta, primary, secondary in rows:
+            if role == "Overall":
+                changes[uid] = delta
+            preferences[uid] = [lane for lane in (primary, secondary) if lane in (*ROLES, "Fill")]
+    return entries, changes, preferences, approved_profile_urls(ids)
 
 
-def _player(entry, viewer, role, changes, profiles):
+def _player(entry, viewer, role, changes, preferences, profiles, ranks):
     shared = entry.token and re.fullmatch(r"[0-9a-f]{32}", entry.token)
     return {
         "name": entry.name or "Player", "rating": entry.rating,
@@ -43,6 +50,8 @@ def _player(entry, viewer, role, changes, profiles):
         "is_me": entry.uid == viewer,
         "profile_url": f"/players/{entry.token}" if shared else None,
         "opgg_url": profiles.get(entry.uid),
+        "solo_rank": ranks.get(profiles.get(entry.uid)),
+        "preferred_roles": preferences.get(entry.uid, []),
     }
 
 
@@ -129,9 +138,46 @@ def _pairs(names, summaries, verified):
             for role, summary in summaries.items()}
 
 
+class _SoloRanks:
+    """Share only display labels across viewers. Never store player associations."""
+
+    def __init__(self):
+        self.cache = {}
+        self.lock = asyncio.Lock()
+
+    async def read(self, profiles):
+        if not profiles:
+            return {}, {}
+        async with self.lock:
+            now = time.monotonic()
+            # Bound the existing three-second Discord lookup to one batch per refresh.
+            urls = dict.fromkeys(profiles.values())
+            def expiry(url):
+                return self.cache.get(url, (None, 0))[1]
+            # New profiles come before retries so slow sites cannot starve later rows.
+            batch = sorted((url for url in urls if expiry(url) <= now), key=expiry)[:12]
+            if batch:
+                try:
+                    fresh = await draft_snapshot(dict(enumerate(batch)))
+                except Exception:
+                    logging.warning("Optional standings Solo/Duo lookup unavailable")
+                    fresh = {}
+                for url in batch:
+                    label = fresh.get(url)
+                    self.cache.pop(url, None)
+                    self.cache[url] = (label, time.monotonic() + (300 if label else 60))
+                while len(self.cache) > 512:
+                    self.cache.pop(next(iter(self.cache)))
+            ranks = {url: self.cache[url][0] for url in urls if expiry(url) > time.monotonic()}
+        # The association may have changed while waiting for a batch or a concurrent read.
+        approved = await asyncio.to_thread(approved_profile_urls, list(profiles))
+        return {uid: url for uid, url in profiles.items() if approved.get(uid) == url}, ranks
+
+
 def member_standings(auth, profile_scope, *, personal=False):
     # Bound the concurrent season reads without caching private player data.
     capacity = asyncio.Semaphore(3)
+    solo = _SoloRanks()
 
     def hidden(status):
         empty = {"matches": [], "roles": []} if personal else {"leaderboard": []}
@@ -157,7 +203,8 @@ def member_standings(auth, profile_scope, *, personal=False):
                     if season is None:
                         return hidden(403)
                 else:
-                    entries, changes, profiles = await asyncio.to_thread(_rows, scope, role)
+                    entries, changes, preferences, profiles = await asyncio.to_thread(_rows, scope, role)
+                    profiles, ranks = await solo.read(profiles)
             # Discord roles can change while a long lane query is running.
             verified = set(profile_scope()[2])
             if viewer not in verified:
@@ -166,7 +213,7 @@ def member_standings(auth, profile_scope, *, personal=False):
                 payload, names, summaries = season
                 payload["pairs"] = _pairs(names, summaries, verified)
                 return web.json_response(payload, headers=HEADERS)
-            players = [_player(entry, viewer, role, changes, profiles)
+            players = [_player(entry, viewer, role, changes, preferences, profiles, ranks)
                        for entry in entries if entry.uid in verified]
             return web.json_response({"stats_hidden": False, "role": role,
                                       "leaderboard": players}, headers=HEADERS)
