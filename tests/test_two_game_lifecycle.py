@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
+import voice_access
 from discord.ext import commands
 
 from queue_history_fixture import Server
@@ -100,6 +101,40 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.voice_game["id"], app.last_teams_message_id)
         self.assertIn(app.last_match_history_message_id, self.guild.history.posts)
         return app.last_teams_message_id
+
+    async def test_number_follows_game_through_restart_repost_and_slot_reuse(self):
+        app = self.app
+        self.assertEqual(app.game_number, 3)
+        self.db.execute("UPDATE pcl_game_counter SET last_number = 41")
+        await app.run_clear_queue_from_button(self.interaction(app.queue_message_id), "5v5")
+        await self.launch()
+        await app.create_queue_message(self.channel, replace_existing=True)
+        self.assertEqual(app.game_number, 42)
+        self.assertIn("Game #42", app.build_queue_embed().title)
+        check = dict(confirmed=set(), roster=(10,), deadline=None, game_number=42)
+        self.assertIn("Game #42", app.ready_check_embed(check).title)
+        await self.play(10, testing=True)
+        await self.launch()
+        await self.play(20, testing=True)
+        await self.restart()
+        app = self.app
+        self.assertEqual((app.other_game["game_number"], app.game_number), (42, 43))
+        for game in (app.other_game, app.queue_snapshot()):
+            label = f"Game #{game['game_number']}"
+            self.assertIn(label, self.channel.posts[game["teams_message"]].embeds[0].title)
+            self.assertIn(label, app.build_match_history_teams_embed(other=game).description)
+            for side in ("blue", "red"):
+                self.assertIn(label, voice_access.name(self.guild, game["voice"], side))
+        await self.complete(app.other_game)
+        await self.launch()
+        self.assertEqual((app.other_game["game_number"], app.game_number), (43, 44))
+
+    async def test_waitlist_successor_gets_fresh_number(self):
+        await self.play(10, testing=True)
+        self.app.waitlist_queue.update(self.roster([60]))
+        await self.complete()
+        self.assertEqual(self.app.game_number, 4)
+        self.assertIn(60, self.app.player_queue)
 
     async def test_full_or_manually_locked_signup_cannot_be_replaced(self):
         app = self.app

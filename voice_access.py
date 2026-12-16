@@ -110,8 +110,8 @@ def validate(bot, g, cfg, names, needed=2, *, setup=True):
 
 def name(g, game, side):
     base = "🔵 Blue Team" if side == "blue" else "🔴 Red Team"
-    if game.get("game_number") in (1, 2):
-        base += f" • Game {game['game_number']}"
+    if game.get("game_number"):
+        base += f" • Game #{game['game_number']}"
     if game["mode"] == "captains":
         uid = game["captains"][SIDES.index(side)]
         if uid is None and game.get("test_mode"):

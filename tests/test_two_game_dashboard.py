@@ -36,15 +36,15 @@ class TwoGameDashboard(unittest.IsolatedAsyncioTestCase):
         with patch.object(sd.store, "summary", return_value={}), patch.object(sd.seasonal, "scope"), \
                 patch("staff_dashboard_diagnostics.workers", return_value={}):
             model = await sd.overview(self.s, self.g, {})
-        self.assertIn("Game 2 • Match active", model.details["Queue"])
-        self.assertIn("Game 1 • Match active", model.details["Queue"])
+        self.assertIn("Game #2 • Match active", model.details["Queue"])
+        self.assertIn("Game #1 • Match active", model.details["Queue"])
         self.assertIn(("Repair match-history", 1, "Matches"), model.alerts)
 
     async def test_history_links_and_repair_both(self):
         page = await self.matches()
         wire = str(page.layout.to_components())
         for number, mid in ((1, 111), (2, 222)):
-            self.assertIn(f"Game {number} · Result", wire)
+            self.assertIn(f"Game #{number} · Result", wire)
             self.assertIn(f"https://discord.com/channels/1/54/{mid}", wire)
         repair = next(b for b in page.children if getattr(b, "label", "") == "Repair result posts")
         await repair.callback(lifecycle.interaction())
@@ -67,7 +67,7 @@ class TwoGameDashboard(unittest.IsolatedAsyncioTestCase):
     async def test_stale_clear_and_repair_are_rejected(self):
         page = await self.matches()
         confirm = await lifecycle.GameActions.button(self, "Clear")
-        self.assertIn("Clear Game 2", str(confirm.to_components()))
+        self.assertIn("Clear Game #2", str(confirm.to_components()))
         self.a.other_game["revision"] += 1
         await lifecycle.confirm_button(confirm).callback(lifecycle.interaction())
         self.a.clear_5v5_queue_state_unlocked.assert_not_awaited()
@@ -82,7 +82,7 @@ class TwoGameDashboard(unittest.IsolatedAsyncioTestCase):
         self.a.swap_players = AsyncMock(return_value=True)
         for number, mid in ((1, 101), (2, self.a.last_teams_message_id)):
             selector = next(b for b in page.children if isinstance(b, discord.ui.Select)
-                            and b.placeholder.startswith(f"Game {number}"))
+                            and b.placeholder.startswith(f"Game #{number}"))
             selector._values = ["1", "6"]
             interaction = lifecycle.interaction()
             await selector.callback(interaction)

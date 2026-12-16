@@ -86,7 +86,7 @@ def roster(q):
 
 def initial(q, cfg):
     meta = dict(q["voice"])
-    if q.get("game_number") in (1, 2):
+    if q.get("game_number"):
         meta.setdefault("game_number", q["game_number"])
     return dict(
         **meta,

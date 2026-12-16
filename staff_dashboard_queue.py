@@ -57,13 +57,13 @@ async def queue(page, i):
     ready = a.ready_check or {}
     confirmed = ready.get("confirmed", set())
     started = f"<t:{int(a.queue_started_at.timestamp())}:R>" if a.queue_started_at else "—"
-    page.embed.description = (f"Game {number} · {mode if panel else 'No queue'} · {'Locked' if a.queue_locked else 'Unlocked'}"
+    page.embed.description = (f"Game #{number} · {mode if panel else 'No queue'} · {'Locked' if a.queue_locked else 'Unlocked'}"
         f" · Test {a.queue_test_mode}\nStarted {started} · Ends {a.queue_expiration_text() or '—'}\n"
         f"Panel {panel or '—'} · Check {ready.get('id', 'inactive')}\n"
         f"**Active {size}/10**\n{mentions(a.player_queue)}\n**Waiting {len(waiting)}**\n{mentions(waiting[:15])}")
     if other:
-        page.embed.add_field(name=f"Game {other['game_number']} in progress",
-                             value=f"Open Matches for its result post. Queue controls affect Game {number} only.")
+        page.embed.add_field(name=f"Game #{other['game_number']} in progress",
+                             value=f"Open Matches for its result post. Queue controls affect Game #{number} only.")
     if ready:
         page.embed.add_field(name=f"Confirmed {len(confirmed)}/10", value=mentions(confirmed))
         page.embed.add_field(name="Waiting for", value=mentions(uid for uid in a.player_queue if uid not in confirmed))
@@ -123,9 +123,9 @@ async def queue(page, i):
             return f"{action} applied · {a.queue_expiration_text() or 'No timer'}"
 
     async def request(j, action, value=None):
-        await page.confirm(j, action, f"Game {number} · {value or mode} · {size} active · {len(waiting)} waiting\n"
+        await page.confirm(j, action, f"Game #{number} · {value or mode} · {size} active · {len(waiting)} waiting\n"
             f"Panel {panel or 'new'} · Lock or timer changes interrupt the current check."
-            + (f"\nClear Game {number} and refund its active bets." if action == "Clear" else ""),
+            + (f"\nClear Game #{number} and refund its active bets." if action == "Clear" else ""),
             lambda k: apply(k, action, value), panel or value, mode)
 
     async def waitlist(j, n=0):
@@ -188,9 +188,9 @@ def reversible(a, last):
 def result_link(page, number, cid, mid):
     if cid and mid:
         link = f"https://discord.com/channels/{page.guild.id}/{cid}/{mid}"
-        page.embed.add_field(name=f"Game {number} · Result", value=f"[Open #match-history]({link})", inline=False)
+        page.embed.add_field(name=f"Game #{number} · Result", value=f"[Open #match-history]({link})", inline=False)
     else:
-        page.embed.add_field(name=f"Game {number} · Result pending",
+        page.embed.add_field(name=f"Game #{number} · Result pending",
                              value="Check #match-history permissions and repair the post.")
 
 
@@ -216,13 +216,13 @@ def swap_control(page, expected, number, mid, cid, blue, red, *, row):
                 ctx = SimpleNamespace(guild=page.guild, author=actor, channel=dest, send=dest.send)
                 if not await a.swap_players(ctx, first, second, react=False, match_id=mid):
                     raise Denied("Swap rejected. Check game state.")
-                return f"Game {number} · Swap applied"
+                return f"Game #{number} · Swap applied"
 
-        await page.confirm(j, "Swap", f"Game {number} · Match {mid}\n{teams}"
+        await page.confirm(j, "Swap", f"Game #{number} · Match {mid}\n{teams}"
                            f"**Swap** {options[first]} ↔ {options[second]}\nRefund this game's active bets.",
                            execute, mid, teams)
 
-    page.select(f"Game {number} · Swap two players · active bets refunded", options, request, row, count=2)
+    page.select(f"Game #{number} · Swap two players · active bets refunded", options, request, row, count=2)
 
 
 async def matches(page, i):
@@ -248,7 +248,7 @@ async def matches(page, i):
         page.embed = await a.captain_draft.embed()
         check(a, expected)
     elif other:
-        page.embed.description = f"Game {number} has no teams yet."
+        page.embed.description = f"Game #{number} has no teams yet."
     else:
         page.embed.description = "No active match. Team generation follows the current ready check."
     if len(page.embed) < 5800 and len(page.embed.fields) < 25:
@@ -281,7 +281,7 @@ async def matches(page, i):
 
     async def request(j, action):
         text = (f"Reverse regular match #{old} and restore its teams, ratings, history and betting state."
-                if action == "Rollback" else f"Generate teams for Game {number}?")
+                if action == "Rollback" else f"Generate teams for Game #{number}?")
         await page.confirm(j, action, text, lambda k: execute(k, action), old if action == "Rollback"
                            else a.queue_message_id)
 
