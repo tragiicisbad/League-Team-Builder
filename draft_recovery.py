@@ -13,6 +13,8 @@ def checkpoint(draft, panel, test):
     data.update(version=1, guild=draft.channel.guild.id, channel=draft.channel.id,
                 panel=panel, message=draft.message.id, test=test, roster=list(draft.roster),
                 excused=sorted(draft.excused), expires=time.time() + 900)
+    if getattr(draft, "auction", None):
+        data["auction"] = copy.deepcopy(draft.auction)
     return data
 
 
@@ -70,6 +72,10 @@ def restore(draft, data, panel, test, roles):
         return False
     draft.__dict__.update(fields)
     draft.excused = excused
+    if "auction" in data:
+        import captain_auction
+        if test or not caps or not captain_auction.restore(draft, data["auction"]):
+            return False
     draft.saved = data
     draft.timeout = max(1, data["expires"] - time.time())
     return True

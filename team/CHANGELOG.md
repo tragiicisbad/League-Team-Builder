@@ -16,6 +16,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 634 discovery tests passed including 25 command directory checks. Static website JavaScript syntax and frontend smoke tests passed. The deployed site uses static files. The reference React build was skipped because npm is unavailable. No local PostgreSQL server, production Discord games or Railway deployment were used for acceptance.
 - Follow-up — cxal-two-games-acceptance-01. Keep Riot tournament codes single-game and check captain auction integration separately.
 
+## 2026-12-15 — cxal-auction-01 — Opt-in captain auctions (PCL-87b7d95b)
+- By — @cxal-dev • cxal-dev/cxal-auction-01
+- Changed — Live 20-coin auctions in steps of 2, closest eligible rating, private wallet, draft recovery and result-linked earnings. Default off. See [setup and acceptance](../docs/captain-auction.md).
+- Verified — 650 tests passed with PR #141, including six cross-game auction tests. Frontend build passed. PostgreSQL 16 single-user checks covered duplicate settlement, correction and rollback. No live Discord or Railway checks.
+- Follow-up — cxal-auction-acceptance-01.
+
 ## 2026-12-15 — cxal-spectator-talk-01 — Let spectators talk in team rooms (PCL-75191f30)
 - By — @cxal-dev • Codex
 - Changed — Spectators can speak in either active team room using voice activity or push-to-talk. Opposing players stay blocked. Spectator broadcasting, chat and soundboards stay disabled.

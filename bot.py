@@ -170,6 +170,8 @@ def queue_eligibility(player):
 WINRATE_CHANNEL_NAME = "winrates"
 BETTING_WINDOW_SECONDS = 180
 MIN_BET_AMOUNT = 1000
+import captain_auction
+
 COINS_ENABLED = False
 TRIGGER_GIFS = {
     "chatbbc, what is your opinion on this guy": Path(__file__).resolve().parent / "assets" / "chatbbc-opinion.gif",
@@ -2125,6 +2127,21 @@ class CaptainDraftView(pcl_ui.View):
         self.revision = 0
         self.draw = None
         self.saved = None
+        self.auction = None
+        self.auction_task = None
+
+    def auction_current(self):
+        return captain_draft is self and not queue_locked and set(player_queue) == set(self.roster)
+
+    def open_auction(self):
+        import captain_auction as auction
+        if self.captains and not queue_test_mode and auction.enabled():
+            self.auction = auction.begin()
+
+    def schedule_auction(self):
+        if self.auction and not self.auction["closed"]:
+            import captain_auction as auction
+            self.auction_task = asyncio.create_task(auction.close_at_deadline(self))
 
     def checkpoint(self):
         from draft_recovery import checkpoint
@@ -2152,7 +2169,7 @@ class CaptainDraftView(pcl_ui.View):
                 revision = self.revision
                 fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
                           "priority_captain", "first_pick_captain", "started", "invalid_ratings",
-                          "rating_lookup_failed", "eligibility_order")
+                          "rating_lookup_failed", "eligibility_order", "auction")
                 previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
                 previous["roster"] = self.roster.copy()
                 try:
@@ -2243,6 +2260,8 @@ class CaptainDraftView(pcl_ui.View):
         return player["name"] if player.get("test_player") else f"<@{uid}>"
 
     def setup_content(self):
+        if self.auction and not self.auction["closed"]:
+            return "Live captain bidding"
         if not self.captains:
             return "Captains Draft paused. Staff can retry once the PCL ratings are available."
         return " ".join(self.draft_label(uid) for uid in self.captains)
@@ -2285,6 +2304,9 @@ class CaptainDraftView(pcl_ui.View):
 
     def refresh_controls(self):
         self.clear_items()
+        if self.auction and not self.auction["closed"]:
+            import captain_auction as auction
+            return auction.controls(self)
         remaining = self.remaining_players()
         if self.started and self.turn == len(self.order) and not remaining:
             for side in (0,1):
@@ -2362,7 +2384,9 @@ class CaptainDraftView(pcl_ui.View):
                     await interaction.followup.send("Only staff can retry ratings.", ephemeral=True)
                     return
                 await self.load_ratings()
+                self.open_auction()
                 await self.publish(interaction, self.setup_content())
+                self.schedule_auction()
                 self.sync_ratings()
 
             self.bind(self, retry, retry_ratings)
@@ -2383,6 +2407,9 @@ class CaptainDraftView(pcl_ui.View):
                 self.excused.add(self.captains[side])
                 self.captains[side] = replacement
                 self.teams[side] = [replacement]
+                if self.auction and self.auction["bids"]:
+                    import captain_auction as auction
+                    auction.pair(self)
                 await self.publish(interaction, self.setup_content())
 
             self.bind(self, button, excuse)
@@ -2444,6 +2471,9 @@ class CaptainDraftView(pcl_ui.View):
         return True
 
     async def embed(self):
+        if self.auction and not self.auction["closed"]:
+            import captain_auction as auction
+            return auction.panel(self)
         if not self.captains:
             description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
                            "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
@@ -2501,6 +2531,13 @@ class CaptainDraftView(pcl_ui.View):
             description = ("The two lowest-rated eligible players are captains. Staff may excuse either captain before "
                            "the priority draw. Each captain has an equal chance to choose first pick or map side. "
                            "Draft one player at a time in snake order (1-2-2-2-1).")
+            if self.auction and self.auction["bids"]:
+                uid, amount = self.auction["bids"][-1]
+                if uid not in self.excused:
+                    gap = abs(self.roster[uid]["rating"] - self.roster[self.captains[1]]["rating"])
+                    description = (f"<@{uid}> won for **{amount} coins**. Closest eligible opponent "
+                                   f"• {gap} PCL rating difference. Staff may excuse either captain "
+                                   "before the independent first pick or side draw.")
         else:
             winner = self.priority_captain
             winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
@@ -2572,13 +2609,14 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
         if captain_draft is not draft:
             draft.stop()
             return
-        draft.refresh_controls()
         draft.sync_ratings()
         if draft.captains:
             await draft.load_solo_ranks()
             if captain_draft is not draft:
                 draft.stop()
                 return
+        draft.open_auction()
+        draft.refresh_controls()
         embed = await draft.embed()
         if captain_draft is not draft:
             draft.stop()
@@ -2594,6 +2632,7 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
     if captain_draft is draft:
         stop_queue_expire_task()
         draft.checkpoint()
+        draft.schedule_auction()
     else:
         await draft.message.edit(**pcl_ui.card(split=True, allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False), content='Draft canceled because the queue changed.',
             edit=True))
@@ -2752,6 +2791,9 @@ async def publish_launcher(repost):
                        if queue_locked and waitlist_queue else ""))
     actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
+        if key == "captains" and captain_auction.enabled():
+            details = ("Public bidding starts at 20 coins, in steps of 2. The winner faces the closest "
+                       "eligible PCL rating. No bids keeps the two lowest. First pick or side is drawn separately.")
         actions["pcl_queue_" + key] = details
     embed.set_footer(text="Complete signup to join. All ten players must pass a five-minute ready check.")
     payload = pcl_ui.card(embed, QueueLauncherView(), actions=actions, marker="PCL queue launcher")
@@ -3932,6 +3974,8 @@ async def on_ready():
     global season_standings_board
 
     setup_database()
+    if captain_auction.enabled():
+        captain_auction.setup(connect)
     mayram_ratings.setup()
     riot.setup()
     start_native_tickets()
@@ -4208,6 +4252,7 @@ async def resume_captain_draft(data):
             if captain_draft is not draft or queue_locked:
                 return False
             stop_queue_expire_task()
+            draft.schedule_auction()
             restored = True
             return True
         return False
@@ -6466,6 +6511,10 @@ async def generate_teams(ctx, drafted=None):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
         best_blue, best_red = [[dict(player_queue[assignment[role]],assigned_role=role) for role in ROLES] for assignment in drafted.assignments]
+        if getattr(drafted, "auction", None) and drafted.auction["bids"]:
+            uid, price = drafted.auction["bids"][-1]
+            if uid in drafted.captains:
+                next(p for p in best_blue + best_red if p["discord_id"] == uid)["captain_price"] = price
     elif active_queue_type == "mayram":
         if not queue_test_mode:
             players = [dict(p, **mayram_ratings.get_rating(p["discord_id"])) for p in players]
@@ -6896,6 +6945,11 @@ async def apply_result(ctx, winner: str, *, other=None):
             result_message_id=teams_id or pending_rollback["last_match_history_message_id"],
         )
         if saved_match_id is not None:
+            import captain_auction as auction
+            if auction.enabled() or any("captain_price" in p for p in lobby_players):
+                auction.settle(conn, ctx.guild.id, saved_match_id, lobby_players,
+                               {p["discord_id"] for p in winning_team})
+                pending_rollback["captain_coins"] = True
             import community_store
             community_store.game(conn, ctx.guild.id, saved_match_id, mode, winner,
                                  lobby_players, blue_rating, red_rating, MAX_LANE_RATING_DIFF)
@@ -7041,6 +7095,9 @@ async def rollback_latest(ctx):
              rollback_data["last_match_history_message_id"])).rowcount == 1
         if deleted_match:
             import community_store
+            if rollback_data.get("captain_coins"):
+                conn.execute("DELETE FROM pcl_captain_coins WHERE guild=%s AND game=%s",
+                             (ctx.guild.id, rollback_data["match_id"]))
             community_store.rollback(conn, ctx.guild.id, rollback_data["match_id"])
             wrapped_store.rollback(conn, rollback_data["match_id"])
             import staff_audit
