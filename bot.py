@@ -4848,6 +4848,12 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
     except (psycopg.Error, RuntimeError):
         url = None
     honours = None if initial == "Seasonal Titles" else await profile_text(member.id, getattr(member, "guild", None))
+    import captain_standings
+    import logging
+    try:
+        player = dict(player, captain=await asyncio.to_thread(captain_standings.profile, member.id))
+    except Exception:
+        logging.warning("Captain profile unavailable")
     return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
                        rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
                        url=url, honours=honours, lookup=approved_profile_url,
@@ -6459,6 +6465,10 @@ async def generate_teams(ctx, drafted=None):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
         best_blue, best_red = [[dict(player_queue[assignment[role]],assigned_role=role) for role in ROLES] for assignment in drafted.assignments]
+        # Copy the final captains onto match rosters only, after all replacements.
+        for team, captain in zip((best_blue, best_red), drafted.captains):
+            for player in team:
+                player["draft_captain"] = player["discord_id"] == captain
         if getattr(drafted, "auction", None) and drafted.auction["bids"]:
             uid, price = drafted.auction["bids"][-1]
             if uid in drafted.captains:

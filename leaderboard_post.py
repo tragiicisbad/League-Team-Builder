@@ -55,6 +55,8 @@ class Panel(ui.LayoutView):
         browse = ui.Button(label="Browse Leaderboard", style=discord.ButtonStyle.primary,
                            custom_id="pcl:leaderboard:browse:1")
         find = ui.Button(label="Find My Rank", custom_id="pcl:leaderboard:find:1")
+        captains = ui.Button(label="Captains", custom_id="pcl:leaderboard:captains:1")
+        captains.callback = self.captains
         browse.callback = self.browse
         find.callback = self.find
         root, header = pcl_ui.identity(MARKER)
@@ -62,7 +64,7 @@ class Panel(ui.LayoutView):
             ui.TextDisplay("## PCL Leaderboard\nCurrent season · Overall · 5+ games", id=header),
             ui.Separator(),
             ui.TextDisplay("**Player · PCL rating · Solo/Duo (OP.GG) · Record · Win rate**\n" + content),
-            ui.Separator(), ui.ActionRow(browse, find),
+            ui.Separator(), ui.ActionRow(browse, captains, find),
             ui.TextDisplay(f"-# Updates after each rated game · Updated <t:{updated}:R>"),
             id=root, accent_colour=0x19C6B2))
 
@@ -72,10 +74,13 @@ class Panel(ui.LayoutView):
         await interaction.response.send_message("Use the PCL server leaderboard.", ephemeral=True)
         return False
 
-    async def browse(self, interaction):
+    async def captains(self, interaction):
+        await self.browse(interaction, board.Filters(board="Captains", minimum=1))
+
+    async def browse(self, interaction, filters=None):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            view = await board.Board(interaction.user.id, self.service.scope, board.Filters()).render()
+            view = await board.Board(interaction.user.id, self.service.scope, filters or board.Filters()).render()
             view.message = await interaction.followup.send(
                 view=view, ephemeral=True, wait=True, allowed_mentions=board.NO_PINGS)
         except Exception as exc:

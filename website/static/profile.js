@@ -385,6 +385,11 @@
     get('profile-primary').value = saved.primary || '';
     get('profile-secondary').value = saved.secondary || '';
     get('profile-avoided').value = saved.avoided || 'None';
+    const captain = signedIn && account.player?.captain;
+    get('profile-captain').hidden = !captain;
+    get('profile-captain').textContent = captain ? 'Captain MMR · ' +
+      captain.rating.toLocaleString('en-US') + ' · ' + captain.wins + 'W ' + captain.losses +
+      'L' + (captain.games ? ' · ' + captain.rate + '% WR' : '') : '';
     get('saved-role-summary').textContent = signedIn
       ? (saved.primary ? 'Primary: ' + saved.primary + ' / Secondary: ' + saved.secondary + (account.player ? ' / ' + account.player.rank + ' / ' + account.player.rating + ' MMR' : '') : 'Choose your roles in My profile.')
       : 'Sign in with Discord to save your role preferences.';

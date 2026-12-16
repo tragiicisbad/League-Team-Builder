@@ -33,7 +33,7 @@ const season = (() => {
   }
   function reset() {
     session++; busy = false; source = null;
-    for (const id of ['season-metrics','trend-chart','trend-value','season-roles','season-sides',
+    for (const id of ['season-captain','season-metrics','trend-chart','trend-value','season-roles','season-sides',
       'season-recent','season-allies','season-rivals','coverage','trend-caption']) byId(id).replaceChildren();
     byId('season-content').hidden = true;
     byId('season-status').hidden = false;
@@ -81,6 +81,12 @@ const season = (() => {
       ['Win rate',rate(totals.wins,totals.games),limit?'Last '+totals.games+' games':'Confirmed results'],
       ['Best win streak',totals.games ? totals.best+'W':'—',totals.games ? 'Longest loss streak · '+totals.worst+'L':'No results yet']
     ];
+    const c = source.captain;
+    const captain = byId('season-captain');
+    captain.hidden = !c;
+    captain.textContent = c ? 'Captain MMR · ' + c.rating.toLocaleString('en-US') +
+      '   /   Full season · ' + c.wins + 'W ' + c.losses + 'L' +
+      (c.games ? ' · ' + c.rate + '% win rate · ' + Math.abs(c.streak) + (c.streak > 0 ? 'W' : 'L') + ' streak' : ' · No captain games yet') : '';
     byId('season-metrics').replaceChildren(...cards.map(([title,value,sub])=>{
       const block = text('div',null,'metric');
       block.append(text('small',title),text('strong',value),text('span',sub));

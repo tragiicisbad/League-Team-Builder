@@ -216,7 +216,7 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
   .league-banner h1 { text-shadow:0 2px 12px #0c1729; }
   #standings-updated:not(:empty) { left:20px; font-size:11px; bottom:15px; }
   .board-controls { margin:13px 0; gap:8px; }
-  #lanes { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
+  #lanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
   #lanes button { font-size:11px; padding:8px 0; flex-direction:column; gap:4px; }
   .minimum select { height:32px; }
   #board-summary { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
@@ -354,3 +354,20 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
   .season-art { right:-15%; opacity:.6; mask-image:linear-gradient(90deg,transparent 44%,#000 70%); }
   #season-page .board-controls { flex-direction:row; flex-wrap:wrap; align-items:center; }
 }
+
+#captain-note, #season-captain, #profile-captain {
+  border-left: 3px solid #e9b949;
+  margin: 12px 0;
+  padding: 10px 14px;
+  color: #f1e2bd;
+  background: #e9b9490c;
+  line-height: 1.5;
+  font-size: 14px;
+}
+#lanes { flex-wrap: wrap; }
+#lanes button[data-lane="Captains"][aria-pressed="true"] {
+  background: #e9b94919;
+  border-color: #e9b94988;
+  color: #ffda77;
+}
+#plot-dist[hidden] { display:none; }
