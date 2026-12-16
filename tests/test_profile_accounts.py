@@ -134,6 +134,29 @@ class ProfileInteractionTests(unittest.IsolatedAsyncioTestCase):
                           'rating_select_options': lambda: [discord.SelectOption(label='Iron IV')]}
         exec(compile(ast.Module(body=definitions, type_ignores=[]), 'bot.py', 'exec'), self.namespace)
 
+    async def test_captain_stats_survive_mayrams_failure(self):
+        from captain_standings import Captain
+        self.namespace['mayram_ratings'].get_rating = Mock(side_effect=RuntimeError())
+        ctx = SimpleNamespace(author=self.author, send=AsyncMock())
+        for member, stats, expected in (
+            (self.author, Captain(), ("1,000", "No drafts yet")),
+            (self.target, Captain(1065, 2, 0, 2), ("1,065", "+65", "2W / 0L", "100% WR")),
+        ):
+            with patch("captain_standings.profile", return_value=stats.stats()) as lookup:
+                await self.namespace['profile'](ctx, member)
+                lookup.assert_called_once_with(member.id)
+            wire = str(ctx.send.call_args.kwargs["view"].to_components())
+            for part in ("### Captain Stats", "Mayrams temporarily unavailable", *expected):
+                self.assertIn(part, wire)
+
+    async def test_captain_failure_preserves_mayrams(self):
+        ctx = SimpleNamespace(author=self.author, send=AsyncMock())
+        with patch("captain_standings.profile", side_effect=RuntimeError()):
+            await self.namespace['profile'](ctx)
+        wire = str(ctx.send.call_args.kwargs["view"].to_components())
+        self.assertIn("Captain stats temporarily unavailable", wire)
+        self.assertIn("800 MMR", wire)
+
     async def test_own_and_other_profiles_preserve_fields_and_link_destination(self):
         ctx = SimpleNamespace(author=self.author, send=AsyncMock())
         await self.namespace['profile'](ctx)

@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-captain-profiles-01 — Captain Stats on player profiles
+- By — @cxal-dev · PCL-6ad2cc86
+- Changed — Separate captain records on Discord, signed-in and shared web profiles. Handle a failed Mayrams lookup independently.
+- Public — Check your Captain Stats for MMR, games, record, win rate, streak and change from 1,000. If Mayrams is unavailable, the rest of your Discord profile still opens.
+- Verified — 724 offline tests passed on top of #168, plus frontend checks and the reference build.
+- Follow-up — cxal-captain-mmr-acceptance-01. Verify live Discord profiles and the next streak.
+
 ## 2026-12-16 — cxal-web-emblems-01 — League emblems and preferred lanes
 - By — @cxal-dev
 - Changed — Website standings show PCL emblems, preferred roles and cached Solo/Duo ranks for approved profiles. PCL-5a6e69aa.

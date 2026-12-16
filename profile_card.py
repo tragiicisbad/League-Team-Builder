@@ -166,9 +166,19 @@ class ProfileCard(ui.LayoutView):
         )
         season = f"### Current season\n{summary}\nChange **{change}**   •   Streak · {streak(p.get('streak') or 0)}"
         captain = p.get("captain")
+        captain_section = "### Captain Stats\n"
         if captain:
-            season += (f"\nCaptain MMR **{captain['rating']:,}** · {captain['wins']}W / {captain['losses']}L"
-                       + (f" · {captain['rate']}% WR · {streak(captain['streak'])}" if captain['games'] else " · No drafts yet"))
+            captain_section += f"Captain MMR **{captain['rating']:,}**"
+            if captain["games"]:
+                captain_section += (
+                    f" · Change **{captain['rating'] - 1000:+,}**\n"
+                    f"{captain['games']} GP · {captain['wins']}W / {captain['losses']}L"
+                    f" · {captain['rate']}% WR · Streak {streak(captain['streak'])}"
+                )
+            else:
+                captain_section += " · No drafts yet"
+        else:
+            captain_section += "Captain stats temporarily unavailable."
         roles = ["### Role ratings"]
         prefs = [
             ("Primary", p["primary_role"]),
@@ -196,6 +206,7 @@ class ProfileCard(ui.LayoutView):
             )
         return [
             season,
+            captain_section,
             "\n".join(roles),
             "### Recent performance\n" + recent(s.records),
             "### Mayrams\n" + may,

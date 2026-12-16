@@ -364,6 +364,14 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
   line-height: 1.5;
   font-size: 14px;
 }
+#profile-captain:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  border-radius: 4px 10px 10px 4px;
+}
+#profile-captain strong { color: #f3cb72; font-size: 16px; }
+#profile-captain b { color: #fff; }
 #lanes { flex-wrap: wrap; }
 #lanes button[data-lane="Captains"][aria-pressed="true"] {
   background: #e9b94919;
