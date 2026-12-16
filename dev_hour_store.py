@@ -14,6 +14,8 @@ from staff_dashboard_views import Denied
 
 DAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
 KINDS = ("Overhaul", "Feature", "Balance", "Fix")
+PATCH_BYTES = 4096 * 2  # UTF-16 units in an embed description
+PATCH_LABELS = ("🚀 Overhauls", "✨ Features", "⚖️ Balance changes", "🛠️ Fixes")
 SHORTCUTS = {"leaderboard": "Open Leaderboard", "profile": "My Profile", "rivals": "My Lane Rivals"}
 STATES = {FINAL: "Awaiting Admin review", "APPROVED": "Approved by Admin",
           "DEFERRED": "Deferred by Admin", "REJECTED": "Declined by Admin",
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS dev_hour_posts (
  created timestamptz NOT NULL DEFAULT now(), attempted boolean DEFAULT false,
  due timestamptz DEFAULT now(), error text, attempts int DEFAULT 0,
  PRIMARY KEY (guild,key));
+ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS merge_sources jsonb;
 ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS credit_body text;
 ALTER TABLE dev_hour_posts ADD COLUMN IF NOT EXISTS shortcuts text[] NOT NULL DEFAULT '{}';
 """
@@ -81,9 +84,8 @@ def digest(state):
     version = ".".join(map(str, release(state)))
     sections = [f"## PCL patch notes · v{version}"]
     if "season_patch" in state:
-        sections = [f"## PCL Season 2 · Patch Notes v{state['season_patch'] + 1}"]
-    labels = ("🚀 Overhauls", "✨ Features", "⚖️ Balance changes", "🛠️ Fixes")
-    for kind, label in zip(KINDS, labels):
+        sections = [season_heading(state["season_patch"] + 1)]
+    for kind, label in zip(KINDS, PATCH_LABELS):
         lines = [f"• {clean(note)}" for k, note, *_ in state["draft"] if k == kind]
         if lines:
             sections.append(f"**{label}**\n" + "\n".join(lines))
@@ -346,7 +348,7 @@ def queue_credits(c, guild, s, notes):
             updated = credited_recap()
         else:
             updated = "\n".join(credits.get(line, line) for line in old.split("\n"))
-        if updated != old and len(updated.encode("utf-16-le")) <= 8192:
+        if updated != old and len(updated.encode("utf-16-le")) <= PATCH_BYTES:
             c.execute("""UPDATE dev_hour_posts SET credit_body=%s,due=now()
                          WHERE guild=%s AND key=%s""", (updated, guild, post["key"]))
     s["credits_backfilled"] = True
@@ -361,6 +363,102 @@ def start_season(c, guild, s, notes):
     enqueue(c, guild, dict(s, role=None), "digest-s2-1", credited_recap(), "automatic", SHORTCUTS)
     s["season_patch"] = 1
     s["posted_releases"] = sorted(set(s.get("posted_releases", ())) | {"cxal-auto-releases-01"})
+    s["revision"] += 1
+
+
+# Only these three original single-change panels are approved for consolidation.
+ORIGINAL_PANELS = ("cxal-draft-roles-01", "70xrightt-proposed-changes-01",
+                   "70xrightt-dev-hour-credits-01")
+
+
+def season_heading(number):
+    return f"## PCL Season 2 · Patch Notes v{number}"
+
+
+def append_change(body, change_line):
+    """Keep each category together, counting the final escaped Discord text."""
+    kind, text = change_line
+    label = f"**{PATCH_LABELS[KINDS.index(kind)]}**"
+    bullet = f"• {clean(text)}"
+    sections = body.split("\n\n")
+    for index, current in enumerate(sections):
+        if current.startswith(label + "\n"):
+            sections[index] += "\n" + bullet
+            break
+    else:
+        sections.append(label + "\n" + bullet)
+    return "\n\n".join(sections)
+
+
+def consolidate(c, guild, s, notes):
+    if (s.get("combined_v2") or s.get("season_patch", 0) < 4
+            or (guild, s["channel"]) != FIRST_RECAP[:2]):
+        return False
+    changes = dict(notes)
+    originals = [changes.get(key) for key in ORIGINAL_PANELS]
+    if not all(items and len(items) == 1 for items in originals):
+        return False
+    bodies = [digest(dict(s, season_patch=i, draft=items)) for i, items in enumerate(originals, 1)]
+    rows = c.execute("""SELECT key,message,body,ping,due FROM dev_hour_posts
+        WHERE guild=%s AND channel=%s AND status='automatic' AND body=ANY(%s)
+          AND cardinality(shortcuts)=0 ORDER BY body FOR UPDATE""",
+                     (guild, s["channel"], bodies)).fetchall()
+    if [r["body"] for r in rows] != bodies:
+        return False
+    if any(r["due"] or not r["message"] for r in rows):
+        return True
+    if len({r["message"] for r in rows}) != 3:
+        return False
+    combined = digest(dict(s, season_patch=1, draft=[items[0] for items in originals]))
+    if len(combined.encode("utf-16-le")) > PATCH_BYTES:
+        return False
+    c.execute("""UPDATE dev_hour_posts SET credit_body=%s,merge_sources=%s,due=now()
+                 WHERE guild=%s AND key=%s""", (combined, Jsonb(rows[1:]), guild, rows[0]["key"]))
+    if s["season_patch"] == 4:
+        s["season_patch"] = 2
+    s["combined_v2"] = True
+    s["revision"] += 1
+    return True
+
+
+def rolling_release(c, guild, s, notes):
+    if not notes or not s["active"]:
+        return
+    if consolidate(c, guild, s, notes):
+        return
+    seen = set(s.get("posted_releases", ()))
+    unseen = [(key, lines) for key, lines in notes if key not in seen]
+    if not unseen:
+        return
+    number = s.get("season_patch", 0)
+    if number < 2:
+        return auto_release(c, guild, s, unseen)
+    panel = c.execute("""SELECT key,body,message,due FROM dev_hour_posts
+        WHERE guild=%s AND channel=%s AND status='automatic'
+          AND split_part(body,chr(10),1)=%s FOR UPDATE""",
+                      (guild, s["channel"], season_heading(number))).fetchone()
+    if not panel:
+        return auto_release(c, guild, s, unseen)
+    if panel["due"] or not panel["message"]:
+        return  # Wait for the durable edit or send to settle before extending it.
+    body = panel["body"]
+    overflow = []
+    for key, lines in unseen:
+        for line in lines:
+            if overflow:
+                overflow.append(line)
+                continue
+            candidate = append_change(body, line)
+            if len(candidate.encode("utf-16-le")) > PATCH_BYTES:
+                overflow.append(line)
+            else:
+                body = candidate
+    if body != panel["body"]:
+        c.execute("""UPDATE dev_hour_posts SET credit_body=%s,due=now()
+                     WHERE guild=%s AND key=%s""", (body, guild, panel["key"]))
+    if overflow:
+        auto_release(c, guild, s, [(unseen[-1][0], overflow)])
+    s["posted_releases"] = sorted(seen.union(key for key, _ in unseen))
     s["revision"] += 1
 
 
@@ -385,7 +483,7 @@ def auto_release(c, guild, s, notes):
         if key in seen:
             continue
         for change_line in changes:
-            if len(digest(dict(s, draft=pending+[change_line])).encode("utf-16-le")) > 6400:
+            if len(digest(dict(s, draft=pending+[change_line])).encode("utf-16-le")) > PATCH_BYTES:
                 flush()
             pending.append(change_line)
         seen.add(key)
@@ -414,11 +512,14 @@ def state(g, action="read", revision=None, actor=None, args=()):
             else:
                 queue_credits(c, g, s, notes)
                 start_season(c, g, s, notes)
-                auto_release(c, g, s, notes)
+                rolling_release(c, g, s, notes)
         if action not in ("read", "tick"):
             if revision != s["revision"]:
                 raise Denied("This preview changed. Refresh before continuing.")
             if action == "approve" and s["draft"]:
+                if c.execute("""SELECT 1 FROM dev_hour_posts
+                                WHERE guild=%s AND merge_sources IS NOT NULL""", (g,)).fetchone():
+                    raise Denied("Patch history is being combined. Check delivery status before publishing.")
                 version = ".".join(map(str, release(s)))
                 enqueue(c, g, s, "digest-" + version, digest(s), "approved", shortcuts(s))
             change(s, now, action, args, actor)
@@ -459,9 +560,15 @@ def claim(g):
 def finish(row, message=None, error=None):
     with tx() as c:
         if row.get("credit_body") and not error:
-            c.execute("""UPDATE dev_hour_posts SET body=credit_body,credit_body=NULL,due=NULL,error=NULL
+            saved = c.execute("""UPDATE dev_hour_posts SET body=credit_body,credit_body=NULL,
+                         merge_sources=NULL,due=NULL,error=NULL
                          WHERE guild=%s AND key=%s AND attempts=%s AND message=%s AND credit_body IS NOT NULL""",
                       (row["guild"], row["key"], row["attempts"] + 1, message))
+            if saved.rowcount and row.get("merge_sources"):
+                for source in row["merge_sources"]:
+                    c.execute("""UPDATE dev_hour_posts SET status='retired'
+                                 WHERE guild=%s AND key=%s AND message=%s""",
+                              (row["guild"], source["key"], source["message"]))
             return
         # If a decision changed during the send, keep the ID and queue the newer edit.
         c.execute("""UPDATE dev_hour_posts SET message=coalesce(%s,message),error=%s,

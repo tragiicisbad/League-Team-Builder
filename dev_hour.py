@@ -73,6 +73,51 @@ class TryFeatures(discord.ui.View):
             await i.followup.send("This feature is unavailable. Try again shortly.", ephemeral=True)
 
 
+async def combine_panels(guild, ch, row, target):
+    """Verify the original trio, then confirm the combined copy before each deletion."""
+    sources = row["merge_sources"]
+    if ((guild.id, ch.id) != db.FIRST_RECAP[:2] or len(sources) != 2
+            or len({target.id, *(src["message"] for src in sources)}) != 3):
+        raise Denied("Unexpected panel consolidation scope.")
+    expected = row["body"]
+    for number, source in enumerate(sources, 3):
+        prefix = db.season_heading(number) + "\n\n**✨ Features**\n"
+        if not source["body"].startswith(prefix):
+            raise Denied("Unexpected source version.")
+        expected += "\n" + source["body"][len(prefix):]
+    if (not row["body"].startswith(db.season_heading(2) + "\n")
+            or expected != row["credit_body"]):
+        raise Denied("Consolidated text does not preserve all changes.")
+
+    def verify(msg, saved, body):
+        allowed = {"", None}
+        if saved.get("ping"):
+            allowed.add(f"<@&{saved['ping']}>")
+        if (msg.id != saved["message"] or msg.author.id != guild.me.id
+                or msg.content not in allowed or msg.components or msg.attachments
+                or len(msg.embeds) != 1 or msg.embeds[0].description != body):
+            raise Denied("Patch changed. Consolidation stopped.")
+
+    if target.embeds[0].description != expected:
+        verify(target, row, row["body"])
+        for source in sources:
+            verify(await ch.fetch_message(source["message"]), source, source["body"])
+        edited = target.embeds[0].copy()
+        edited.description = expected
+        await target.edit(embed=edited, allowed_mentions=discord.AllowedMentions.none())
+
+    for source in sources:
+        verify(await ch.fetch_message(target.id), row, expected)
+        try:
+            old = await ch.fetch_message(source["message"])
+            verify(old, source, source["body"])
+            await old.delete()
+        except discord.NotFound as exc:
+            if exc.code != 10008:
+                raise
+    return target.id
+
+
 async def deliver(guild, row):
     if row["guild"] != guild.id:
         raise Denied("Wrong server.")
@@ -83,6 +128,8 @@ async def deliver(guild, row):
         msg = await ch.fetch_message(row["message"])
         if msg.author.id != guild.me.id or len(msg.embeds) != 1:
             raise Denied("Unexpected patch owner or format.")
+        if row.get("merge_sources"):
+            return await combine_panels(guild, ch, row, msg)
         current = msg.embeds[0]
         if current.description == row["credit_body"]:
             return msg.id  # An earlier edit succeeded before acknowledgement.
