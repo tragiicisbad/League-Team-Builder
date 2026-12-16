@@ -386,10 +386,26 @@
     get('profile-secondary').value = saved.secondary || '';
     get('profile-avoided').value = saved.avoided || 'None';
     const captain = signedIn && account.player?.captain;
-    get('profile-captain').hidden = !captain;
-    get('profile-captain').textContent = captain ? 'Captain MMR · ' +
-      captain.rating.toLocaleString('en-US') + ' · ' + captain.wins + 'W ' + captain.losses +
-      'L' + (captain.games ? ' · ' + captain.rate + '% WR' : '') : '';
+    const panel = get('profile-captain');
+    panel.replaceChildren();
+    panel.hidden = !captain;
+    if (captain) {
+      const heading = make('strong', 'Captain Stats');
+      heading.setAttribute('role', 'heading');
+      heading.setAttribute('aria-level', '3');
+      panel.append(heading, make('b', 'Captain MMR · ' + captain.rating.toLocaleString('en-US')));
+      if (captain.games) {
+        const delta = captain.rating - 1000;
+        const run = captain.streak;
+        const streak = run ? Math.abs(run) + (run > 0 ? 'W' : 'L') : '—';
+        panel.append(
+          make('span', captain.games + ' GP · ' + captain.wins + 'W / ' + captain.losses + 'L · ' + captain.rate + '% WR'),
+          make('span', 'Change ' + (delta >= 0 ? '+' : '') + delta + ' · Streak ' + streak)
+        );
+      } else {
+        panel.append(make('span', 'No drafts yet'));
+      }
+    }
     get('saved-role-summary').textContent = signedIn
       ? (saved.primary ? 'Primary: ' + saved.primary + ' / Secondary: ' + saved.secondary + (account.player ? ' / ' + account.player.rank + ' / ' + account.player.rating + ' MMR' : '') : 'Choose your roles in My profile.')
       : 'Sign in with Discord to save your role preferences.';
