@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — PCL-5a6e69aa. website/, read-only website routes in riot_integration.py, website data helpers, tests and docs. No Discord command changes.
 - Handoff — Review responsive standings, verified member access and delivered Dev Hour notes on a preview before merging.
-
-## cxal-voice-move-01 — Team voice movement
-- Owner and branch — @cxal-dev • cxal-dev/cxal-voice-move-01
-- Status and last update — In review • 2026-12-16
-- Scope — Voice lobby movement, help text, tests and docs. No game numbering changes.
-- Handoff — Verify Game 2 can move players from shared calls.
