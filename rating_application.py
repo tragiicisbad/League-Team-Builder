@@ -384,13 +384,18 @@ class RatingApplication:
             member = await self.authorize(interaction, ticket)
             key, payload = await asyncio.to_thread(
                 transaction, self.prepare, ticket, actor, expected, proposal, ratings, review, verify, override)
+            stage = "Rank role synchronization"
             try:
                 if not await self.sync_rank(member, payload["total"]):
                     raise TicketError("Check the rank role, Manage Roles and bot hierarchy.")
+                stage = "Membership and ticket revalidation"
                 member = await self.authorize(interaction, ticket)
                 if verify:
+                    stage = "Rating and evidence revalidation"
                     await asyncio.to_thread(transaction, self.check_saved, ticket, payload)
+                    stage = "Verified role assignment"
                     await self.assign(member, actor)
+                stage = "Database confirmation"
                 await asyncio.to_thread(transaction, self.finish, ticket, actor, key, payload)
             except (discord.HTTPException, TicketError, psycopg.Error, OSError) as exc:
                 logging.warning("Rating sync pending (%s)", type(exc).__name__)
@@ -399,7 +404,7 @@ class RatingApplication:
                                      "Rating sync needs retry",
                                      {**self_mgmt.audit(actor, self.target), "Player": f"<@{self.target}>", "Staff": f"<@{actor}>",
                                       "Source": self.source, "Ticket": payload["details"]["Ticket"],
-                                      "Failure": type(exc).__name__, "Verification": "Unconfirmed" if verify else "Unchanged"})
+                                      "Failure": type(exc).__name__, "Stage": stage, "Verification": "Unconfirmed" if verify else "Unchanged"})
                 except psycopg.Error:
                     logging.warning("Failure log unavailable. Saved sync checkpoint retained.")
                 raise TicketError("Ratings saved. Discord sync or confirmation is pending. Check membership, "

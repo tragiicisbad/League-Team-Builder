@@ -19,6 +19,10 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
 
+## Season readiness recovery
+
+Startup requires permission to create the additive `rating_sync_recovery` audit table. No new credentials are needed. For unresolved role writes see [private recovery](season-management.md#unfinished-rating-writes). Existing open tickets also support **Set Peak Rank → Retry Discord Sync** when the original snapshot still matches. Check **Tickets → Role sync retry** for active tickets. Use the season panel for closed tickets or confirmed departures.
+
 ## Peak application timeout checks
 
 Open a fresh **Set Peak Rank** after any deployment. The private preview expires after five minutes of inactivity. In an isolated guild and database, start with zero ratings, Mid / Fill / avoid ADC, one staff-submitted OP.GG and Diamond III. Check Mid 2500, all four other roles 2300 and overall 2420.

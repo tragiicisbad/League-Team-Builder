@@ -302,6 +302,7 @@ def snapshot(db, gid, members, *, locked=False, trial=None):
         (gid,),
     ).fetchone()[0]
     return dict(
+        pending_ratings=pending,
         failed=failed,
         board=board,
         cfg=cfg,

@@ -194,6 +194,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ## Ticket verification follow-up
 
+#### 70xrightt-rating-sync-acceptance-01 — Confirm private recovery
+- Status — Awaiting production access and Discord verification.
+- Goal — Follow [rating sync recovery](../docs/season-management.md#unfinished-rating-writes) with an authorized administrator. Keep individual details private.
+- Done when — Confirm the specific operation, check the audit outcome and verify zero rating blockers with a fresh readiness check. Do not initiate rollover.
+
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
