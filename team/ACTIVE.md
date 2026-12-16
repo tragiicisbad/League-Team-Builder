@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-two-games-01 — Two independent games and voice lobbies
-- Owner and branch — @cxal-dev • cxal-dev/cxal-two-games-01
-- Status and last update — In progress • 2026-12-15
-- Scope — bot.py, queue and match state, history, result routing, staff controls, voice modules, command catalog, website/index.html and website/static/profile.js queue controls, tests and docs.
-- Handoff — Verify separate rosters, result order, restart, recovery and cleanup.

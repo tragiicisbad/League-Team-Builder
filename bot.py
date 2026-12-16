@@ -145,12 +145,19 @@ def queued_return(uid):
 
 
 def admission_status(uid):
+    if globals().get("other_game") and queue_commands.in_game(other_game, uid):
+        return queue_commands.ACTIVE_GAME_NOTICE
     player = get_player(uid)
     if not player:
         return "Registration required."
     if queued_return(uid):
         return "Return review required."
     return queue_eligibility(player)
+
+
+def in_active_game(uid):
+    return (queue_commands.in_game(globals().get("other_game"), uid)
+            or (queue_locked and any(p["discord_id"] == uid for p in last_blue_team + last_red_team)))
 
 
 def queue_eligibility(player):
@@ -1061,6 +1068,10 @@ queue_expire_task = None
 
 player_queue = {}
 waitlist_queue = {}
+# Only the foreground slot accepts signups, ready checks and a draft.
+game_number = 1
+other_game = None
+committed_match = None
 queue_locked = False
 ready_check = None
 ready_retry = 0
@@ -1272,35 +1283,29 @@ def clean_assigned_line(player, solo=""):
     )
 
 
-def find_player_on_current_teams(member_id):
-    for team_name, team in [("blue", last_blue_team), ("red", last_red_team)]:
-        for index, player in enumerate(team):
-            if player["discord_id"] == member_id:
-                return team_name, team, index, player
-
-    return None, None, None, None
-
-
-def find_player_by_swap_arg(arg):
-    """
-    Finds a player on the current teams by mention, Discord ID, test-player ID,
-    or exact player name. This lets admins swap real players and test players.
-    """
+def find_player_by_swap_arg(arg, *, other=None):
+    """Resolve one mention, ID or unique exact name within a single match."""
     cleaned_arg = str(arg).strip()
     cleaned_arg = cleaned_arg.replace("<@", "").replace(">", "").replace("!", "")
 
     try:
-        discord_id = int(cleaned_arg)
-        return find_player_on_current_teams(discord_id)
+        member_id = int(cleaned_arg)
     except ValueError:
-        pass
+        member_id = None
 
-    for team_name, team in [("blue", last_blue_team), ("red", last_red_team)]:
+    teams = (last_blue_team, last_red_team) if other is None else (other["blue"], other["red"])
+    found = None
+    for team_name, team in zip(("blue", "red"), teams):
         for index, player in enumerate(team):
-            if player["name"].lower() == cleaned_arg.lower():
-                return team_name, team, index, player
-
-    return None, None, None, None
+            if member_id is not None:
+                if player["discord_id"] != member_id:
+                    continue
+            elif player["name"].casefold() != cleaned_arg.casefold():
+                continue
+            if found is not None:
+                return None
+            found = team_name, team, index, player
+    return found
 
 
 def player_swap_display(ctx, player):
@@ -1312,25 +1317,34 @@ def player_swap_display(ctx, player):
     return player["name"]
 
 
-def calculate_current_team_totals():
-    blue_total = sum(role_rating(p, p["assigned_role"]) for p in last_blue_team)
-    red_total = sum(role_rating(p, p["assigned_role"]) for p in last_red_team)
+def calculate_current_team_totals(blue, red):
+    blue_total = sum(role_rating(p, p["assigned_role"]) for p in blue)
+    red_total = sum(role_rating(p, p["assigned_role"]) for p in red)
     return blue_total, red_total
 
 
-async def panel_ranks(players):
-    if active_queue_type == "mayram":
+async def panel_ranks(players, *, other=None):
+    if (active_queue_type if other is None else other["queue_type"]) == "mayram":
         return None
     ids = tuple(p["discord_id"] for p in players if not p.get("test_player"))
     return await queue_ranks.labels(ids, approved_profile_urls)
 
 
-def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None):
-    mayram = active_queue_type == "mayram"
-    embed = discord.Embed(title=f"{queue_heading()} | {title}", description=description, color=queue_color())
+def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None, other=None):
+    if other is None:
+        mode, teams = active_queue_type, (last_blue_team, last_red_team)
+        heading, color = queue_heading(), queue_color()
+        number = globals().get("game_number", 1)
+        betting_id = globals().get("active_betting_id")
+    else:
+        mode, teams = other["queue_type"], (other["blue"], other["red"])
+        icon, color = QUEUE_THEMES[mode]
+        heading = f"{icon} {QUEUE_TYPES[mode]}"
+        number = other["game_number"]
+        betting_id = other.get("active_betting_id")
+    embed = discord.Embed(title=f"{heading} | {title} • Game {number}", description=description, color=color)
     embed.set_footer(text=history_footer(bot.get_guild(membership_guild_id() or 1515283503657259108)))
-    teams = (last_blue_team, last_red_team)
-    if mayram:
+    if mode == "mayram":
         embed.description = "Separate Mayrams ratings • No lane assignments"
         totals = [sum(p["rating"] for p in team) for team in teams]
         match_ready.columns(embed, totals, *(
@@ -1338,13 +1352,13 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None):
         ))
         return embed
 
-    totals = calculate_current_team_totals()
+    totals = calculate_current_team_totals(*teams)
     match_ready.columns(embed, totals, *(
         [clean_assigned_line(p, (ranks or {}).get(p["discord_id"], ""))
          for p in sorted(team, key=lambda p: ROLES.index(p["assigned_role"]))]
         for team in teams
     ))
-    if last_blue_team and last_red_team:
+    if all(teams):
         lane_diff, largest, _, over_cap = lane_balance_stats(*teams)
         embed.add_field(
             name="Balance Statistics",
@@ -1355,8 +1369,6 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None):
             ),
             inline=False,
         )
-
-    betting_id = globals().get("active_betting_id")
 
     if COINS_ENABLED and betting_id is not None:
         betting_match = get_betting_match(betting_id)
@@ -1387,10 +1399,14 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None):
     return embed
 
 
-def build_match_history_teams_embed(*, winner=None, actor=None, changes=None):
+def build_match_history_teams_embed(*, winner=None, actor=None, changes=None, other=None):
+    game = other or {}
+    mode = game.get("queue_type", active_queue_type)
+    number = game.get("game_number", globals().get("game_number", 1))
     return match_history_ui.build(
-        last_teams_message_id, QUEUE_TYPES[active_queue_type], last_blue_team, last_red_team,
-        role_emoji, role_display_name, mayram=active_queue_type == "mayram", testing=queue_test_mode,
+        game.get("teams_message", last_teams_message_id), f"Game {number} • {QUEUE_TYPES[mode]}",
+        game.get("blue", last_blue_team), game.get("red", last_red_team),
+        role_emoji, role_display_name, mayram=mode == "mayram", testing=game.get("test_mode", queue_test_mode),
         winner=winner, actor=actor, changes=changes,
     )
 
@@ -1401,35 +1417,47 @@ def history_footer(guild):
     return f"Staff can adjust teams using !swap.\nResults are recorded in #{destination}."
 
 
-async def sync_history(guild, *, closing=None, reopen=False):
+async def sync_history(guild, *, closing=None, reopen=False, other=None):
     # Team generation and result handling may enter through different locks.
-    expected = last_teams_message_id
+    expected = other["teams_message"] if other else last_teams_message_id
     async with history_lock:
-        if expected != last_teams_message_id:
+        if other is not None and other is not other_game:
             return False
-        return await sync_history_locked(guild, closing, reopen)
+        if other is None and expected != last_teams_message_id:
+            return False
+        return await sync_history_locked(guild, closing, reopen, other)
 
 
-async def sync_history_locked(guild, closing, reopen):
+async def sync_history_locked(guild, closing, reopen, other=None):
     global last_match_history_message_id, last_match_history_channel_id, history_problem
     channel = match_posts.history(guild)
-    if (not last_teams_message_id or not queue_locked or not guild
+    game = other or {}
+    match = game.get("teams_message", last_teams_message_id)
+    if (not match or not game.get("locked", queue_locked) or not guild
             or guild.id != (membership_guild_id() or 1515283503657259108)):
         return False
     if match_posts.allowed(guild, channel):
         try:
-            mid = last_match_history_message_id if last_match_history_channel_id == channel.id else None
+            mid = game.get("history_message", last_match_history_message_id)
+            if game.get("history_channel", last_match_history_channel_id) != channel.id:
+                mid = None
             if closing and not mid:
                 return False
-            message = await match_posts.render(channel, last_teams_message_id, mid,
-                closing or build_match_history_teams_embed(), None if closing else MatchResultView(), reopen=reopen)
-            last_match_history_message_id, last_match_history_channel_id = message.id, channel.id
-            history_problem = False
+            message = await match_posts.render(channel, match, mid,
+                closing or build_match_history_teams_embed(other=other), None if closing else MatchResultView(), reopen=reopen)
+            if other:
+                other.update(history_message=message.id, history_channel=channel.id, history_problem=False)
+            else:
+                last_match_history_message_id, last_match_history_channel_id = message.id, channel.id
+                history_problem = False
             save_queue_snapshot()
             return True
         except (discord.HTTPException, ValueError, OSError) as exc:
             logging.warning("Match history unavailable (%s)", type(exc).__name__)
-    history_problem = True
+    if other:
+        other["history_problem"] = True
+    else:
+        history_problem = True
     bot.staff_dashboard.wake.set()
     return False
 
@@ -1465,17 +1493,31 @@ async def flush_results(guild):
     bot.staff_dashboard.wake.set()
 
 
-async def finish_match(guild, embed, *, rollback=None):
+async def finish_match(guild, embed, *, rollback=None, other=None):
     """Save the final card before releasing the signup. A retry edits only the history post."""
     global last_teams_message_id, last_teams_channel_id, queue_locked, queue_test_mode, active_queue_type
     global last_blue_team, last_red_team, last_match_history_message_id, last_match_history_channel_id
-    global history_problem, match_revision
+    global history_problem, match_revision, other_game, committed_match
+    if other is not None:
+        if other is not other_game:
+            raise ValueError("This match is no longer active")
+        pending_results[str(other["teams_message"])] = dict(guild=guild.id, channel=other["history_channel"],
+            message=other["history_message"], embed=embed.to_dict())
+        other_game = None
+        if rollback is not None and not (queue_message_id or queue_locked or player_queue or waitlist_queue):
+            rollback["successor"] = (None, (), ())
+        save_queue_snapshot()
+        await flush_results(guild)
+        if not queue_message_id or (queue_locked and last_teams_message_id):
+            await ensure_queue_launcher(repost=True)
+        return
     clear_completed_game_players()
     promoted = refill_active_queue_from_waitlist()
     if promoted:
         embed.add_field(name="Promoted from waitlist", value=", ".join(p["name"] for p in promoted))
     pending_results[str(last_teams_message_id)] = dict(guild=guild.id, channel=last_match_history_channel_id,
         message=last_match_history_message_id, embed=embed.to_dict())
+    committed_match = None
     match_revision += 1
     last_blue_team, last_red_team = [], []
     last_teams_message_id = last_teams_channel_id = None
@@ -1523,23 +1565,27 @@ async def check_result_channel(ctx):
     return True
 
 
-async def update_teams_message(embed=None):
-    if last_teams_message_id is None or last_teams_channel_id is None:
+async def update_teams_message(embed=None, *, other=None):
+    message_id = last_teams_message_id if other is None else other["teams_message"]
+    channel_id = last_teams_channel_id if other is None else other["teams_channel"]
+    if message_id is None or channel_id is None:
         return False
 
-    channel = bot.get_channel(last_teams_channel_id)
+    channel = bot.get_channel(channel_id)
 
     if channel is None:
         return False
 
     try:
-        msg = await channel.fetch_message(last_teams_message_id)
+        msg = await channel.fetch_message(message_id)
 
         if embed is None:
+            roster = last_blue_team + last_red_team if other is None else other["blue"] + other["red"]
             embed = build_teams_embed(
-                ranks=await panel_ranks(last_blue_team + last_red_team),
-                title=last_teams_embed_title,
-                description=last_teams_embed_description
+                ranks=await panel_ranks(roster, other=other),
+                title=last_teams_embed_title if other is None else "PCL Match Ready",
+                description=last_teams_embed_description if other is None else other.get("embed_description"),
+                other=other,
             )
 
         if msg.author.id != bot.user.id:
@@ -1560,6 +1606,8 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
     Players with 2600+ overall rating are treated as Fill for their secondary role
     while they are in queue.
     """
+    if globals().get("other_game") and queue_commands.in_game(other_game, user_id):
+        raise ValueError(queue_commands.ACTIVE_GAME_NOTICE)
     if awaiting_return(user_id, member):
         raise ValueError("Use Sign Up and wait for staff approval before joining a queue.")
     if getattr(bot, "season_transition", False) and active_queue_type != "mayram":
@@ -1592,6 +1640,8 @@ def add_to_queue_or_waitlist(user_id, player, member=None):
 
 
 def promotion_eligible(uid, player):
+    if globals().get("other_game") and queue_commands.in_game(other_game, uid):
+        return False
     if queue_test_mode and player.get("test_player"):
         return True
     current = get_player(uid)
@@ -1618,7 +1668,7 @@ def build_queue_embed(ranks=None):
     expiry = queue_expiration_text()
     if expiry:
         state += f" • Closes {expiry}"
-    embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]}",
+    embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game {globals().get('game_number', 1)}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
     roster = []
@@ -1663,10 +1713,13 @@ def fill_queue_with_test_players():
     for player in test_players:
         if len(player_queue) >= MAX_QUEUE_SIZE:
             break
-        if player["discord_id"] in player_queue:
+        uid = player["discord_id"]
+        while globals().get("other_game") and queue_commands.in_game(other_game, uid):
+            uid += len(test_players)
+        if uid in player_queue or uid in waitlist_queue:
             continue
 
-        player_queue[player["discord_id"]] = dict(player, test_player=True)
+        player_queue[uid] = dict(player, discord_id=uid, test_player=True)
         added += 1
 
     if added:
@@ -1680,6 +1733,8 @@ async def run_test_fill_from_button(interaction, queue_name):
         await interaction.response.send_message("Only staff can use test fill.", ephemeral=True)
         return
 
+    if queue_locked or interaction.message.id != queue_message_id:
+        return await interaction.response.send_message("Use the current open signup.", ephemeral=True)
     added = fill_queue_with_test_players()
     await update_queue_message()
 
@@ -1695,7 +1750,7 @@ async def clear_5v5_queue_state(refund_reason="Queue was cleared."):
 
 
 async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
-    global captain_draft, active_queue_type
+    global captain_draft, active_queue_type, voice_game
     if captain_draft:
         captain_draft.stop()
         captain_draft = None
@@ -1727,6 +1782,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     queue_locked = False
     last_blue_team = []
     last_red_team = []
+    voice_game = None
     last_teams_message_id = None
     last_teams_channel_id = None
     last_match_history_message_id = None
@@ -1780,6 +1836,19 @@ async def run_command_from_button(interaction, command_name, *args):
     await command.callback(ctx, *args)
 
 
+async def record_other_result(ctx, winner, game):
+    if (game is not other_game or not game["locked"] or not game["blue"] or not game["red"]
+            or ctx.guild.id != (membership_guild_id() or 1515283503657259108)
+            or ctx.channel.id != game["history_channel"] or not match_posts.allowed(ctx.guild, ctx.channel)
+            or game["teams_message"] == (last_result_rollback or {}).get("last_teams_message_id")):
+        return False
+    mid = game["history_message"]
+    if not await sync_history(ctx.guild, other=game) or mid != game["history_message"]:
+        await match_posts.private(ctx, "Review the current result card in #match-history.")
+        return False
+    return await apply_result(ctx, winner, other=game)
+
+
 async def confirm_match_result(interaction, match_message_id, winner, revision=None):
     if not is_admin_member(interaction.user):
         await interaction.response.send_message("Only staff can record results.",ephemeral=True)
@@ -1789,6 +1858,20 @@ async def confirm_match_result(interaction, match_message_id, winner, revision=N
         if not match_posts.allowed(interaction.guild, interaction.channel):
             await interaction.followup.send(match_posts.guidance(interaction.guild), ephemeral=True)
             return
+        other = globals().get("other_game")
+        if other and match_message_id == other["history_message"]:
+            if (interaction.channel.id != other["history_channel"]
+                    or (revision is not None and revision != other["revision"])):
+                return await interaction.followup.send("This match changed. Review the current card.", ephemeral=True)
+            ctx = SimpleNamespace(send=interaction.channel.send, channel=interaction.channel, guild=interaction.guild,
+                                  author=interaction.user, interaction=interaction)
+            try:
+                await record_other_result(ctx, winner, other)
+            except Exception:
+                logging.exception("Match result button failed for message %s", match_message_id)
+                return await interaction.followup.send("Check Railway logs before retrying. Ratings may have been saved.", ephemeral=True)
+            return await interaction.followup.send("Result recorded." if other is not other_game else
+                                                   "Review the active match in #match-history.", ephemeral=True)
         if (match_message_id != last_match_history_message_id or interaction.channel.id != last_match_history_channel_id
                 or (revision is not None and revision != match_revision)
                 or not queue_locked or not last_blue_team or not last_red_team):
@@ -1817,7 +1900,8 @@ async def confirm_match_result(interaction, match_message_id, winner, revision=N
 class MatchResultConfirmView(pcl_ui.View):
     def __init__(self, match_message_id, winner):
         super().__init__(timeout=60)
-        self.revision = match_revision
+        game = globals().get("other_game")
+        self.revision = game["revision"] if game and match_message_id == game["history_message"] else match_revision
         self.match_message_id = match_message_id
         self.winner = winner
 
@@ -1842,12 +1926,19 @@ class MatchResultView(discord.ui.View):
         if not match_posts.allowed(interaction.guild, interaction.channel):
             await interaction.response.send_message(match_posts.guidance(interaction.guild), ephemeral=True)
             return
-        if (interaction.message.id != last_match_history_message_id or not queue_locked
-                or interaction.channel.id != last_match_history_channel_id):
+        game = globals().get("other_game")
+        if game and interaction.message.id == game["history_message"] and interaction.channel.id == game["history_channel"]:
+            testing = game["test_mode"]
+            number = game["game_number"]
+        elif (interaction.message.id == last_match_history_message_id and queue_locked
+                and interaction.channel.id == last_match_history_channel_id):
+            testing = queue_test_mode
+            number = globals().get("game_number", 1)
+        else:
             await interaction.response.send_message("This is not the current active match.",ephemeral=True)
             return
-        impact = "Test only. No ratings change." if queue_test_mode else "This updates player ratings."
-        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content=f'Record **{winner.title()} Team** as the winner? {impact}',
+        impact = "Test only. No ratings change." if testing else "This updates player ratings."
+        await interaction.response.send_message(ephemeral=True, **pcl_ui.card(content=f'Game {number} • Record **{winner.title()} Team** as the winner? {impact}',
             view=MatchResultConfirmView(interaction.message.id, winner)))
 
     @discord.ui.button(label="Blue Victory",emoji="🔵",style=discord.ButtonStyle.primary,custom_id="pcl_match_result_blue")
@@ -1864,16 +1955,20 @@ async def restore_match_result_buttons():
     if guild:
         async with result_lock:
             await flush_results(guild)
-            if queue_locked and last_teams_message_id:
-                channel = bot.get_channel(last_teams_channel_id)
+            for other in ([other_game, None] if other_game else [None]):
+                game = other or {}
+                match = game.get("teams_message", last_teams_message_id)
+                if not game.get("locked", queue_locked) or not match:
+                    continue
+                channel = bot.get_channel(game.get("teams_channel", last_teams_channel_id))
                 if channel:
                     try:
-                        post = await channel.fetch_message(last_teams_message_id)
+                        post = await channel.fetch_message(match)
                         if post.author.id == bot.user.id:
                             await match_ready.restore(post)
                     except discord.HTTPException:
                         logging.warning("Teams post unavailable during restoration")
-                await sync_history(guild)
+                await sync_history(guild, other=other)
 
 
 class QueueTeamsView(discord.ui.View):
@@ -2543,13 +2638,93 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
             edit=True))
 
 
+def rotate_signup(panel_id, channel_id, mode):
+    """Save both slots before releasing the signup. No Discord awaits during handoff."""
+    global other_game, game_number, queue_message_id, queue_channel_id, active_queue_type
+    global queue_started_at, queue_last_activity_at, queue_expire_at, player_queue, waitlist_queue
+    global captain_draft, ready_check, ready_retry, queue_locked, queue_test_mode
+    global last_blue_team, last_red_team, last_teams_channel_id, last_teams_message_id
+    global last_match_history_message_id, last_match_history_channel_id, match_revision
+    global active_betting_id, voice_game, last_teams_embed_description, history_problem
+
+    # Waitlist joins can arrive while Discord publishes the new panel.
+    if waitlist_queue and mode != active_queue_type:
+        raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[active_queue_type]}.")
+    waiting = recovery.recover({}, waitlist_queue, (),
+                               lambda uid, player: uid not in player_queue and promotion_eligible(uid, player))
+    previous = queue_snapshot()
+    for key in ("other_game", "pending_results", "test_voice_recalls"):
+        previous.pop(key, None)
+    previous.update(waitlist={}, draft=None, ready=None)
+    now = datetime.now()
+    number = 3 - game_number
+    state = dict(other_game=previous, game_number=number, queue_type=mode,
+                 message_id=panel_id, channel_id=channel_id, locked=False, test_mode=False,
+                 players=waiting.players, waitlist=waiting.waiting, revision=match_revision + 1,
+                 started=now.isoformat(), activity=now.isoformat(), expires=None,
+                 pending_results=pending_results, test_voice_recalls=test_voice_recalls)
+    with connect() as conn:
+        recovery.save(conn, state)
+
+    other_game, game_number = previous, number
+    queue_message_id, queue_channel_id = panel_id, channel_id
+    active_queue_type, queue_locked, queue_test_mode = mode, False, False
+    player_queue, waitlist_queue = waiting.players, waiting.waiting
+    queue_started_at = queue_last_activity_at = now
+    queue_expire_at = captain_draft = ready_check = None
+    ready_retry = 0
+    last_blue_team, last_red_team = [], []
+    last_teams_channel_id = last_teams_message_id = last_teams_embed_description = None
+    last_match_history_message_id = last_match_history_channel_id = None
+    history_problem = False
+    match_revision += 1
+    active_betting_id = voice_game = None
+
+
+async def open_second_queue(channel, queue_type):
+    """Caller holds result, generation and start locks. Never clear the running match."""
+    if other_game:
+        raise ValueError("Both games are in use. Wait for a result in #match-history.")
+    if (not queue_locked or not last_teams_message_id or not last_blue_team or not last_red_team
+            or committed_match or queue_type not in QUEUE_TYPES or channel.id != queue_channel_id):
+        raise ValueError("Finish the current ready check and draft before opening another queue.")
+    if riot.pending_game():
+        raise ValueError("Finish the pending Riot tournament game before opening another queue.")
+    if waitlist_queue and queue_type != active_queue_type:
+        raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[active_queue_type]}.")
+    if not await sync_history(channel.guild):
+        raise ValueError("Repair the current match in #match-history before starting another queue.")
+    async with queue_creation_lock:
+        panel = await channel.send(**pcl_ui.card(
+            embed=discord.Embed(title=f"PCL | {QUEUE_TYPES[queue_type]} • Game {3 - game_number}",
+                                description="Opening registration…", colour=pcl_ui.TEAL),
+            view=QueueTeamsView()))
+        try:
+            rotate_signup(panel.id, channel.id, queue_type)
+        except Exception:
+            try:
+                await panel.delete()
+            except discord.HTTPException:
+                logging.warning("Inactive signup could not be removed")
+            raise
+        restart_queue_expire_task()
+    await update_queue_message()
+    try:
+        old = await channel.fetch_message(other_game["message_id"])
+        if old.author.id == bot.user.id:
+            await old.delete()
+    except discord.HTTPException:
+        logging.info("Previous signup unavailable. Its controls are inactive.")
+    return panel
+
+
 class QueueLauncherView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
     async def start_selected(self, interaction, queue_type):
         await interaction.response.defer(ephemeral=True)
-        async with queue_start_lock:
+        async with result_lock, team_generation_lock, queue_start_lock:
             if not queue_snapshot_restored or not bot.is_ready():
                 return await interaction.followup.send("Queue is reconnecting. Try again shortly.", ephemeral=True)
             async with launcher_lock:
@@ -2558,10 +2733,18 @@ class QueueLauncherView(discord.ui.View):
                                            (interaction.channel.id,)).fetchone()
                 if current != (interaction.message.id,):
                     return await interaction.followup.send("Use the latest queue selection panel.", ephemeral=True)
-            if queue_message_id or queue_locked or player_queue or waitlist_queue:
-                await interaction.followup.send("There is already an active queue or game.", ephemeral=True)
-                return
-            posted = await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
+            if queue_locked and last_teams_message_id:
+                try:
+                    posted = await open_second_queue(interaction.channel, queue_type)
+                except ValueError as exc:
+                    return await interaction.followup.send(str(exc), ephemeral=True)
+                except (discord.HTTPException, psycopg.Error, OSError):
+                    logging.exception("Second signup publication failed")
+                    return await interaction.followup.send("Check the current signup in #queues. The first match is preserved.", ephemeral=True)
+            elif queue_message_id or queue_locked or player_queue or waitlist_queue:
+                return await interaction.followup.send("There is already an active signup or draft.", ephemeral=True)
+            else:
+                posted = await create_queue_message(interaction.channel, replace_existing=False, queue_type=queue_type)
         if posted and is_admin_member(interaction.user):
             await staff_audit.observed(interaction.guild.id, interaction.user.id, "Queue", "Queue published", key=interaction.id)
         await interaction.followup.send("Queue started.", ephemeral=True)
@@ -2603,7 +2786,9 @@ async def publish_launcher(repost):
         conn.execute("CREATE TABLE IF NOT EXISTS queue_launcher (channel_id BIGINT PRIMARY KEY, message_id BIGINT NOT NULL)")
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
     embed = discord.Embed(title="PCL | Custom Games", colour=pcl_ui.TEAL,
-        description="Choose a queue to start. One game can run at a time.")
+        description="Up to two games can run at once. Once teams are posted, open the next signup here."
+                    + (f"\nPlayers are waiting for **{QUEUE_TYPES[active_queue_type]}**. Choose that mode to keep their spots."
+                       if queue_locked and waitlist_queue else ""))
     actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
         if key == "captains" and captain_auction.enabled():
@@ -3133,6 +3318,9 @@ async def delete_queue_message():
 
 async def create_queue_message(channel, replace_existing=True, duration_seconds=None, queue_type=None):
     async with queue_creation_lock:
+        if replace_existing and (globals().get("last_teams_message_id") or globals().get("captain_draft")
+                                 or globals().get("ready_check")):
+            return None
         if not replace_existing and (queue_message_id or queue_locked):
             return None
         return await create_queue_message_unlocked(channel, replace_existing, duration_seconds, queue_type)
@@ -3199,7 +3387,7 @@ def betting_closes_timestamp(closes_at_text):
     return f"<t:{int(dt.timestamp())}:R>"
 
 
-async def update_betting_message(betting_id):
+async def update_betting_message(betting_id, other=None):
     """
     Refreshes the original teams message so the betting pools and buttons stay current.
     """
@@ -3214,6 +3402,22 @@ async def update_betting_message(betting_id):
     if not channel_id or not message_id:
         return False
 
+    # Delayed closes and bet buttons carry just the betting id. Resolve the
+    # owning game before loading ranks, then recheck after Discord/network I/O.
+    detached = globals().get("other_game")
+    if other is None and detached and detached.get("active_betting_id") == betting_id:
+        other = detached
+
+    def owns_message():
+        if other is None:
+            return (active_betting_id, last_teams_channel_id, last_teams_message_id) == (
+                betting_id, channel_id, message_id)
+        return (other is globals().get("other_game")
+                and (other.get("active_betting_id"), other["teams_channel"], other["teams_message"])
+                == (betting_id, channel_id, message_id))
+
+    if not owns_message():
+        return False
     channel = bot.get_channel(channel_id)
 
     if channel is None:
@@ -3221,10 +3425,15 @@ async def update_betting_message(betting_id):
 
     try:
         msg = await channel.fetch_message(message_id)
+        roster = last_blue_team + last_red_team if other is None else other["blue"] + other["red"]
+        ranks = await panel_ranks(roster, other=other)
+        if not owns_message():
+            return False
         view = BettingView(betting_id) if betting_match["status"] == "open" else None
         await msg.edit(**pcl_ui.card(embed=build_teams_embed(
-            title=last_teams_embed_title, description=last_teams_embed_description,
-            ranks=await panel_ranks(last_blue_team + last_red_team)),
+            title=last_teams_embed_title if other is None else other.get("embed_title", "PCL Match Ready"),
+            description=last_teams_embed_description if other is None else other.get("embed_description"),
+            ranks=ranks, other=other),
             view=view,
             edit=True))
         return True
@@ -3252,78 +3461,94 @@ async def close_betting_after_delay(betting_id, delay_seconds):
     await update_any_betting_message(betting_id)
 
 
-async def open_betting_for_current_match(guild=None):
-    if not COINS_ENABLED:
-        return None
-    """
-    Creates the database betting match and attaches Bet Blue/Red buttons to the teams embed.
-    """
+async def open_betting_for_current_match(guild=None, *, other=None):
+    """Attach the betting window to this match's team post only."""
     global active_betting_id
 
-    if not last_blue_team or not last_red_team:
+    if not COINS_ENABLED:
+        return None
+    if other is None:
+        blue, red = last_blue_team, last_red_team
+        channel_id, message_id = last_teams_channel_id, last_teams_message_id
+        testing, mode = queue_test_mode, active_queue_type
+    else:
+        blue, red = other["blue"], other["red"]
+        channel_id, message_id = other["teams_channel"], other["teams_message"]
+        testing, mode = other.get("test_mode"), other["queue_type"]
+    if not blue or not red or testing or mode == "mayram":
         return None
 
-    if last_teams_channel_id is None or last_teams_message_id is None:
+    if channel_id is None or message_id is None:
         print("Could not open betting: teams message has not been posted yet.")
         return None
 
     closes_at = (datetime.now() + timedelta(seconds=BETTING_WINDOW_SECONDS)).isoformat(timespec="seconds")
 
     betting_id = create_betting_match(
-        blue_team=betting_team_payload(last_blue_team),
-        red_team=betting_team_payload(last_red_team),
+        blue_team=betting_team_payload(blue),
+        red_team=betting_team_payload(red),
         closes_at=closes_at,
-        channel_id=last_teams_channel_id,
-        message_id=last_teams_message_id
+        channel_id=channel_id,
+        message_id=message_id
     )
 
-    active_betting_id = betting_id
-
-    await update_betting_message(betting_id)
+    if other is None:
+        active_betting_id = betting_id
+    else:
+        other["active_betting_id"] = betting_id
+    save_queue_snapshot()
+    await update_betting_message(betting_id, other=other)
 
     bot.loop.create_task(close_betting_after_delay(betting_id, BETTING_WINDOW_SECONDS))
 
     return betting_id
 
 
-async def refund_active_betting(reason="Betting refunded."):
+async def refund_active_betting(reason="Betting refunded.", other=None):
     """
     Refunds the current betting match when teams change before a result is recorded.
     """
     global active_betting_id
 
-    if active_betting_id is None:
+    betting_id = active_betting_id if other is None else other.get("active_betting_id")
+    if betting_id is None:
         return 0
 
-    refunded_count = refund_betting_match(active_betting_id)
-    await update_betting_message(active_betting_id)
-    active_betting_id = None
+    refunded_count = refund_betting_match(betting_id)
+    await update_betting_message(betting_id, other=other)
+    if other is None:
+        if active_betting_id == betting_id:
+            active_betting_id = None
+    elif other.get("active_betting_id") == betting_id:
+        other["active_betting_id"] = None
 
     return refunded_count
 
 
-async def settle_active_betting(winner):
-    if not COINS_ENABLED:
-        return None
+async def settle_active_betting(winner, other=None):
     """
     Closes any open betting window, pays winners, and refreshes the teams message.
     """
     global active_betting_id
 
-    if active_betting_id is None:
+    betting_id = active_betting_id if other is None else other.get("active_betting_id")
+    if not COINS_ENABLED or betting_id is None:
         return None
 
-    betting_match = get_betting_match(active_betting_id)
+    betting_match = get_betting_match(betting_id)
 
     if not betting_match:
-        active_betting_id = None
+        if other is None:
+            active_betting_id = None
+        else:
+            other["active_betting_id"] = None
         return None
 
     if betting_match["status"] == "open":
-        close_betting_match(active_betting_id)
+        close_betting_match(betting_id)
 
-    result = settle_betting_match(active_betting_id, winner)
-    await update_betting_message(active_betting_id)
+    result = settle_betting_match(betting_id, winner)
+    await update_betting_message(betting_id, other=other)
 
     return result
 
@@ -3890,7 +4115,13 @@ last_queue_snapshot = None
 
 
 def queue_snapshot():
+    committed = globals().get("committed_match")
+    description = globals().get("last_teams_embed_description") if last_teams_message_id else None
     return {
+        "other_game": globals().get("other_game"), "game_number": globals().get("game_number", 1),
+        "revision": globals().get("match_revision", 0), "active_betting_id": globals().get("active_betting_id"),
+        "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
+        "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
         "players": player_queue, "waitlist": waitlist_queue,
         "draft": captain_draft.saved if captain_draft and not queue_locked else None,
         "ready": None if captain_draft else recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
@@ -4032,7 +4263,21 @@ async def resume_captain_draft(data):
                 captain_draft = None
 
 
+def saved_other_result(game):
+    if game["queue_type"] != "mayram":
+        return game.get("committed_result")
+    with connect() as conn:
+        completed = conn.execute(
+            """SELECT winner, changes, (SELECT actor FROM pcl_audit_events WHERE guild=%s
+               AND game=message_id AND action='Mayrams result' ORDER BY created LIMIT 1)
+               FROM mayram_results WHERE message_id=%s""",
+            (membership_guild_id() or 1515283503657259108, game["teams_message"])).fetchone()
+    if completed:
+        return mayram_summary(completed[0], json.loads(completed[1]), completed[2], other=game).to_dict()
+
+
 async def restore_queue_snapshot():
+    global other_game, game_number, match_revision, active_betting_id, last_teams_embed_description, committed_match
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
     global active_queue_type, queue_test_mode
@@ -4050,6 +4295,13 @@ async def restore_queue_snapshot():
         row = conn.execute("SELECT payload FROM bot_queue_state WHERE id = 1").fetchone()
     if row:
         state = json.loads(row[0])
+        game_number = state.get("game_number", 1)
+        match_revision = state.get("revision", 0)
+        active_betting_id = state.get("active_betting_id")
+        last_teams_embed_description = state.get("embed_description")
+        other_game = state.get("other_game")
+        if other_game:
+            other_game["players"] = {int(uid): player for uid, player in other_game["players"].items()}
         active_queue_type = state.get("queue_type", "open")
         queue_test_mode = state.get("test_mode", False)
         player_queue = {int(uid): player for uid, player in state["players"].items()}
@@ -4083,7 +4335,19 @@ async def restore_queue_snapshot():
                 (membership_guild_id() or 1515283503657259108, last_teams_message_id)).fetchone()
         if completed:
             committed = mayram_summary(completed[0], json.loads(completed[1]), completed[2]).to_dict()
+    if committed:
+        committed_match = (last_teams_message_id, committed)
+    finished_other = saved_other_result(other_game) if other_game else None
     queue_snapshot_restored = True
+    if finished_other:
+        async with result_lock:
+            guild = bot.get_guild(membership_guild_id() or 1515283503657259108)
+            if not guild:
+                queue_snapshot_restored = False
+                raise RuntimeError("Reconnect the server to deliver the saved match result.")
+            if other_game.get("voice"):
+                bot.voice_service.result(other_game["voice"])
+            await finish_match(guild, discord.Embed.from_dict(finished_other), other=other_game)
     if committed:
         async with result_lock:
             guild = bot.get_guild(membership_guild_id() or 1515283503657259108)
@@ -4124,6 +4388,7 @@ async def website_moderate(discord_id, body):
     from aiohttp import web
     from database import get_all_player_ids
     global queue_locked, queue_expire_at
+    panel = globals().get("queue_message_id")
     guild = bot.get_guild(1515283503657259108)
     if guild is None or not bot.is_ready():
         raise web.HTTPServiceUnavailable(text="Discord is reconnecting.")
@@ -4144,14 +4409,20 @@ async def website_moderate(discord_id, body):
                 channel = discord.utils.get(guild.text_channels, name=GAMETIME_CHANNEL_NAME)
                 if channel is None:
                     raise web.HTTPConflict(text="#queues was not found.")
-                await create_queue_message(channel, replace_existing=False, queue_type="open")
+                if not await create_queue_message(channel, replace_existing=False, queue_type="open"):
+                    raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
             elif action == "cancel":
-                if queue_locked:
-                    raise web.HTTPConflict(text="Cannot cancel a game already in progress.")
-                await clear_5v5_queue_state("Canceled by a website moderator.")
-                await delete_queue_message()
-                await update_queue_message()
+                async with result_lock, team_generation_lock, queue_creation_lock:
+                    if not panel or panel != queue_message_id or body.get("queue_id") != str(panel):
+                        raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
+                    if queue_locked:
+                        raise web.HTTPConflict(text="Cannot cancel a game already in progress.")
+                    await clear_5v5_queue_state_unlocked("Canceled by a website moderator.")
+                    await delete_queue_message()
+                await ensure_queue_launcher(repost=True)
             elif action == "remove":
+                if not panel or panel != queue_message_id or body.get("queue_id") != str(panel):
+                    raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
                 try:
                     uid = int(body.get("player_id"))
                 except (TypeError, ValueError):
@@ -4167,7 +4438,7 @@ async def website_moderate(discord_id, body):
                 existing = get_player(uid)
                 if not existing:
                     raise web.HTTPNotFound(text="Player not found.")
-                if queue_locked and any(p['discord_id'] == uid for p in last_blue_team + last_red_team):
+                if in_active_game(uid):
                     raise web.HTTPConflict(text="Finish or clear the active game before removing this player.")
                 try:
                     target = await guild.fetch_member(uid)
@@ -4175,6 +4446,8 @@ async def website_moderate(discord_id, body):
                     target = None
                 except discord.HTTPException:
                     raise web.HTTPServiceUnavailable(text="Could not check the player's Discord roles. Please retry.")
+                if in_active_game(uid):
+                    raise web.HTTPConflict(text="This player's game just started. Finish or clear it before removal.")
                 if target:
                     names = set(RANK_ROLE_NAMES) | set(QUEUE_ROLE_BY_SELECTION.values()) | {VERIFIED_ROLE_NAME}
                     roles = [role for role in target.roles if role.name in names]
@@ -4183,7 +4456,7 @@ async def website_moderate(discord_id, body):
                             await target.remove_roles(*roles,reason=f"Signup removed by moderator {discord_id}")
                         except discord.HTTPException:
                             raise web.HTTPConflict(text="Cannot remove signup roles. Check bot Manage Roles permission and role order.")
-                if queue_locked and any(p['discord_id'] == uid for p in last_blue_team + last_red_team):
+                if in_active_game(uid):
                     raise web.HTTPConflict(text="This player's game just started. Finish or clear it before removal.")
                 if not remove_player_from_database(uid):
                     raise web.HTTPNotFound(text="Player already removed.")
@@ -4234,6 +4507,7 @@ async def website_moderate(discord_id, body):
             if player:
                 players.append({"id": str(uid), "name": player["name"], "rating": player["rating"], "rank": rank_for_rating(player["rating"]), "ratings": player["role_ratings"]})
         queue = website_queue_status(discord_id)
+        queue["queue_id"] = str(queue_message_id) if queue_message_id else None
         queue["players"] = [{"id":str(uid),"name":p["name"],"rank":rank_for_rating(p["rating"]),"ready":bool(ready_check and uid in ready_check["confirmed"])} for uid,p in player_queue.items()]
         queue["waitlist"] = [{"id":str(uid),"name":p["name"],"rank":rank_for_rating(p["rating"])} for uid,p in waitlist_queue.items()]
         with connect() as conn:
@@ -4256,6 +4530,7 @@ def website_queue_status(discord_id):
     waiting = list(waitlist_queue)
     return {"signed_up": get_player(discord_id) is not None,
             "active": bool(queue_message_id), "locked": queue_locked,
+            "in_other_game": queue_commands.in_game(globals().get("other_game"), discord_id),
             "queue_notice": penalties.private_status(discord_id),
             "queued": discord_id in player_queue,
             "waitlist_position": waiting.index(discord_id) + 1 if discord_id in waiting else None,
@@ -4298,6 +4573,7 @@ async def website_leave_queue(discord_id):
 
 async def website_join_queue(discord_id):
     from aiohttp import web
+    panel = queue_message_id
     guild = bot.get_guild(1515283503657259108)
     if guild is None or not bot.is_ready():
         raise web.HTTPServiceUnavailable(text="Discord bot is reconnecting.")
@@ -4314,6 +4590,8 @@ async def website_join_queue(discord_id):
         raise web.HTTPForbidden(text="Complete /signup in Discord first.")
     if not queue_message_id:
         raise web.HTTPConflict(text="There is no active queue. Start one in Discord first.")
+    if panel != queue_message_id:
+        raise web.HTTPConflict(text="Queue changed. Refresh and try again.")
     already_joined = discord_id in player_queue or discord_id in waitlist_queue
     try:
         result = add_to_queue_or_waitlist(discord_id, player, member)
@@ -4675,7 +4953,9 @@ async def queuepost(ctx, duration: str = None):
         return
 
     try:
-        await create_queue_message(ctx.channel, replace_existing=True, duration_seconds=duration_seconds)
+        async with result_lock, team_generation_lock:
+            if not await create_queue_message(ctx.channel, replace_existing=True, duration_seconds=duration_seconds):
+                return await ctx.send("Use the current ready check, draft or game. Start the next signup from #queues.")
 
         import staff_audit
         await staff_audit.observed(ctx.guild.id, ctx.author.id, "Queue", "Queue published", key=ctx.message.id)
@@ -4765,15 +5045,34 @@ async def clearqueue(ctx):
     if not await require_admin(ctx):
         return
 
-    previous_game = last_teams_message_id
-    refunded_bets = await clear_5v5_queue_state("Queue was cleared.")
-
     import staff_audit
+    reply = getattr(getattr(ctx.message, "reference", None), "message_id", None)
+    selection = queue_message_id, last_teams_message_id, match_revision
+    async with result_lock, team_generation_lock:
+        if reply and other_game and reply == other_game["history_message"]:
+            if (ctx.channel.id != other_game["history_channel"] or not match_posts.allowed(ctx.guild, ctx.channel)
+                    or other_game.get("committed_result")):
+                return await match_posts.private(ctx, "Check the match status in #match-history.")
+            match, number = other_game["teams_message"], other_game["game_number"]
+            await refund_active_betting("Match cancelled.", other=other_game)
+            cancelled = discord.Embed(title=f"Game {number} cancelled", color=COLOR_WARNING)
+            cancelled.set_footer(text=f"Cancelled by <@{ctx.author.id}>")
+            await finish_match(ctx.guild, cancelled, other=other_game)
+            await staff_audit.observed(ctx.guild.id, ctx.author.id, "Matches", "Match cancelled",
+                                       key=ctx.message.id, game=match)
+            return await ctx.send(f"Game {number} cancelled. The other signup or match is unchanged.")
+        if (selection != (queue_message_id, last_teams_message_id, match_revision)
+                or (reply and reply not in (queue_message_id, last_match_history_message_id))
+                or committed_match or (other_game and not queue_message_id)):
+            return await ctx.send("Check the current signup or reply to the exact match in #match-history.")
+        previous_game = last_teams_message_id
+        refunded_bets = await clear_5v5_queue_state_unlocked("Queue was cleared.")
+        await delete_queue_message()
+        await update_queue_message()
+        await ensure_queue_launcher(repost=True)
     await staff_audit.observed(ctx.guild.id, ctx.author.id, "Matches" if previous_game else "Queue",
                                "Match cancelled" if previous_game else "Queue cleared",
                                key=ctx.message.id, game=previous_game)
-    await delete_queue_message()
-    await update_queue_message()
 
     await send_embed(
         ctx,
@@ -4784,7 +5083,6 @@ async def clearqueue(ctx):
         ),
         COLOR_SUCCESS
     )
-    await ensure_queue_launcher(repost=True)
 
 
 @bot.command()
@@ -4792,6 +5090,8 @@ async def addtestplayers(ctx):
     if not await require_admin(ctx):
         return
 
+    if queue_locked or not queue_message_id:
+        return await send_embed(ctx, "Test Players", "Open a signup before adding test players.", COLOR_WARNING)
     added = fill_queue_with_test_players()
     await update_queue_message()
     await send_embed(ctx, "Test Players Added", f"Added **{added}** test players. This queue is now in test mode and will not count results.", COLOR_SUCCESS)
@@ -5429,6 +5729,8 @@ async def resetplayer(ctx, member: discord.Member):
 async def clearhistory(ctx):
     if not await require_admin(ctx):
         return
+    if globals().get("other_game"):
+        return await ctx.send("Finish the concurrent matches before resetting shared data.")
 
     deleted_matches = clear_match_history_manual()
     await staff_audit.observed(ctx.guild.id, ctx.author.id, "System", "Match history cleared", key=ctx.message.id)
@@ -5445,6 +5747,8 @@ async def clearhistory(ctx):
 async def resetallratings(ctx):
     if not await require_admin(ctx):
         return
+    if globals().get("other_game"):
+        return await ctx.send("Finish the concurrent matches before resetting shared data.")
 
     reset_count = reset_all_players_ratings_manual()
     bot.leaderboard_post.request()
@@ -5469,6 +5773,8 @@ async def resetallratings(ctx):
 async def convertratingscale(ctx, confirmation: str = None):
     if not await require_admin(ctx):
         return
+    if globals().get("other_game"):
+        return await ctx.send("Finish the concurrent matches before resetting shared data.")
 
     if confirmation != "CONFIRM":
         await send_embed(
@@ -5522,12 +5828,15 @@ async def convertratingscale(ctx, confirmation: str = None):
 
 @bot.command()
 async def factoryreset(ctx, confirmation: str = None):
+    global voice_game
     global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
     global last_match_history_message_id, last_match_history_channel_id, last_result_rollback
     global queue_test_mode, active_betting_id
 
     if not await require_admin(ctx):
         return
+    if globals().get("other_game"):
+        return await ctx.send("Finish the concurrent matches before resetting shared data.")
 
     if confirmation != "CONFIRM":
         await send_embed(
@@ -5559,6 +5868,7 @@ async def factoryreset(ctx, confirmation: str = None):
     last_match_history_channel_id = None
     last_result_rollback = None
     active_betting_id = None
+    voice_game = None
 
     await delete_queue_message()
     await update_winrate_channel(ctx.guild)
@@ -5741,6 +6051,9 @@ async def removeplayer(ctx, *, target: str):
     discord_id = player["discord_id"]
     display_name = player["name"]
 
+    if in_active_game(discord_id):
+        return await send_embed(ctx, "Player In Game", "Finish or clear the active game before removing this player.", COLOR_ERROR)
+
     removed = remove_player_from_database(discord_id)
 
     if not removed:
@@ -5787,6 +6100,9 @@ async def removeplayerid(ctx, discord_id: int):
             COLOR_ERROR
         )
         return
+
+    if in_active_game(discord_id):
+        return await send_embed(ctx, "Player In Game", "Finish or clear the active game before removing this player.", COLOR_ERROR)
 
     removed = remove_player_from_database(discord_id)
 
@@ -6147,6 +6463,8 @@ async def teams(ctx):
     if not ctx.guild or ctx.channel.id != queue_channel_id or ctx.channel.name != GAMETIME_CHANNEL_NAME:
         return await ctx.send("Generate teams from the current signup in #queues.")
     async with team_generation_lock:
+        if getattr(ctx, "interaction", None) and ctx.message.id != queue_message_id:
+            return await ctx.send("Use the current signup in #queues.")
         await generate_teams(ctx)
 
 
@@ -6250,6 +6568,8 @@ async def generate_teams(ctx, drafted=None):
         try:
             voice_game = voice_lobbies.seed(ctx.guild.id, msg.id, active_queue_type, best_blue,
                                             best_red, queue_test_mode, drafted)
+            if voice_game:
+                voice_game["game_number"] = globals().get("game_number", 1)
         except Exception as exc:
             voice_lobbies.failure("finalize", exc)
     import staff_audit
@@ -6273,6 +6593,11 @@ async def generate_teams(ctx, drafted=None):
                             "history_message_id": last_match_history_message_id,
                             "history_channel_id": last_match_history_channel_id}), tournament_code
             ))
+    elif "other_game" in globals() and not other_game:
+        try:
+            await ensure_queue_launcher(repost=True)
+        except (discord.HTTPException, psycopg.Error, OSError) as exc:
+            logging.warning("Second signup launcher unavailable (%s)", type(exc).__name__)
 
 
 @bot.command()
@@ -6281,22 +6606,24 @@ async def swap(ctx, player_one_arg: str, player_two_arg: str):
         await swap_players(ctx, player_one_arg, player_two_arg)
 
 
-async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
+async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match_id=None):
     """
     Lets staff manually adjust generated teams.
     Active bets are refunded because team membership or roles may change.
     """
-    global last_teams_message_id, last_teams_channel_id
-    global last_teams_embed_title, last_teams_embed_description
+    global last_teams_embed_title, last_teams_embed_description, match_revision
 
     if not await require_admin(ctx):
         return
 
-    if riot.pending_game():
-        await ctx.send("A tournament lobby code is active. Clear the queue before changing its teams.")
-        return
-
-    if not last_blue_team or not last_red_team:
+    # The dashboard pins the message it reviewed. A command must identify one
+    # complete pair, never combine rosters or guess between reused test IDs.
+    games = []
+    if queue_locked and last_teams_message_id and last_blue_team and last_red_team:
+        games.append((None, last_teams_message_id))
+    if other_game and other_game.get("locked") and other_game.get("teams_message"):
+        games.append((other_game, other_game["teams_message"]))
+    if not games:
         await send_embed(
             ctx,
             "No Active Teams",
@@ -6305,25 +6632,45 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
         )
         return
 
-    team_one_name, team_one, index_one, player_one = find_player_by_swap_arg(player_one_arg)
-    team_two_name, team_two, index_two, player_two = find_player_by_swap_arg(player_two_arg)
-
-    if player_one is None or player_two is None:
+    matches = []
+    for game, post in games:
+        if match_id is not None and post != match_id:
+            continue
+        first = find_player_by_swap_arg(player_one_arg, other=game)
+        second = find_player_by_swap_arg(player_two_arg, other=game)
+        if first and second and first[-1]["discord_id"] != second[-1]["discord_id"]:
+            matches.append((game, post, first, second))
+    if len(matches) != 1:
         await send_embed(
             ctx,
-            "Player Not Found",
-            "Both players must be on the current generated teams. You can use mentions, Discord IDs, test-player IDs, or exact player names.",
+            "Cannot Identify One Match",
+            "Use two distinct mentions, IDs or unique names from the same match. "
+            "For duplicate test rosters, select the match in the staff dashboard.",
             COLOR_ERROR
         )
         return
 
+    other, post, first, second = matches[0]
+    if ((last_result_rollback or {}).get("last_teams_message_id") == post
+            or (committed_match and committed_match[0] == post) or (other or {}).get("committed_result")):
+        await ctx.send("A result is already being recorded for this match.")
+        return
+    if other is None and (team_generation_lock.locked() or riot.pending_game()):
+        await ctx.send("Teams cannot be changed during generation or while a tournament code is active.")
+        return
+    if (active_queue_type if other is None else other["queue_type"]) == "mayram":
+        await ctx.send("Mayrams does not use assigned roles. Swaps are unavailable.")
+        return
+
+    team_one_name, team_one, index_one, player_one = first
+    team_two_name, team_two, index_two, player_two = second
     player_one_display = player_swap_display(ctx, player_one)
     player_two_display = player_swap_display(ctx, player_two)
 
     player_one_old_role = player_one["assigned_role"]
     player_two_old_role = player_two["assigned_role"]
 
-    await refund_active_betting("Teams were adjusted.")
+    await refund_active_betting("Teams were adjusted.", other=other)
 
     if team_one_name == team_two_name:
         # Same team swap: players keep their team, but trade roles.
@@ -6355,37 +6702,34 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True):
             f"as {role_emoji(player_one_old_role)} **{player_one_old_role}**."
         )
 
-    last_teams_embed_title = "PCL Match Ready"
-    last_teams_embed_description = swap_description
-    embed = build_teams_embed(
-        ranks=await panel_ranks(last_blue_team + last_red_team),
-        title=last_teams_embed_title,
-        description=last_teams_embed_description
-    )
-
-    updated = await update_teams_message(embed)
-
-    if updated:
-        if react:
-            await ctx.message.add_reaction("✅")
+    if other is None:
+        last_teams_embed_title = "PCL Match Ready"
+        last_teams_embed_description = swap_description
+        match_revision += 1
+        voice = globals().get("voice_game")
     else:
-        logging.warning("Original team card unavailable. Retaining game identity.")
-    global match_revision
-    match_revision += 1
+        other["embed_description"] = swap_description
+        other["revision"] = other.get("revision", 0) + 1
+        voice = other.get("voice")
+    # Persist both rosters and invalidate old result confirmations before
+    # fetching OP.GG ranks or waiting on any Discord edit.
     save_queue_snapshot()
-    await sync_history(ctx.guild)
-
-    if globals().get("voice_game"):
+    updated = await update_teams_message(other=other)
+    if not updated:
+        logging.warning("Original team card unavailable. Retaining game identity.")
+    await sync_history(ctx.guild, other=other)
+    if voice:
         try:
-            save_queue_snapshot()
-            bot.voice_service.swapped(voice_game)
+            bot.voice_service.swapped(voice)
         except Exception as exc:
             voice_lobbies.failure("swap", exc)
-    await open_betting_for_current_match(ctx.guild)
+    await open_betting_for_current_match(ctx.guild, other=other)
     import staff_audit
     if not staff_audit.REQUEST.get() and getattr(getattr(ctx, "guild", None), "id", None):
         await staff_audit.observed(ctx.guild.id, getattr(getattr(ctx, "author", None), "id", None),
-                                   "Matches", "Players swapped", game=last_teams_message_id)
+                                   "Matches", "Players swapped", game=post)
+    if updated and react:
+        await ctx.message.add_reaction("✅")
     return True
 
 def build_short_rating_formula(lobby_average, base_rating_change):
@@ -6404,9 +6748,17 @@ async def result(ctx, winner: str):
     if not await require_admin(ctx):
         return
     generation = last_teams_message_id, match_revision
+    second = globals().get("other_game")
+    second_revision = second and second["revision"]
+    reply = getattr(getattr(getattr(ctx, "message", None), "reference", None), "message_id", None)
     async with result_lock:
-        if generation != (last_teams_message_id, match_revision):
+        if (generation != (last_teams_message_id, match_revision) or second is not globals().get("other_game")
+                or (second and second_revision != second["revision"])):
             return await match_posts.private(ctx, "The active match changed. Review #match-history.")
+        if second and ((reply and reply == second["history_message"]) or (not reply and not last_teams_message_id)):
+            return await record_other_result(ctx, winner, second)
+        if (second or reply) and (not reply or reply != last_match_history_message_id):
+            return await match_posts.private(ctx, "Use the winner buttons or reply to the correct match card with !result blue or !result red.")
         if winner.lower() not in ("blue", "red") or not last_blue_team or not last_red_team:
             await record_result(ctx, winner)
             return
@@ -6420,14 +6772,14 @@ async def result(ctx, winner: str):
             await record_result(ctx, winner)
 
 
-def mayram_summary(winner, changes, actor):
+def mayram_summary(winner, changes, actor, *, other=None):
     ratings = {int(row["id"]): (row["rating"], row["change"]) for row in changes}
-    return build_match_history_teams_embed(winner=winner, actor=actor, changes=ratings)
+    return build_match_history_teams_embed(winner=winner, actor=actor, changes=ratings, other=other)
 
 
 def result_summary(winner, actor, rating_changes, lobby_average, base_rating_change,
-                   blue_rating, red_rating, promoted_players, demotions):
-    embed = build_match_history_teams_embed(winner=winner, actor=actor, changes=rating_changes)
+                   blue_rating, red_rating, promoted_players, demotions, *, other=None):
+    embed = build_match_history_teams_embed(winner=winner, actor=actor, changes=rating_changes, other=other)
     embed.add_field(name="Match Rating Info", value=build_short_rating_formula(lobby_average, base_rating_change))
     embed.add_field(name="Team ratings", value=f"Blue {blue_rating} • Red {red_rating}")
 
@@ -6460,14 +6812,12 @@ async def record_result(ctx, winner: str):
     return await apply_result(ctx, winner)
 
 
-async def apply_result(ctx, winner: str):
+async def apply_result(ctx, winner: str, *, other=None):
     """
     Records the winner, updates ratings and streaks, settles betting,
     awards coins, clears played users from queue, and prepares rollback data.
     """
-    global voice_game
-    global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id, last_match_history_message_id, last_match_history_channel_id, last_result_rollback, active_betting_id
-    global queue_test_mode
+    global voice_game, last_result_rollback, active_betting_id, committed_match
 
     if not match_posts.allowed(ctx.guild, ctx.channel):
         await match_posts.private(ctx)
@@ -6478,71 +6828,87 @@ async def apply_result(ctx, winner: str):
         await send_embed(ctx, "Invalid Result", "Use `!result blue` or `!result red`.", COLOR_ERROR)
         return
 
-    if not last_blue_team or not last_red_team:
+    # Keep the selected match explicit across every Discord await. The current
+    # signup, its teams and its voice rooms may belong to a different game.
+    scope = {} if other is None else {"other": other}
+    blue = last_blue_team if other is None else other["blue"]
+    red = last_red_team if other is None else other["red"]
+    mode = active_queue_type if other is None else other["queue_type"]
+    teams_id = last_teams_message_id if other is None else other["teams_message"]
+    testing = queue_test_mode if other is None else other.get("test_mode", False)
+    voice = globals().get("voice_game") if other is None else other.get("voice")
+    if other is not None and (other is not globals().get("other_game") or not other.get("locked")
+                              or not teams_id or other.get("committed_result")):
+        await ctx.send("This game is no longer awaiting a result.")
+        return False
+    if not blue or not red:
         await send_embed(ctx, "No Teams Found", "Use `!teams` before recording a result.", COLOR_WARNING)
         return
 
     actor = getattr(getattr(ctx, "author", None), "id", None)
-    if queue_test_mode:
+    if testing:
         last_result_rollback = None
-        await refund_active_betting("Test result ignored.")
-        embed = build_match_history_teams_embed(winner=winner, actor=actor)
-        if voice_game and voice_game.get("test_mode") and voice_game["id"] == last_teams_message_id:
+        await refund_active_betting("Test result ignored.", **scope)
+        embed = build_match_history_teams_embed(winner=winner, actor=actor, **scope)
+        if voice and voice.get("test_mode") and voice["id"] == teams_id:
             try:
-                deadline = bot.voice_service.result(voice_game)
+                deadline = bot.voice_service.result(voice)
                 if deadline:
                     # No competitive result exists for the recovery worker to query.
                     for key, end in list(test_voice_recalls.items()):
                         if end <= time.time():
                             del test_voice_recalls[key]
-                    test_voice_recalls[str(voice_game["id"])] = deadline
+                    test_voice_recalls[str(voice["id"])] = deadline
                     embed.add_field(name=voice_lobbies.FIELD,
                                     value=f"Voice rooms close and players return to General <t:{deadline}:R>", inline=False)
             except Exception as exc:
                 voice_lobbies.failure("test_result", exc)
-        voice_game = None
-        await finish_match(ctx.guild, embed)
+        if other is None:
+            voice_game = None
+        else:
+            other["voice"] = None
+        await finish_match(ctx.guild, embed, **scope)
         return True
 
-    if active_queue_type == "mayram":
+    if mode == "mayram":
         try:
-            changes = mayram_ratings.record(last_teams_message_id,
-                [p["discord_id"] for p in last_blue_team], [p["discord_id"] for p in last_red_team],
+            changes = mayram_ratings.record(teams_id,
+                [p["discord_id"] for p in blue], [p["discord_id"] for p in red],
                 winner, calculate_streak_rating_change, guild=ctx.guild.id,
-                community_roster=last_blue_team + last_red_team,
-                actor=getattr(getattr(ctx, "author", None), "id", None))
+                community_roster=blue + red, actor=actor)
         except ValueError as exc:
             await ctx.send(str(exc))
             return False
         last_result_rollback = None
-        await finish_match(ctx.guild, mayram_summary(winner, changes, actor))
+        await finish_match(ctx.guild, mayram_summary(winner, changes, actor, **scope), **scope)
         return True
 
     # Save the current match and queue state so !rollback can undo a wrong result.
     pending_rollback = {
-        "mode": active_queue_type,
+        "mode": mode,
         "winner": winner,
-        "blue_team": copy.deepcopy(last_blue_team),
-        "red_team": copy.deepcopy(last_red_team),
-        "player_queue": copy.deepcopy(player_queue),
-        "waitlist_queue": copy.deepcopy(waitlist_queue),
-        "queue_locked": queue_locked,
-        "queue_channel_id": queue_channel_id,
-        "queue_message_id": queue_message_id,
-        "last_teams_message_id": last_teams_message_id,
-        "last_teams_channel_id": last_teams_channel_id,
-        "last_match_history_message_id": last_match_history_message_id,
-        "last_match_history_channel_id": last_match_history_channel_id,
+        "other": copy.deepcopy(other),
+        "blue_team": copy.deepcopy(blue),
+        "red_team": copy.deepcopy(red),
+        "player_queue": copy.deepcopy(player_queue if other is None else other["players"]),
+        "waitlist_queue": copy.deepcopy(waitlist_queue if other is None else other.get("waitlist", {})),
+        "queue_locked": queue_locked if other is None else other["locked"],
+        "queue_channel_id": queue_channel_id if other is None else other["channel_id"],
+        "queue_message_id": queue_message_id if other is None else other["message_id"],
+        "last_teams_message_id": teams_id,
+        "last_teams_channel_id": last_teams_channel_id if other is None else other["teams_channel"],
+        "last_match_history_message_id": last_match_history_message_id if other is None else other["history_message"],
+        "last_match_history_channel_id": last_match_history_channel_id if other is None else other["history_channel"],
         "player_changes": [],
         "match_id": None,
-        "betting_id": active_betting_id,
+        "betting_id": active_betting_id if other is None else other.get("active_betting_id"),
         "coin_rewards": []
     }
 
-    blue_rating = sum(role_rating(p, p["assigned_role"]) for p in last_blue_team)
-    red_rating = sum(role_rating(p, p["assigned_role"]) for p in last_red_team)
+    blue_rating = sum(role_rating(p, p["assigned_role"]) for p in blue)
+    red_rating = sum(role_rating(p, p["assigned_role"]) for p in red)
 
-    lobby_players = last_blue_team + last_red_team
+    lobby_players = blue + red
     lobby_average = round(
         sum(role_rating(p, p["assigned_role"]) for p in lobby_players) / len(lobby_players)
     )
@@ -6550,18 +6916,18 @@ async def apply_result(ctx, winner: str):
     base_rating_change = BASE_RATING_CHANGE
 
     if winner == "blue":
-        winning_team = last_blue_team
-        losing_team = last_red_team
+        winning_team = blue
+        losing_team = red
     else:
-        winning_team = last_red_team
-        losing_team = last_blue_team
+        winning_team = red
+        losing_team = blue
 
     rating_changes = {}
     promoted_players = []
     demotions = []
 
-    blue_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_blue_team]
-    red_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in last_red_team]
+    blue_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in blue]
+    red_names = [f"{role_emoji(p['assigned_role'])} {role_display_name(p['assigned_role'])}: {p['name']}" for p in red]
 
     if len({p["discord_id"] for p in lobby_players}) != len(lobby_players):
         await ctx.send("A player appears twice in the roster. No result was recorded.")
@@ -6573,10 +6939,10 @@ async def apply_result(ctx, winner: str):
     with connect() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(737015204303)")
         saved_match_id = save_match(
-            assignments=last_blue_team + last_red_team, mode=active_queue_type,
+            assignments=lobby_players, mode=mode,
             winner=winner, blue_team=blue_names, red_team=red_names, blue_rating=blue_rating,
             red_rating=red_rating, rating_change=base_rating_change, transaction=conn,
-            result_message_id=last_teams_message_id or last_match_history_message_id,
+            result_message_id=teams_id or pending_rollback["last_match_history_message_id"],
         )
         if saved_match_id is not None:
             import captain_auction as auction
@@ -6585,7 +6951,7 @@ async def apply_result(ctx, winner: str):
                                {p["discord_id"] for p in winning_team})
                 pending_rollback["captain_coins"] = True
             import community_store
-            community_store.game(conn, ctx.guild.id, saved_match_id, active_queue_type, winner,
+            community_store.game(conn, ctx.guild.id, saved_match_id, mode, winner,
                                  lobby_players, blue_rating, red_rating, MAX_LANE_RATING_DIFF)
             observations = wrapped_store.before_result(conn, lobby_players)
             for team, won in ((winning_team, True), (losing_team, False)):
@@ -6615,11 +6981,19 @@ async def apply_result(ctx, winner: str):
                                key=f"result:{saved_match_id}")
 
             embed = result_summary(winner, actor, rating_changes, lobby_average,
-                                   base_rating_change, blue_rating, red_rating, promoted_players, demotions)
+                                   base_rating_change, blue_rating, red_rating, promoted_players, demotions, **scope)
+            # Embed.to_dict shares the field list with the live card. Keep the
+            # recovery checkpoint stable when voice and betting fields are added.
+            committed_card = copy.deepcopy(embed.to_dict())
             if queue_snapshot_restored:
                 # A crash before Discord delivery must not restore a writable game.
                 state = queue_snapshot()
-                state["committed_result"] = embed.to_dict()
+                if other is None:
+                    state["committed_result"] = committed_card
+                else:
+                    # queue_snapshot may share the live dict. Publish the marker
+                    # in memory only after PostgreSQL commits the transaction.
+                    state["other_game"] = dict(other, committed_result=committed_card)
                 conn.execute("INSERT INTO bot_queue_state (id,payload) VALUES (1,%s) "
                              "ON CONFLICT (id) DO UPDATE SET payload=EXCLUDED.payload", (json.dumps(state),))
             if getattr(ctx, "tournament_code", None):
@@ -6629,18 +7003,25 @@ async def apply_result(ctx, winner: str):
     if saved_match_id is None:
         await ctx.send("That result has already been recorded.")
         return
+    if other is None:
+        committed_match = (teams_id, committed_card)
+    else:
+        other["committed_result"] = committed_card
     bot.leaderboard_post.request(result=True)
     # Only after the official result transaction commits. No voice I/O on this path.
     recall_at = None
-    if globals().get("voice_game"):
+    if voice and voice.get("id") == teams_id:
         try:
-            recall_at = bot.voice_service.result(voice_game)
+            recall_at = bot.voice_service.result(voice)
         except Exception as exc:
             voice_lobbies.failure("result", exc)
-        voice_game = None
+        if other is None:
+            voice_game = None
+        else:
+            other["voice"] = None
     pending_rollback["match_id"] = saved_match_id
     last_result_rollback = pending_rollback
-    betting_result = await settle_active_betting(winner)
+    betting_result = await settle_active_betting(winner, **scope)
 
     if betting_result and betting_result.get("settled"):
         embed.add_field(
@@ -6653,11 +7034,14 @@ async def apply_result(ctx, winner: str):
             inline=False
         )
 
-    active_betting_id = None
+    if other is None:
+        active_betting_id = None
+    else:
+        other["active_betting_id"] = None
 
     if recall_at:
         embed.add_field(name="🔊 Voice lobbies", value=f"Voice rooms close and players return to General <t:{recall_at}:R>", inline=False)
-    await finish_match(ctx.guild, embed, rollback=pending_rollback)
+    await finish_match(ctx.guild, embed, rollback=pending_rollback, **scope)
     for uid, overall in sync:
         await sync_member_rank_role(ctx.guild.get_member(uid) if ctx.guild else None, overall)
     await update_winrate_channel(ctx.guild)
@@ -6693,7 +7077,8 @@ async def rollback_latest(ctx):
         return
 
     global match_revision
-    if (last_teams_message_id and last_teams_message_id != last_result_rollback["last_teams_message_id"]
+    if (globals().get("other_game") or (last_result_rollback.get("other") and queue_message_id)
+            or last_teams_message_id and last_teams_message_id != last_result_rollback["last_teams_message_id"]
             or ready_check or captain_draft
             or last_result_rollback.get("successor") != (queue_message_id, tuple(player_queue), tuple(waitlist_queue))):
         return await ctx.send("The signup or game has changed. Rollback unavailable.")
@@ -6740,6 +7125,9 @@ async def rollback_latest(ctx):
         add_coins(discord_id, -reward_amount)
 
     # Restore teams and queue state so the correct winner can be selected.
+    global game_number
+    if rollback_data.get("other"):
+        game_number = rollback_data["other"]["game_number"]
     last_blue_team = copy.deepcopy(rollback_data["blue_team"])
     last_red_team = copy.deepcopy(rollback_data["red_team"])
     player_queue = copy.deepcopy(rollback_data["player_queue"])
@@ -6820,6 +7208,8 @@ async def coins(ctx, member: discord.Member = None):
 async def resetcoins(ctx):
     if not await require_admin(ctx):
         return
+    if globals().get("other_game"):
+        return await ctx.send("Finish the concurrent matches before resetting shared data.")
 
     refunded_5v5 = await refund_active_betting("Coin balances were reset.")
     reset_count = reset_all_player_coins()

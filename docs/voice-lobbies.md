@@ -16,7 +16,7 @@ Use the existing PCL membership guild setting and PostgreSQL connection. The bot
 
 - Give the bot View Channel, Connect, Move Members, Manage Channels and Manage Roles (Manage Permissions). Check the destination category and General separately. General must also allow Verified members to view and connect. Leave space for everyone returning. An unlimited General is simplest.
 - Discord restricts which permission bits a bot can set in overrides. Grant the individual permissions reported by the setup preflight at server level, including Speak, Stream, Use Voice Activity, Soundboard, External Sounds and the communication permissions the bot restricts. Check the [permission list](../voice_access.py) when diagnosing a missing bit. Administrator is unnecessary. Grant View Audit Log to support automatic recovery if creation succeeds without a saved receipt.
-- Choose a category with two free slots, room under the server limit and bot access. Each new channel receives a complete explicit override set at creation. Do not sync it to the category or move unrelated channels into its place.
+- Choose a category with bot access and two free channel slots per game. Leave at least four slots in both the category and the server for two simultaneous games, plus space for any rooms still closing. Each new channel receives a complete explicit override set at creation. Do not sync it to the category or move unrelated channels into its place.
 - Choose a private text log. Deny View Channel to everyone except authorized staff and the bot. Allow the bot View, Send Messages, Embed Links and Read Message History. Keep ordinary member grants off. Ensure the bot can read and edit its own game announcements.
 - The current staff roles are Admin and Moderator. At least one must exist. Discord owners and Administrators always bypass channel restrictions. Check for elevated permissions or duplicate staff role names before rollout. The bot cannot provide opponent isolation against administrators.
 
@@ -30,7 +30,9 @@ Use the existing PCL membership guild setting and PostgreSQL connection. The bot
 
 ## During play
 
-Open, Emerald and Diamond balanced queues create 🔵 Blue Team and 🔴 Red Team. Captains Draft adds the confirmed captain's name after • on each side. Both captains must confirm. Mayrams and incomplete games are excluded.
+Open, Emerald and Diamond balanced queues create **🔵 Blue Team • Game 1** and **🔴 Red Team • Game 1** when teams are finalized. A second game gets its own **Game 2** pair. Captains Draft adds the captain’s name after the game number, for example **🔵 Blue Team • Game 2 • Optical**. Both captains must confirm. Mayrams and incomplete games are excluded.
+
+Opening the next signup leaves the first game’s rooms, players, permissions and countdown in place. Each game keeps its original number until it ends. An older game already in progress can keep its original unnumbered rooms. Use the links on the correct team post to join. Members outside a given game, including players in the other game, have spectator access to that pair. A move timer only picks up that game’s players from General. A result recalls and closes only that game’s rooms, even if Game 2 finishes first.
 
 ### Test-filled games
 
@@ -58,7 +60,9 @@ A committed standard result starts recall. Staff use #match-history buttons or `
 | `!repairvc` | Recheck ownership and permissions, recreate confirmed missing rooms for an active game or retry cleanup |
 | `!resetvc` | Administrator preview of game, rooms and destination, then confirmed emergency cleanup. Spectators denied General disconnect. |
 
-The dashboard uses the same actions. **Cancel countdown** keeps rooms open for manual joining. **Restart countdown** schedules a new full delay. **Move now** consumes the pending timer. Select a specific game in Voice Management when several records are open. Interactive controls recheck current membership and permissions. Expired or changed previews require refreshing. Commands open private guild interactions so channel and role pickers work. Only the launcher or a brief acknowledgement appears in the invoking channel.
+When several games are open, including rooms awaiting cleanup, use `!vclobby` → **Open privately** → **Open lobby**. Check the game number and original team message ID, then choose an action under **Voice controls**. Direct `!move`, `!recall` and `!repairvc` requests require a single target. With multiple games, `!resetvc` also requires choosing a lobby before previewing cleanup.
+
+The dashboard uses the same actions. **Cancel countdown** keeps rooms open for manual joining. **Restart countdown** schedules a new full delay. **Move now** consumes the pending timer. Interactive controls recheck current membership and permissions. Expired or changed previews require refreshing. Commands open private guild interactions so channel and role pickers work. Only the launcher or a brief acknowledgement appears in the invoking channel.
 
 ## Recovery and troubleshooting
 
@@ -72,7 +76,7 @@ The dashboard uses the same actions. **Cancel countdown** keeps rooms open for m
 
 `voice_config` stores per-guild settings. `voice_games` stores one record per guild and original team message ID, with mode, rosters, captain IDs, delivery destination, channel receipts, overrides source configuration, timestamps, retries and lifecycle state. A partial index covers unresolved games. Completed rows prevent replay. `voice_actions` deduplicates staff requests and records the actor, time, target and operation. The existing queue JSON carries the original message key and captain identities. No changes to ratings, results or registration tables are required.
 
-One service starts after queue restoration. A per-guild PostgreSQL session advisory lock serializes workers and commands without holding a SQL transaction across Discord calls. Use a direct connection or session pooling. Voice failures are independent of result commits. The current bot still runs one game at a time. The service isolates games by key, including overlaps with previous cleanup.
+One service starts after queue restoration. A per-guild PostgreSQL session advisory lock serializes workers and commands without holding a SQL transaction across Discord calls. Use a direct connection or session pooling. Voice failures are independent of result commits. Both games share the existing voice settings. Each uses its original team message ID for recovery, including during cleanup. Game numbers are display labels and can be reused. No additional voice setup, roles, tables or environment variables are required.
 
 Before reverting, disable new lobbies, finish or reset all outstanding lobbies and confirm zero open games. Stop the new worker before running the previous build. Preserve the tables and queue state. Resolve pending cleanup before rolling back website filtering.
 
@@ -86,4 +90,5 @@ Use a separate bot, test guild, disposable database and consenting accounts. Fir
 4. Cancel, restart and let movement fire. Include an early join, one disconnected player and one player in another channel. Return someone to General and verify no second automatic move.
 5. Swap roles, then sides. Restart during a countdown. Verify one pair, original deadlines and correct access. Try manual recall, repair and a confirmed cancellation.
 6. Repeat with a confirmed Captains Draft. Verify the captain labels. Confirm Mayrams creates nothing. Record one manual result, then an isolated tournament result where configured. Verify one recall, spectator return and empty-only deletion.
-7. Block General access, restart during cleanup, restore access and confirm recovery. Test a missing room and unrelated similarly named room. Confirm duplicate results and rollback cannot recreate a finished lobby. Disable and drain before ending the pilot.
+7. Start a second game with different players. Verify four separate rooms and two independent countdowns. Restart, confirm the same four IDs, then swap players and repair only the selected game. Check that all four rooms stay off the public website. Finish Game 2 first and verify Game 1 remains playable. Repeat with Game 1 finishing first.
+8. Block General access, restart during cleanup, restore access and confirm recovery. Test a missing room and unrelated similarly named room. Confirm duplicate results and rollback cannot recreate a finished lobby. Disable and drain before ending the pilot.
