@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-rematch-01 — Instant rematches and series (PCL-1a79810d)
+- Owner and branch — @70xrightt • 70xrightt-rematch-01
+- Status and last update — In progress • 2026-12-16
+- Scope — Match history, ready checks, queue lifecycle, series storage, captain rewards, staff controls, tests and docs.
+- Handoff — Preserve independent web and DevHub work. Isolated Discord acceptance required.
+
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
