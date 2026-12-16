@@ -209,10 +209,3 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
-
-## DevHub live acceptance
-
-#### 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
-- Status — Live acceptance pending. Parent [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131).
-- Goal — Confirm separate signed reports from tragiicisbad and cxal-dev under their own GitHub accounts.
-- Done when — Confirm attribution and session-specific pause and resume, current main and PR evidence after idle, and no duplicate cards. Verify the private Site after any quota reset. Keep manual approvals and releases separate.
