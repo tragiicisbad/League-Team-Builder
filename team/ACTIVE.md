@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-draft-roles-01 — Show available players’ preferred roles
+- Owner and branch — @cxal-dev • cxal-dev/cxal-draft-roles-01
+- Status and last update — In progress • 2026-12-16
+- Scope — CaptainDraftView.draft_player_line in bot.py and tests/test_draft_ranks.py only.
+- Handoff — Verify both preferences after Solo/Duo rank and N/A. Separate from game numbering.
