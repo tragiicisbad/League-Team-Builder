@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-season-one-01 — Archived Season 1 standings
+- By — @cxal-dev
+- Changed — Verified members can select Season 1 on the website standings. PCL-5a6e69aa.
+- Public — Switch between current standings and Season 1 to compare final ratings, wins and confirmed lane results.
+- Verified — 727 Python tests and frontend checks passed. Tested the season switch using synthetic browser data.
+- Follow-up — Compare the deployed board with the Season 1 archive. Captain MMR remains current only.
+
 ## 2026-12-16 — cxal-web-minimum-01 — Website standings after one game
 - By — @cxal-dev
 - Changed — Default the website minimum to 1+ and preserve higher filters. PCL-5a6e69aa.
