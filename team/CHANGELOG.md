@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-emblems-01 — League emblems and preferred lanes
+- By — @cxal-dev
+- Changed — Website standings show PCL emblems, preferred roles and cached Solo/Duo ranks for approved profiles. PCL-5a6e69aa.
+- Public — See each player's preferred lanes and click their Solo/Duo rank to open OP.GG on the PCL leaderboard.
+- Verified — All 709 Python tests, frontend checks, build and synthetic desktop and mobile layout checks passed.
+- Follow-up — Check live approved links, rank freshness and mobile scrolling after deployment.
+
 ## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
 - By — @cxal-dev • PR #161
 - Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.
