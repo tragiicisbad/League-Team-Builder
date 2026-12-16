@@ -29,3 +29,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-coin-predictions-01 — PCL Coin balances and matched predictions
+- Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-01
+- Status and last update — In progress · 2026-12-16
+- Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
+- Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
