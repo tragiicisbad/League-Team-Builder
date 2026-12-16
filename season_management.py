@@ -176,14 +176,14 @@ def configure(gid, sid, rev, cfg, actor):
 
 
 def queue_issues(q):
-    if q.get("queue_type") == "mayram":
-        return []
     issues = []
-    if q.get("message_id") or q.get("players") or q.get("waitlist"):
+    competitive = q.get("queue_type") != "mayram"
+    if competitive and (q.get("message_id") or q.get("players") or q.get("waitlist")):
         issues.append("Competitive queue • finish or close signup")
-    if q.get("ready"):
+    if competitive and q.get("ready"):
         issues.append("Ready check • wait for resolution")
-    if q.get("blue") or q.get("red") or q.get("locked"):
+    if any(game.get("queue_type") != "mayram" and (game.get("blue") or game.get("red") or game.get("locked"))
+           for game in (q, q.get("other_game") or {})):
         issues.append("Competitive match • complete result or resolve in Matches")
     return issues
 

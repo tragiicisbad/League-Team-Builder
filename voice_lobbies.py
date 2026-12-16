@@ -85,7 +85,9 @@ def roster(q):
 
 
 def initial(q, cfg):
-    meta = q["voice"]
+    meta = dict(q["voice"])
+    if q.get("game_number") in (1, 2):
+        meta.setdefault("game_number", q["game_number"])
     return dict(
         **meta,
         **roster(q),
@@ -239,8 +241,17 @@ class Lobby:
         await self.recover_receipts()
         game = self.game
         ids = list(game["rooms"].values())
+        other_rooms = {
+            uid
+            for key, lobby in self.service.games.items()
+            if key != game["id"]
+            for uid in lobby["rooms"].values()
+        }
         require(
-            len(ids) == len(set(ids)) and self.cfg["general"] not in ids,
+            len(ids) == len(set(ids))
+            and self.cfg["general"] not in ids
+            and not other_rooms.intersection(ids)
+            and self.cfg["general"] not in other_rooms,
             "Conflicting channel IDs. Stop and inspect.",
         )
         for side, uid in list(game["rooms"].items()):
@@ -309,8 +320,10 @@ class Lobby:
                 updates["overwrites"] = rules
             if ch.category_id != category.id:
                 updates["category"] = category
-            if game["mode"] == "captains" and ch.name != name(g, game, side):
-                updates["name"] = name(g, game, side)
+            if game["mode"] == "captains" or game.get("game_number"):
+                label = name(g, game, side)
+                if ch.name != label:
+                    updates["name"] = label
             if updates:
                 ch = self.rooms[side] = await ch.edit(reason="PCL roster permissions", **updates)
             check(g, ch, game, side, rules)
@@ -425,6 +438,10 @@ class Lobby:
             if marker or await self.db.recorded(game["message"]):
                 await self.save(phase="recall", deadline=marker or now + self.cfg["recall"])
             elif (q.get("voice") or {}).get("id") != game["id"]:
+                # A queue transition may have raced the asynchronous snapshot read.
+                # A still-live match must never be torn down by a different signup.
+                if self.service.live(game["id"]):
+                    return
                 await self.save(phase="cleanup", deadline=None)
             else:
                 if not self.service.same_game(game):
@@ -432,6 +449,9 @@ class Lobby:
                 teams = roster(q)
                 if not self.service.matches(game["id"], teams):
                     return
+                if game["id"] in self.service.reposts:
+                    game.pop("posted", None)
+                    self.service.reposts.discard(game["id"])
                 if action in ("cancel", "restart"):
                     require(game["phase"] != "creating", "Wait for both rooms or run repair first.")
                 if action == "cancel":
@@ -516,6 +536,7 @@ class Service:
         self.games = {}
         self.finished = {}
         self.sources = {}
+        self.reposts = set()
         self.config = {}
         self.error = None
         self.ready = False
@@ -526,11 +547,22 @@ class Service:
     def managed(self):
         return {uid for game in self.games.values() for uid in game["rooms"].values()}
 
+    @property
+    def multiple(self):
+        # Include games still waiting for the worker to publish their first rooms.
+        other = getattr(self.app, "other_game", None) or {}
+        keys = set(self.games) | set(self.sources)
+        for meta in (getattr(self.app, "voice_game", None), other.get("voice")):
+            if meta and meta.get("id"):
+                keys.add(meta["id"])
+        return len(keys) > 1
+
     def changed(self, game):
         previous = self.games.get(game["id"], {})
         if game["phase"] == "completed":
             self.games.pop(game["id"], None)
             self.finished.pop(game["id"], None)
+            self.reposts.discard(game["id"])
         else:
             self.games[game["id"]] = dict(game)
         if any(previous.get(k) != game.get(k) for k in ("phase", "deadline", "error", "failed", "notice")):
@@ -547,15 +579,25 @@ class Service:
 
     def checkpoint(self, meta, locked, message):
         # Waitlist, ready check and unrelated queue writes do not refresh rooms.
-        state = ((meta or {}).get("id"), locked, message)
-        if meta and message:
-            state += tuple(
-                frozenset(p.get("discord_id") for p in team)
-                for team in (self.app.last_blue_team, self.app.last_red_team)
-            )
+        def key(voice, active, post, blue, red):
+            if voice and post:
+                return (
+                    voice.get("id"), active, post,
+                    frozenset(p.get("discord_id") for p in blue or ()),
+                    frozenset(p.get("discord_id") for p in red or ()),
+                )
+
+        other = getattr(self.app, "other_game", None) or {}
+        state = (
+            key(meta, locked, message, self.app.last_blue_team, self.app.last_red_team),
+            key(
+                other.get("voice"), other.get("locked"), other.get("teams_message"),
+                other.get("blue"), other.get("red"),
+            ),
+        )
         if state != getattr(self, "checkpoint_key", None):
             self.checkpoint_key = state
-            if self.games or (self.config.get("enabled") and meta):
+            if self.games or (self.config.get("enabled") and any(state)):
                 self.request()
 
     def result(self, meta):
@@ -567,15 +609,18 @@ class Service:
             return deadline
 
     def swapped(self, meta):
-        self.repost = meta["id"]
+        if not self.loaded or meta["id"] in self.games:
+            self.reposts.add(meta["id"])
         self.request()
 
     def live(self, key):
-        # The bot has one signup slot. Services with additional slots can supply
-        # independent current snapshots keyed by original announcement snowflake.
+        # The original announcement ID stays stable as the signup slot is reused.
         if key in self.sources:
             return self.sources[key]()
         a = self.app
+        other = getattr(a, "other_game", None) or {}
+        if (other.get("voice") or {}).get("id") == key:
+            return other
         if (a.voice_game or {}).get("id") != key:
             return None
         return dict(
@@ -611,8 +656,9 @@ class Service:
 
     def snapshots(self, primary):
         snapshots = {key: source() for key, source in self.sources.items()}
-        if primary.get("voice"):
-            snapshots[primary["voice"]["id"]] = primary
+        for q in (primary.get("other_game"), primary):
+            if q and (q.get("voice") or {}).get("id"):
+                snapshots[q["voice"]["id"]] = q
         return snapshots
 
     async def tick(self, g, force=False):
@@ -623,21 +669,29 @@ class Service:
             snapshots = self.snapshots(primary)
             self.games = {v["id"]: dict(v) for v in games}
             self.loaded = True
+            self.error = None
             for key, q in snapshots.items():
                 meta = q.get("voice") if q else None
                 if (
                     meta
                     and meta["id"] == key
-                    and meta["guild"] == g.id
+                    and meta.get("guild") == g.id
                     and cfg.get("enabled")
-                    and cfg.get(meta["mode"])
+                    and cfg.get(meta.get("mode"))
                     and q.get("locked")
+                    and q.get("teams_message")
                     and key > cfg.get("since", 0)
                     and key not in self.games
                     and not await db.recorded(q["teams_message"])
                 ):
-                    new = initial(q, cfg)
-                    if self.current(new) and await db.insert(new):
+                    # A malformed signup must not stall movement or cleanup of another game.
+                    try:
+                        new = initial(q, cfg)
+                        active = self.current(new)
+                    except (Issue, KeyError, ValueError, TypeError):
+                        self.error = f"Check the voice roster for game {key}."
+                        continue
+                    if active and await db.insert(new):
                         games.append(new)
                         self.changed(new)
             for game in games:
@@ -656,13 +710,7 @@ class Service:
                         and now - game.get("last", 0) < 60
                     ):
                         continue
-                if getattr(self, "repost", None) == game["id"] and self.current_snapshot_matches(q, game):
-                    game.pop("posted", None)
-                    self.repost = None
                 await Lobby(self, db, g, game).run(q)
-
-    def current_snapshot_matches(self, q, game):
-        return (q.get("voice") or {}).get("id") == game["id"] and self.matches(game["id"], roster(q))
 
     async def worker(self):
         failures = 0
@@ -676,7 +724,6 @@ class Service:
                 g = self.bot.get_guild(self.app.membership_guild_id())
                 if g and self.bot.is_ready() and not g.unavailable and self.app.queue_snapshot_restored:
                     await self.tick(g, force)
-                    self.error = None
                     failures = 0
             except store.Busy:
                 self.dirty = True
@@ -696,7 +743,9 @@ class Service:
 
     async def act(self, g, uid, interaction, action, target, revision, authorize):
         async with store.session(g.id) as db:
-            game = next((r for r in await db.games() if r["id"] == target), None)
+            games = await db.games()
+            self.games = {r["id"]: dict(r) for r in games}
+            game = next((r for r in games if r["id"] == target), None)
             require(game and game["revision"] == revision, "Lobby changed. Refresh before acting.")
             require(
                 action in ("reset", "repair", "settings") or game["phase"] not in END, "Game already ended."
