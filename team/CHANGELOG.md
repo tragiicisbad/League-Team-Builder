@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-devhub-sync-01 — GitHub milestone reporting
+- By — @70xrightt • [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131)
+- Changed — Publish public engineering milestones independently of source branches. Check the signed branch history against GitHub identity, ancestry and report files. Normalized the separators on the existing draft handoff entry for board import.
+- Verified — 657 Python tests, frontend tests and build, compilation, signed history validation and diff checks passed. All seven overnight merges mapped once in the local import preview. Independent editor reports and production refresh remain pending.
+- Follow-up — 70xrightt-devhub-sync-acceptance-01
+
 ## 2026-12-15 — cxal-live-bids-01 — PCL captain bidding live test
 - By — @cxal-dev • cxal-dev/cxal-live-bids-01
 - Changed — The PCL bot service in its production environment defaults to captain bidding. Explicit PCL_CAPTAIN_AUCTIONS settings take priority. No balance grants, legacy coins or betting changes.
@@ -40,11 +46,11 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 585 tests passed, including 24 voice lobby and 25 command directory tests. Live Discord acceptance pending.
 - Follow-up — cxal-voice-spectators-acceptance-01.
 
-## 2026-12-15 - cxal-draft-ready-01 - Resume a published Captains Draft
-- By - @cxal-dev / Codex
-- Changed - Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
-- Verified - 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
-- Follow-up - cxal-draft-ready-acceptance-01.
+## 2026-12-15 — cxal-draft-ready-01 — Resume a published Captains Draft
+- By — @cxal-dev / Codex
+- Changed — Release the completed ready timer before draft setup and recover picks, roles and confirmations on the original message from the existing queue snapshot.
+- Verified — 582 unit tests passed including signup panel replacement, timer handoff and six simulated restarts in one draft. No production Discord test.
+- Follow-up — cxal-draft-ready-acceptance-01.
 
 ## 2026-12-15 — cxal-ticket-peak-01 — Master+ peak LP autofill (PCL-06e930c8)
 - By — @cxal-dev • Codex

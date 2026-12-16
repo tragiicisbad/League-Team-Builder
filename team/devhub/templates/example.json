@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "12222222-1111-4123-8345-677777777777",
+  "session": "30000000-1111-4123-8345-677777777777",
+  "claim": "example-project-01",
+  "developer": "70xrightt",
+  "agent": "Codex",
+  "branch": "example-project-01",
+  "event": "progress",
+  "at": "2026-12-15T00:00:00Z",
+  "note": "Synthetic fixture for validation only",
+  "percent": 50,
+  "stage": "Building"
+}
