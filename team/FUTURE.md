@@ -103,10 +103,10 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Captains Draft
 
-#### cxal-auction-acceptance-01 — Captain auction staging and rollout decision
-- Status — Decision required
-- Goal — Complete [staging checks](../docs/captain-auction.md) including parallel game isolation and rating balance before enabling PCL-87b7d95b.
-- Done when — Staff record Discord and Railway results, accept the economy and approve a separate rollout. Keep legacy coins, betting and leaderboard off.
+#### cxal-auction-acceptance-01 — Verify captain bidding in live Discord
+- Status — Live acceptance
+- Goal — Check [auction behavior](../docs/captain-auction.md) on the PCL bot, including balance, shared game isolation and leader notifications.
+- Done when — Staff verify the auction after ready check, check awards and winning charges against both games, and record balance feedback. Keep legacy coins, betting and leaderboard off.
 
 #### cxal-draft-ready-acceptance-01 - Restart during Captains Draft
 - Status - Live acceptance
