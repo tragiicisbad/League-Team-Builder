@@ -84,6 +84,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Queue operations
 
+#### cxal-two-games-acceptance-01 — Verify two games in Discord
+- Status — Planned
+- Goal — Verify both result orders and four separate voice rooms on a dedicated test server.
+- Done when — Run docs/two-games.md with two rosters, complete each game first in turn, retry stale actions, restart, cancel one match and check independent ratings, history and recall. Verify the deployment separately.
+- Notes — PCL-3c7581d7. Run the PostgreSQL lifecycle check in an isolated schema. Coordinate captain auction result hooks with cxal-auction-01.
+
 #### cxal-voice-spectators-acceptance-01 — Talk and watch both team streams in Discord
 - Status — Live acceptance
 - Goal — Verify spectator access in an isolated balanced match and Captains Draft after deployment.

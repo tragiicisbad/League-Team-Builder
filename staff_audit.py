@@ -312,6 +312,7 @@ def busy(app):
                 "captain_draft",
                 "last_blue_team",
                 "last_red_team",
+                "other_game",
             )
         )
         or getattr(app, "queue_snapshot_restored", True) is False

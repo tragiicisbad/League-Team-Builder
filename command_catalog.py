@@ -89,13 +89,13 @@ leaderboard3|Covered by the paged leaderboard.
 """)
     group("discord.ext.commands.help", "Directory exclusions", OMIT, "help|Separate built-in help system.")
     group("bot", "Queue & Match Management", STAFF, """
-queuepost|Replace signup post. No staff check.|30m
+queuepost|Refresh signup before a match. No staff check.|30m
 setqueuetime|Set the active queue duration.|90m
 lockqueue|Lock the active queue.
 unlockqueue|Unlock the queue.
 teams|Ready check or generate teams. No staff check.
-swap|Swap two current players.|@blue @red
-result|Record Blue or Red victory in #match-history.|blue|red
+swap|Swap two players in the same match. Refund its bets.|@blue @red
+result|Reply to the game's #match-history post with the winning side.|blue|red
 """)
     group("bot", "Player Management", STAFF, """
 edit|Open the player editor.|@player
@@ -141,10 +141,10 @@ seasonalannounce|Preview a past award announcement in this channel.
 """)
     group("voice_controls", "Voice Management", STAFF, """
 vcstatus|Check voice health.
-vclobby|Inspect team rooms and timers after setup.
-move|Move assigned players from General for the active game.
-recall|Return occupants to General without closing rooms.
-repairvc|Reconcile managed rooms and access.
+vclobby|Select a game's rooms, timers and controls.
+move|Move players from General. Choose via !vclobby for two games.
+recall|Return occupants to General. Choose via !vclobby for two games.
+repairvc|Repair rooms and access. Choose via !vclobby for two games.
 """)
     group("community_discord", "Administration", STAFF, "communitystatus|Check community tracking and deliveries.")
     group("community_discord", "Administration", NAMED_ADMIN, """
@@ -171,18 +171,18 @@ commandpreview|Preview the generated references privately.
     group("bot", "Testing", OMIT, "testsignup|Administrator signup sandbox.|help")
     group("bot", "Restricted Administration", PRIVATE, """
 resetplayer|Rebuild one registered player's ratings from rank and roles. Reset wins and losses.|@player|Staff · immediate
-clearhistory|Clear active match history.|Staff · immediate
-resetallratings|Reset ratings, lane ratings and records for all players. Clear the queue.|Staff · immediate
-convertratingscale|Convert old 5v5 ratings once and clear the queue.|CONFIRM|Staff · requires CONFIRM
-factoryreset|Erase registrations, ratings, matches, season archives and betting data.|CONFIRM|Staff · requires CONFIRM
-removeplayer|Delete one saved registration by mention, ID or exact name.|@player|Staff · immediate
-removeplayerid|Delete one saved registration by Discord ID.|123456789012345678|Staff · immediate
+clearhistory|Clear active match history.|Staff · immediate · finish parallel games first
+resetallratings|Reset all ratings and records. Clear the queue.|Staff · immediate · finish parallel games first
+convertratingscale|Convert old 5v5 ratings once and clear the queue.|CONFIRM|Staff · requires CONFIRM · finish parallel games first
+factoryreset|Erase registrations, ratings, matches, season archives and betting data.|CONFIRM|Staff · requires CONFIRM · finish parallel games first
+removeplayer|Delete one registration by mention, ID or exact name.|@player|Staff · immediate · finish their match first
+removeplayerid|Delete one registration by Discord ID.|123456789012345678|Staff · immediate · finish their match first
 removeunverifiedsignups|Strip Verified from members without registration.|Staff · immediate
-rollback|Reverse the latest result since startup if still current.|Staff · immediate
-clearqueue|Remove active and waiting players and the signup post.|Staff · immediate
+rollback|Reverse the latest result since startup if still current.|Staff · immediate · no other game
+clearqueue|Clear the current signup and waitlist. Reply to the other match's history post to cancel it instead.|Staff · immediate
 """)
     group("voice_controls", "Restricted Administration", PRIVATE,
-          "resetvc|Close managed rooms. Spectators without General access disconnect.|Administrator · confirmation preview")
+          "resetvc|Close one game's rooms. Spectators without General access disconnect.|Administrator · confirmation preview · select via !vclobby for multiple games")
     group("opgg_management", "Restricted Administration", PRIVATE,
           "bulkopgg|Import multiple account associations from pasted rows or CSV.|Staff · review and apply preview")
     group("history_recovery_discord", "Restricted Administration", PRIVATE,

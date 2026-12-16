@@ -64,16 +64,22 @@ async def overview(service, guild, prefs):
     except Exception:
         progress = None
     queue = None
+    other = getattr(app, "other_game", None)
     if getattr(app, "queue_snapshot_restored", False):
         active = app.last_blue_team and app.last_red_team and app.queue_locked
         state = "Match active" if active else "No active match"
-        if getattr(app, "captain_draft", None):
+        if not active and getattr(app, "captain_draft", None):
             state = "Draft in progress"
-        if app.ready_check:
+        if not active and app.ready_check:
             state = f"Ready check • {len(app.ready_check['confirmed'])}/10 confirmed"
-        queue = f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting\n{state}"
-    if getattr(app, "history_problem", False) or getattr(app, "pending_results", None):
-        data["Result"] = {"failures": len(app.pending_results) + int(app.history_problem)}
+        queue = (f"Game {getattr(app, 'game_number', 1)} • {state}\n"
+                 f"{len(app.player_queue)}/10 players • {len(app.waitlist_queue)} waiting")
+        if other:
+            queue += f"\nGame {other['game_number']} • Match active"
+    failures = (len(getattr(app, "pending_results", None) or {}) + int(bool(getattr(app, "history_problem", False)))
+                + int(bool(other and other.get("history_problem"))))
+    if failures:
+        data["Result"] = {"failures": failures}
     if "Season Management" in service.routes:
         from season_management import attention_count
         data["Transition"] = {"attention": await asyncio.to_thread(attention_count, guild.id)}
