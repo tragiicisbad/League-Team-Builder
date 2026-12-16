@@ -239,7 +239,7 @@ class Board(ui.LayoutView):
                        f"\n-# Only confirmed {f.board} games count toward the record and minimum.")
         if f.board == "Captains":
             caption = ("**Captain · Captain MMR · Solo/Duo (OP.GG) · Record · Win rate · Games**"
-                       "\n-# Starts at 1,500 each season. Only games you captained count. "
+                       "\n-# Starts at 1,000 each season. Captain streaks only · ±30 to ±50. "
                        "Never used for matchmaking.")
             if not rows:
                 content = "No qualifying captain results yet. Try a lower minimum."

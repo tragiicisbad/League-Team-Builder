@@ -1,19 +1,22 @@
-"""Display-only captain Elo, rebuilt from surviving rated results in result order."""
+"""Display-only captain MMR, rebuilt from surviving rated results in result order."""
 import hashlib
 import json
 from collections import defaultdict
 from dataclasses import dataclass
 
+from database import calculate_streak_rating_change
+
 
 @dataclass
 class Captain:
-    rating: int = 1500
+    rating: int = 1000
     wins: int = 0
     losses: int = 0
+    streak: int = 0
 
     def stats(self):
         games = self.wins + self.losses
-        return dict(rating=self.rating, wins=self.wins, losses=self.losses, games=games,
+        return dict(rating=self.rating, streak=self.streak, wins=self.wins, losses=self.losses, games=games,
                     rate=round(100 * self.wins / games) if games else None)
 
 
@@ -80,10 +83,10 @@ def replay(results):
             continue
         win, loss = pair if side == "blue" else reversed(pair)
         winner, loser = standings[win], standings[loss]
-        gap = winner.rating - loser.rating
-        change = max(1, round(32 / (1 + 10 ** (gap / 400))))
-        winner.rating += change
-        loser.rating -= change
+        winner.rating += calculate_streak_rating_change(winner.streak, True)
+        loser.rating += calculate_streak_rating_change(loser.streak, False)
+        winner.streak = max(0, winner.streak) + 1
+        loser.streak = min(0, loser.streak) - 1
         winner.wins += 1
         loser.losses += 1
     return standings

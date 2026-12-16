@@ -168,7 +168,7 @@ class ProfileCard(ui.LayoutView):
         captain = p.get("captain")
         if captain:
             season += (f"\nCaptain MMR **{captain['rating']:,}** · {captain['wins']}W / {captain['losses']}L"
-                       + (f" · {captain['rate']}% WR" if captain['games'] else " · No drafts yet"))
+                       + (f" · {captain['rate']}% WR · {streak(captain['streak'])}" if captain['games'] else " · No drafts yet"))
         roles = ["### Role ratings"]
         prefs = [
             ("Primary", p["primary_role"]),
