@@ -33,12 +33,12 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
         return data
 
     async def test_captain_board_uses_only_verified_records_and_separate_metric(self):
-        self.read.return_value = [Entry(12, "A", 1516, 1, 0), Entry(99, "B", 1484, 0, 1)]
+        self.read.return_value = [Entry(12, "A", 1030, 1, 0), Entry(99, "B", 970, 0, 1)]
         data = await self.request(role="Captains")
         self.assertEqual(self.read.call_args.args[1], Filters(board="Captains", minimum=1))
         self.assertEqual(len(data["leaderboard"]), 1)
         row = data["leaderboard"][0]
-        self.assertEqual((row["rating"], row["rank"], row["season_change"]), (1516, "Captain", None))
+        self.assertEqual((row["rating"], row["rank"], row["season_change"]), (1030, "Captain", None))
         self.assertNotIn("uid", row)
         self.auth.current.return_value = None
         await self.request(401, role="Captains")

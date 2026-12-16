@@ -74,7 +74,7 @@ async function testBoard() {
   ids.get('lanes').querySelectorAll=()=>[captain,overall];
   board.init();
   ids.get('qualify').value='5';
-  const captainRow={...row,rank:'Captain',rating:1516,wins:1,losses:0,games:1};
+  const captainRow={...row,rank:'Captain',rating:1030,wins:1,losses:0,games:1};
   context.fetch=async()=>reply({stats_hidden:false,role:'Captains',leaderboard:[captainRow]});
   captain.onclick();
   await complete();
@@ -82,7 +82,7 @@ async function testBoard() {
   assert.equal(ids.get('rating-heading').textContent,'Captain MMR');
   assert.equal(ids.get('plot-dist').hidden,true);
   assert.match(ids.get('rows').textContent,/Alice/);
-  assert.match(ids.get('rows').textContent,/\+16/);
+  assert.match(ids.get('rows').textContent,/\+30/);
   overall.onclick();
   await complete();
   assert.equal(ids.get('qualify').value,'5');
