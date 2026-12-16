@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
+- By — @cxal-dev
+- Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.
+- Public — Sign in on the PCL website to compare players, explore your season and check your results by lane.
+- Verified — Website checks, frontend build and synthetic browser tests passed. 702 of 704 Python tests passed. Two existing draft row assertions also fail on clean main.
+- Follow-up — Verify Discord sign-in, membership, live game records and published updates on staging before release.
+
 ## 2026-12-16 — 70xrightt-dev-hour-panels-01 — Rolling Dev Hour panels
 - By — @70xrightt
 - Changed — Consolidate the original Season 2 v2 through v4 into v2 after checking the messages. Append new automatic changes until capacity.
