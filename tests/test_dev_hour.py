@@ -128,23 +128,24 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
 
-    async def test_verify_original_recap_is_edit_only(self):
-        old = discord.Embed(description="## PCL patch notes · v0.1.0\nOld release")
-        msg = NS(id=55, author=self.guild.me, embeds=[old], edit=AsyncMock())
-        self.channel.fetch_message = AsyncMock(return_value=msg)
-        notes = db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8"))
-        with patch.object(ui, "FIRST_RECAP", (1, 12, 55)), patch.object(ui, "_recap_checked", False), \
-                patch.object(db, "deployed_notes", return_value=notes):
-            await ui.verify_first_recap(self.guild, db.defaults())
+    async def test_only_retire_original_after_verified_repost(self):
+        old = NS(author=self.guild.me, embeds=[discord.Embed(description="## PCL patch notes · v0.1.0")],
+                 delete=AsyncMock())
+        new = NS(author=self.guild.me, embeds=[discord.Embed(description=db.SEASON_START)])
+        self.channel.fetch_message = AsyncMock(side_effect={55: old, 56: new}.__getitem__)
+        with patch.object(db, "FIRST_RECAP", (1, 12, 55)):
+            await ui.retire_original(self.guild, self.row, 56)
             self.channel.fetch_message.assert_not_called()
-            await ui.verify_first_recap(self.guild, config())
-            await ui.verify_first_recap(self.guild, config())
-        self.channel.fetch_message.assert_awaited_once_with(55)
-        msg.edit.assert_awaited_once()
-        body = msg.edit.call_args.kwargs["embed"].description
-        self.assertIn("Signup tickets", body)
-        self.assertNotIn("cxal-dev", body)
-        self.channel.send.assert_not_awaited()
+            row = dict(self.row, key="digest-s2-1")
+            await ui.retire_original(self.guild, row, 55)
+            old.delete.assert_not_awaited()
+            old.author = NS(id=7)
+            with self.assertRaises(ui.Denied):
+                await ui.retire_original(self.guild, row, 56)
+            old.delete.assert_not_awaited()
+            old.author = self.guild.me
+            await ui.retire_original(self.guild, row, 56)
+            old.delete.assert_awaited_once()
 
     def shortcut(self):
         i = NS(guild=self.guild, guild_id=1, response=AsyncMock(), followup=AsyncMock(),
@@ -328,21 +329,17 @@ class LiveReleaseTests(unittest.TestCase):
         self.assertIn("Role records", db.digest(s))
         self.assertNotIn("Cole", db.digest(s))
 
-    def test_correct_first_recap_without_new_version_or_second_send(self):
+    def test_season_history(self):
         c, s = Mock(), config()
-        notes = db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8"))
-        db.refresh_first_recap(c, 12, s, notes)
-        c.execute.assert_not_called()
-        s.update(posted_releases=["cxal-auto-releases-01"], version=[0, 4, 0])
-        db.refresh_first_recap(c, 12, s, notes)
-        db.refresh_first_recap(c, 12, s, notes)
+        gid, s["channel"], _ = db.FIRST_RECAP
+        notes = (("cxal-auto-releases-01", []),)
+        for _ in range(2):
+            db.start_season(c, gid, s, notes)
+            db.auto_release(c, gid, s, notes)
         c.execute.assert_called_once()
-        sql, (body, guild, _) = c.execute.call_args.args
-        self.assertIn("UPDATE dev_hour_posts", sql)
-        self.assertIn("message IS NOT NULL", sql)
-        self.assertIn("key='digest-0.1.0'", sql)
-        self.assertEqual(guild, 12)
-        self.assertEqual(s["version"], [0, 4, 0])
-        for text in ("Two games", "Signup tickets", "Masters+", "Match Ready"):
-            self.assertIn(text, body)
-        self.assertNotIn("cxal-dev", body)
+        self.assertEqual(c.execute.call_args.args[1][1], "digest-s2-1")
+        self.assertLess(len(db.SEASON_START.encode("utf-16-le")), 8192)
+        for i in (2, 3):
+            db.auto_release(c, gid, s, [(str(i), [["Feature", "New feature"]])])
+            self.assertTrue(c.execute.call_args.args[1][3].startswith(f"## PCL Season 2 · Patch Notes v{i}"))
+        self.assertEqual(c.execute.call_count, 3)
