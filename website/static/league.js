@@ -7,7 +7,7 @@ const league = (() => {
     if (cls) item.className = cls;
     return item;
   };
-  const roles = ['Overall', 'Top', 'Jungle', 'Mid', 'ADC', 'Support'];
+  const roles = ['Overall', 'Captains', 'Top', 'Jungle', 'Mid', 'ADC', 'Support'];
   const label = role => role === 'ADC' ? 'Bot' : role;
   const colors = ['#a49085', '#d49068', '#b6c8d9', '#f5c971', '#57cdd1', '#64dcaa', '#84a8ff', '#c1a0fb'];
   const tiers = ['Iron','Bronze','Silver','Gold','Platinum','Emerald','Diamond','Master'];
@@ -97,8 +97,23 @@ const league = (() => {
       notice('Connection interrupted', 'The board will check again automatically.', false, true);
     } finally {if (serial === request) loading = false;}
   }
+  let regularMinimum;
   function setRole(choice) {
     if (choice === role || !roles.includes(choice)) return;
+    const captain = choice === 'Captains';
+    if (captain) {
+      regularMinimum = el('qualify').value;
+      el('qualify').value = '1';
+      chart = 'performance';
+      sort = 'rating';
+      descending = true;
+    } else if (role === 'Captains') {
+      el('qualify').value = regularMinimum;
+    }
+    el('captain-note').hidden = !captain;
+    el('plot-dist').hidden = captain;
+    el('rating-heading').textContent = captain ? 'Captain MMR' : 'Rating';
+    el('rank-heading').textContent = captain ? 'From 1,000' : 'PCL rank';
     role = choice;
     if (role !== 'Overall' && chart === 'movement') chart = 'performance';
     for (const button of el('lanes').querySelectorAll('button')) {
@@ -121,7 +136,7 @@ const league = (() => {
       const best = sortBoard(eligible,'rate')[0], most = sortBoard(eligible,'games')[0];
       const points = sortBoard(eligible.filter(p => Number.isFinite(p.season_change)), 'season_change')[0];
       const metrics = [
-        ['Rating leader', eligible[0], number(eligible[0].rating) + ' rating'],
+        [role === 'Captains' ? 'Top captain' : 'Rating leader', eligible[0], number(eligible[0].rating) + ' rating'],
         ['Best win rate', best, wr(best)],
         ['Most games', most, number(most.games) + ' games']
       ];
@@ -176,7 +191,7 @@ const league = (() => {
       pickers.append(select);
     });
     duel.append(pickers);
-    for (const [key,title] of [['rating','PCL rating'],['rate','Win rate'],['wins','Wins'],['games','Games']]) {
+    for (const [key,title] of [['rating',role === 'Captains' ? 'Captain MMR' : 'PCL rating'],['rate','Win rate'],['wins','Wins'],['games','Games']]) {
       const a = score(left,key), b = score(right,key);
       const row = make('div',null,'versus');
       row.append(make('strong',key==='rate'?wr(left):number(a)), make('span',title),
@@ -321,7 +336,7 @@ const league = (() => {
       info.append(emblem,name);
       if (p.is_me) info.append(make('small','You'));
       person.append(info);
-      const badge = make('td',p.rank,'tier-name');
+      const badge = make('td',role === 'Captains' ? signed(p.rating - 1000) : p.rank,'tier-name');
       const wl = make('td');
       wl.append(make('span',p.wins+'W','positive'),make('span','  '+p.losses+'L','negative'));
       const rate = make('td'), flex = make('div',null,'rate-cell');
@@ -347,7 +362,7 @@ const league = (() => {
       rows.append(tr);
     });
     const n = rows.children.length;
-    el('board-count').textContent = n + (n === 1?' player':' players') + ' · ' + (role==='Overall'?'All roles':label(role)+' games only');
+    el('board-count').textContent = n + (n === 1?' player':' players') + ' · ' + (role==='Overall'?'All roles':role==='Captains'?'Captain games only':label(role)+' games only');
     el('no-players').hidden = n>0;
     el('ladder').hidden = !n;
     el('no-players').textContent = !eligible.length ? 'No players meet this game minimum. Try a different role or fewer games.' : 'No players match your filters.';

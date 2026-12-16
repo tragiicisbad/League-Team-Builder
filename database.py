@@ -196,7 +196,8 @@ def setup_database():
         cursor.execute(f"""ALTER TABLE {table}
             ADD COLUMN IF NOT EXISTS relationship_ids BIGINT[],
             ADD COLUMN IF NOT EXISTS relationship_roles TEXT[],
-            ADD COLUMN IF NOT EXISTS relationship_mode TEXT""")
+            ADD COLUMN IF NOT EXISTS relationship_mode TEXT,
+            ADD COLUMN IF NOT EXISTS captain_ids BIGINT[]""")
         cursor.execute(f"""CREATE INDEX IF NOT EXISTS {table}_relationship_ids
             ON {table} USING gin (relationship_ids)""")
     cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
@@ -579,13 +580,13 @@ def _archive_season(conn, season_name, archived_at, projections):
             season_name, archived_at,
             original_match_id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode
+            relationship_ids, relationship_roles, relationship_mode, captain_ids
         )
         SELECT
             %s, %s,
             id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode
+            relationship_ids, relationship_roles, relationship_mode, captain_ids
         FROM matches
     """, (season_name, archived_at))
 
@@ -1283,18 +1284,23 @@ def get_leaderboard(limit=10, offset=0):
 
 def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change, *,
                assignments=None, mode=None, transaction=None, result_message_id=None):
-    ids = roles = None
+    ids = roles = captains = None
     if assignments and len(blue_team) == len(red_team) == 5 and len(assignments) == 10:
         ids = [p["discord_id"] for p in assignments]
         roles = [p.get("assigned_role") for p in assignments]
+        if mode == "captains" and len(set(ids)) == 10:
+            sides = [[p["discord_id"] for p in team if p.get("draft_captain") is True]
+                     for team in (assignments[:5], assignments[5:])]
+            if all(len(side) == 1 for side in sides):
+                captains = [side[0] for side in sides]
     with (nullcontext(transaction) if transaction is not None else connect()) as conn:
         saved = conn.execute("""
             INSERT INTO matches (
                 date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
-                relationship_ids, relationship_roles, relationship_mode, result_message_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
+                relationship_ids, relationship_roles, relationship_mode, captain_ids, result_message_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
         """, (datetime.now().strftime("%Y-%m-%d %H:%M"), winner, json.dumps(blue_team),
-              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, result_message_id)).fetchone()
+              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, captains, result_message_id)).fetchone()
         return saved[0] if saved else None
 
 

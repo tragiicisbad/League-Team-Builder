@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-captain-mmr-01 — Captain standings and season records
+- By — @cxal-dev · PCL-6ad2cc86
+- Changed — Capture confirmed draft captains with results. Recompute independent season streaks and MMR using the lane formula from surviving results for Discord and website boards and profiles.
+- Public — Compare captain records on the Captains leaderboard. Everyone starts at 1,000 captain MMR. Captain wins and losses follow the lane streak bonuses and never affect matchmaking.
+- Verified — 711 local Python tests passed using an offline asyncio loop. Frontend tests and Vite build passed. No production migration or live feature test.
+- Follow-up — cxal-captain-mmr-acceptance-01
+
 ## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
 - By — @cxal-dev
 - Changed — Check live voice membership before moving rostered players. Skip AFK, private calls and managed team rooms. Keep test games General-only.

@@ -62,6 +62,21 @@ class SeasonStandings:
             except storage.Changed:
                 logging.warning("Waiting for PCL membership before publishing standings")
                 return False
+            import interactive_board
+            from seasonal_title_discord import members
+            try:
+                scope = guild.id, guild.id, members(guild)
+                rows = await asyncio.to_thread(interactive_board.captain_rows, scope,
+                                               interactive_board.Filters(board="Captains", minimum=1))
+                if rows:
+                    leaders = "\n".join(
+                        f"{n}. <@{r.uid}> · **{r.rating:,}** · {r.wins}W {r.losses}L"
+                        for n, r in enumerate(rows[:3], 1))
+                    embed.add_field(name="Captain MMR · Season leaders", value=leaders, inline=False)
+            except storage.Changed:
+                logging.warning("Skipping captain leaders until membership is ready")
+            except Exception:
+                logging.warning("Captain standings unavailable")
             channel = discord.utils.get(guild.text_channels, name='standings')
             if channel is None:
                 if not guild.me.guild_permissions.manage_channels:

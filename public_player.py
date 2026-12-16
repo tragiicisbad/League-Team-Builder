@@ -6,6 +6,12 @@ from pcl_ratings import rank_for_rating
 
 def render(row):
     name, rating, wins, losses, *ratings = row
+    stats = ratings.pop() if ratings and isinstance(ratings[-1], dict) else None
+    captain = ""
+    if stats:
+        rate_label = f" · {stats['rate']}% WR" if stats["games"] else ""
+        captain = (f"<h2>Captain MMR</h2><div><b>{stats['rating']:,}</b>"
+                   f"<span>{stats['wins']}W · {stats['losses']}L{rate_label}</span></div>")
     player = escape(name or "Player")
     rate = f"{wins/(wins+losses):.0%}" if wins+losses else "—"
     roles = "".join(
@@ -27,4 +33,4 @@ div{{display:flex;justify-content:space-between;border-top:1px solid #393e49;pad
 <main><small>PRIM CUSTOMS LEAGUE · CURRENT SEASON</small>
 <h1>{player}</h1><strong>{rating} · {escape(rank_for_rating(rating))}</strong>
 <p>{wins}W · {losses}L · {rate} win rate</p>
-<h2>Role ratings</h2>{roles}</main></html>"""
+<h2>Role ratings</h2>{roles}{captain}</main></html>"""
