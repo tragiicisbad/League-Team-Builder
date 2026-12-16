@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-hero"><link rel="stylesheet" href="/static/league.css?v=2">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-hero"><link rel="stylesheet" href="/static/league.css?v=3">
 <script src="/static/season.js?v=1" defer></script>
-<script src="/static/league.js?v=2" defer></script>
+<script src="/static/league.js?v=3" defer></script>
 <script src="/static/app.js?v=20261216-hero" defer></script><script src="/static/profile.js?v=20261216-league" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
 <header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Leaderboard</a><a href="#season" id="season-link">My season</a><a href="#updates" id="updates-link">Patch notes</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
 <main id="homepage"><section class="hero"><div class="hero-art" style="background-image:url('https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jax_0.jpg')"></div><template id="hero-media"><video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback controlslist="nodownload nofullscreen noremoteplayback" aria-hidden="true" tabindex="-1" src="/static/opening.mp4"></video></template><div class="hero-shade"></div><div class="hero-inner"><div class="hero-copy reveal"><span class="eyebrow">5V5 CUSTOMS &nbsp; / &nbsp; NORTH AMERICA</span><h1><span>Prim Customs</span><br><em>League.</em></h1><p>Play balanced League of Legends 5v5s, draft with captains and track your season across all five roles.</p><div class="hero-actions"><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join the next game &#8599;</a><a class="text-link" href="#leaderboard">View leaderboard &#8594;</a></div></div><div class="panel-grid reveal reveal--late">
@@ -40,7 +40,8 @@
   <path fill="#0c1929" d="M0 30l240 68 23-4 111 47 67-8 61 23h58l52-14 45-21 29 5 75-39 31-3 108-51v123H0z"/>
   <g stroke="#f9d67a" stroke-width="1.5"><path d="M531 79v9m-14 7v4m25-8v5m-157 5v2m239-9v3m5 1v3"/></g>
 </svg>
-      <div><div class="kicker">PCL &nbsp; / &nbsp; Current season</div><h1>Leaderboard</h1></div>
+      <div><div class="kicker">PCL &nbsp; / &nbsp; <span id="season-label">Current season</span></div><h1>Leaderboard</h1></div>
+      <div id="season-picker" role="group" aria-label="Leaderboard season"><button id="season-current" aria-pressed="true">Current season</button><button id="season-one" aria-pressed="false">Season 1</button></div>
       <span id="standings-updated"></span>
     </header>
     <section id="board-status" class="board-panel" aria-live="polite" hidden>
@@ -60,6 +61,7 @@
 </div>
         <div class="board-settings"><button id="toggle-chart" aria-expanded="true" aria-controls="insights">Hide charts</button><label class="minimum">Minimum games <select id="qualify"><option value="1" selected>1+</option><option value="5">5+</option><option value="10">10+</option><option value="20">20+</option><option value="50">50+</option></select></label></div>
       </div>
+      <p id="archive-note" class="board-muted" hidden>Season 1 final ratings and preferences. Lane records include only confirmed assignments. Solo/Duo ranks and profile links are current. Captain tracking began in Season 2.</p>
       <p id="captain-note" hidden>Captain MMR starts at 1,000 each season. Wins and losses as captain start at ±30. Each consecutive result of the same kind adds 5, up to ±50. Matchmaking uses your regular ratings.</p>
       <div id="board-summary"></div>
       <section id="insights" aria-label="Leaderboard analysis">
@@ -89,7 +91,7 @@
         <div class="table-scroll" tabindex="0" role="region" aria-label="Player standings">
           <table id="ladder" aria-label="PCL season leaderboard">
             <thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Roles</th><th id="rank-heading" scope="col">PCL rank</th>
-              <th scope="col"><button id="rating-heading" data-sort="rating">Rating</button></th><th scope="col">Solo/Duo</th><th scope="col" class="change">Season ±</th>
+              <th scope="col"><button id="rating-heading" data-sort="rating">Rating</button></th><th id="solo-heading" scope="col">Solo/Duo</th><th scope="col" class="change">Season ±</th>
               <th scope="col"><button data-sort="games">Games</button></th><th scope="col"><button data-sort="wins">W / L</button></th>
               <th scope="col"><button data-sort="rate">Win rate</button></th><th scope="col">Compare</th>
             </tr></thead>

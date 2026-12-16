@@ -18,6 +18,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 739 Python tests, six disposable PostgreSQL checks, frontend regression, Chrome and Firefox hero checks, compilation, Ruff on new files and diff checks. Live Discord acceptance remains open.
 - Follow-up — 70xrightt-rematch-acceptance-01
 
+## 2026-12-16 — cxal-web-season-one-01 — Archived Season 1 standings
+- By — @cxal-dev
+- Changed — Verified members can select Season 1 on the website standings. PCL-5a6e69aa.
+- Public — Switch between current standings and Season 1 to compare final ratings, wins and confirmed lane results.
+- Verified — 727 Python tests and frontend checks passed. Tested the season switch using synthetic browser data.
+- Follow-up — Compare the deployed board with the Season 1 archive. Captain MMR remains current only.
 ## 2026-12-16 — 70xrightt-queue-stability-01 — Keep captain controls responsive and retire old ready checks
 - By — @70xrightt
 - Changed — Keep captain controls stable through role edits, revalidate queued confirmations, move frequent checkpoint writes and eligibility reads off the event loop, retry final ready edits and add guarded Staff Dashboard repairs.
