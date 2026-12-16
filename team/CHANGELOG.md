@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-missingopgg-evidence-01 — Include reviewed ticket profiles in the missing tracker
+- By — @70xrightt
+- Changed — Allow staff to publish a single verified and reviewed ticket profile without a separate public consent record. Keep conflicting, stale, pending and rejected accounts out of publication.
+- Public — skip
+- Verified — Isolated PostgreSQL publication and setup, directory, frontend, compilation and diff checks passed. 690 of 692 Python tests passed with the two known Captains Draft display failures.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
 ## 2026-12-16 — 70xrightt-missingopgg-publish-01 — Publish saved OP.GG links
 - By — @70xrightt
 - Changed — Added a private, consent-checked publication preview to the missing tracker. Revalidate before saving and retain individual audits and a batch summary.
