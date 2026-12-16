@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-web-emblems-01 — League emblems, preferred lanes and linked Solo/Duo ranks
+- Owner and branch — @cxal-dev • cxal-dev/cxal-web-emblems-01
+- Status and last update — In progress • 2026-12-16
+- Scope — PCL-5a6e69aa. Website standings rows, static rank assets, read-only preferred roles and approved OP.GG snapshots, tests and docs.
+- Handoff — Stack the website PR on this claim during active play. Check desktop and phone before merging.
