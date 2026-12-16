@@ -4220,7 +4220,7 @@ async def retire_interrupted(check):
     if channel:
         try:
             message = await channel.fetch_message(check["message"])
-            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title=f"Ready Check Expired • Game #{game_number}", description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
+            await message.edit(**pcl_ui.card(view=ReadyControls(closed=True), embed=discord.Embed(title=f"Ready Check Expired • Game #{globals().get('game_number', 1)}", description='Queue restored after restart. Everyone must confirm again.', color=COLOR_WARNING),
                 edit=True))
         except discord.HTTPException:
             logging.warning("Interrupted check post unavailable")
