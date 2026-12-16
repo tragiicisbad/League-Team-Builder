@@ -31,6 +31,20 @@ Verification:
     node tests/test_website_frontend.cjs
     python -m unittest discover -s tests
 
+### Decorative hero playback
+
+The deployed homepage keeps the MP4 in an inert template until motion is allowed.
+Most browsers use native playback. Opera draws the detached video's frames onto
+a non-interactive canvas with the same crop so browser media overlays have no
+on-page video to target. Both paths pause when the hero leaves view.
+
+For optional local smoke coverage, make Playwright available via NODE_PATH
+outside production dependencies. From the repository root run
+`node tests/test_website_hero.cjs opera "path/to/opera.exe"` or substitute
+`chrome`, `edge` or `firefox` and the matching executable (Playwright Firefox).
+The test uses local assets. Also check the desktop Opera GX toolbar with both
+Video Popout and Video Skip enabled, hovering and clicking Home and Leaderboard.
+
 ## Season dashboards (PCL-5a6e69aa)
 
 The deployed static app uses league.js, season.js and league.css. No build, new
