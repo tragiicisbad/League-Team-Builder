@@ -12,9 +12,15 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-queue-stability-01 — Queue interaction and recovery incident
+- Owner and branch — @70xrightt • 70xrightt-queue-stability-01
+- Status and last update — In progress • 2026-12-16
+- Scope — Queue, ready checks, captain controls, recovery snapshots and Staff Dashboard. Independent of paused rematch work.
+- Handoff — Preserve existing series worktree. No production resets, restarts or game operations.
+
 ## 70xrightt-rematch-01 — Instant rematches and series (PCL-1a79810d)
 - Owner and branch — @70xrightt • 70xrightt-rematch-01
-- Status and last update — In progress • 2026-12-16
+- Status and last update — Paused for 70xrightt-queue-stability-01 • 2026-12-16
 - Scope — Match history, ready checks, queue lifecycle, series storage, captain rewards, staff controls, tests and docs.
 - Handoff — Preserve independent web and DevHub work. Isolated Discord acceptance required.
 
