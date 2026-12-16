@@ -244,7 +244,7 @@ async def simulate():
             assert len(post.components) == 1
             result = pcl_ui.text(post)
             if mode == "cancel":
-                assert "Match cancelled" in result
+                assert f"Game #{app.game_number} cancelled" in result
             else:
                 assert "Blue Team · Victory" in result and str(match) in result
                 assert ("Recorded automatically" if mode == "riot" else "Recorded by <@99>") in result

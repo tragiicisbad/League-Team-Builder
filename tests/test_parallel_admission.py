@@ -15,7 +15,7 @@ import season_management
 
 def admission_functions():
     names = {
-        "admission_status", "in_active_game", "add_to_queue_or_waitlist", "promotion_eligible",
+        "admission_status", "in_active_game", "add_to_queue_or_waitlist", "prepare_queue_player", "place_queue_player", "promotion_eligible",
         "refill_active_queue_from_waitlist", "fill_queue_with_test_players", "website_moderate",
         "website_queue_status", "website_join_queue", "removeplayer", "removeplayerid",
     }
@@ -40,6 +40,7 @@ class ParallelAdmission(unittest.IsolatedAsyncioTestCase):
         self.other = dict(locked=True, queue_type="open", players={"1": player(1)},
                           blue=[player(2)], red=[player(3)], waitlist={"4": player(4)})
         self.ns = dict(
+            asyncio=asyncio,
             bot=NS(get_guild=lambda _: self.guild, is_ready=lambda: True),
             other_game=self.other, queue_commands=queue_commands, recovery=queue_recovery,
             penalties=NS(restriction=lambda _: None, private_status=lambda _: "Private status."),

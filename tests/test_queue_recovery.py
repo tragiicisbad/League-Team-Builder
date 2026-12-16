@@ -49,11 +49,11 @@ class Ordering(unittest.TestCase):
 
 def bot_functions():
     functions = set("""
-        ReadyControls check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
+        discover_expired_checks repair_ready_check retirement remember_retirement retry_retirements ReadyControls check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
-        queue_snapshot save_queue_snapshot promote_next_waitlisted_player
+        queue_snapshot save_queue_snapshot flush_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
-        QueueTeamsView website_join_queue add_to_queue_or_waitlist replace_missing_panel
+        QueueTeamsView website_join_queue prepare_queue_player place_queue_player add_to_queue_or_waitlist replace_missing_panel
     """.split())
     tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
@@ -67,7 +67,7 @@ BOT = bot_functions()
 
 class Checks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.db = sqlite3.connect(":memory:", factory=SQLiteConnection)
+        self.db = sqlite3.connect(":memory:", check_same_thread=False, factory=SQLiteConnection)
         self.addCleanup(self.db.close)
         self.db.execute("CREATE TABLE bot_queue_state (id INTEGER PRIMARY KEY, payload TEXT)")
         recovery.setup_activity(self.db)
@@ -109,6 +109,81 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         payload = self.message.edit.await_args.kwargs["view"].to_components()
         self.assertEqual([(c["label"], c["style"], c["disabled"]) for c in pcl_ui.walk(payload)
                           if c["type"] == 2], [("READY", 3, True), ("DECLINE", 4, True)])
+
+    async def test_failed_retirement_survives_snapshot_and_only_edits_old_generation(self):
+        check = await self.start()
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
+        active_payload = self.message.edit.await_args.kwargs["view"].to_components()[0]
+        self.message.components = [NS(to_dict=lambda: active_payload)]
+        self.message.edit.side_effect = OSError("unavailable")
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1] + WAIT[:1])
+        row = self.db.execute("SELECT payload FROM bot_queue_state").fetchone()
+        saved = json.loads(row[0])["retired_checks"]
+        self.assertEqual([item["message"] for item in saved], [50])
+        self.ns["bot"].pending_ready_edits = {50: saved[0]}
+        replacement = NS(id=99, edit=AsyncMock())
+        self.ns["ready_check"] = dict(check, message=replacement)
+        await self.ns["retry_retirements"]()
+        self.assertGreater(saved[0]["retry"], self.clock())
+        self.message.edit.side_effect = None
+        await self.ns["retry_retirements"](force=True)
+        self.assert_closed()
+        replacement.edit.assert_not_awaited()
+        self.assertFalse(self.ns["bot"].pending_ready_edits)
+
+    async def test_discover_only_old_expired_bot_checks(self):
+        check = await self.start()
+        self.clock.return_value += 305
+        async def history(limit):
+            for mid, author in ((50, 500), (49, 500), (48, 123)):
+                yield NS(id=mid, author=NS(id=author), components=self.message.components)
+        self.channel.history = history
+        await self.ns["discover_expired_checks"](self.channel)
+        self.assertEqual(list(self.ns["bot"].pending_ready_edits), [49])
+        self.ns["cancel_ready_check"]()
+
+    async def test_deleted_post_repair_preserves_deadline_and_progress(self):
+        check = await self.start()
+        deadline = check["deadline"]
+        await self.ns["confirm_ready"](check, ORDER[0])
+        self.channel.fetch_message.side_effect = missing(10008)
+        replacement = NS(id=51, edit=AsyncMock())
+        self.channel.send.return_value = replacement
+        self.assertTrue(await self.ns["repair_ready_check"](check, self.channel))
+        self.assertEqual(check["confirmed"], {ORDER[0]})
+        self.assertTrue(check["uncertain"])
+        self.assertEqual(check["deadline"], deadline)
+        await self.ns["ReadyControls"]().ready.callback(self.click(ORDER[1]))
+        self.assertEqual(check["confirmed"], {ORDER[0]})
+        self.ns["cancel_ready_check"]()
+
+    async def test_slow_checkpoint_does_not_block_acknowledgements(self):
+        import threading
+        check = await self.start()
+        loop = asyncio.get_running_loop()
+        entered, release = asyncio.Event(), threading.Event()
+
+        def slow_connect():
+            loop.call_soon_threadsafe(entered.set)
+            release.wait(2)
+            return nullcontext(self.db)
+
+        self.ns["connect"] = slow_connect
+        buttons = self.ns["ReadyControls"]()
+        first = asyncio.create_task(buttons.ready.callback(self.click(ORDER[0])))
+        await asyncio.wait_for(entered.wait(), 1)
+        second = self.click(ORDER[1])
+        pending = asyncio.create_task(buttons.ready.callback(second))
+        await asyncio.sleep(0)
+        try:
+            second.response.defer.assert_awaited_once()
+            self.assertFalse(first.done())
+        finally:
+            release.set()
+            await asyncio.gather(first, pending)
+            self.ns["cancel_ready_check"]()
 
     async def test_all_ready_buttons_and_repeat_finish_once(self):
         check = await self.start()
@@ -167,10 +242,14 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
         self.ns["penalties"].enforce.assert_not_called()
 
-    async def test_disconnect_requires_new_confirmations(self):
+    async def test_disconnect_preserves_clicks_until_exempt_expiry(self):
         check = await self.start()
         await self.ns["ReadyControls"]().ready.callback(self.click(ORDER[0]))
         await self.ns["interrupt_ready_check"]()
+        self.assertIs(check, self.ns["ready_check"])
+        self.assertEqual(check["confirmed"], {ORDER[0]})
+        await self.expire(check)
+        self.clock.return_value += 20
         await asyncio.sleep(0)
         self.assert_closed()
         self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
@@ -384,6 +463,8 @@ class Checks(unittest.IsolatedAsyncioTestCase):
     async def test_restart_exemption_is_idempotent(self):
         check = await self.start()
         data = recovery.checkpoint(check)
+        self.ns["ready_check"] = None  # cold restart
+        check["task"].cancel()
         for _ in range(2):
             await self.ns["retire_interrupted"](data)
         self.assertEqual(self.db.execute("SELECT count(*) FROM ticket_activity").fetchone(), (2,))
