@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## cxal-team-notes-01 — Shared Dev Hour recaps (PCL-5249b52a)
-- Owner and branch — @cxal-dev • cxal-dev/cxal-team-notes-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Dev Hour rendering, existing digest correction, docs and tests. Preserve private tracking.
-- Handoff — Check existing post ID, three-developer coverage and no public bylines.
