@@ -16,6 +16,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 652 tests passed including two new lifecycle checks covering restart, repost, concurrent games, voice names, rollover and promotion. Local previews reviewed. Production deployment and live Discord acceptance pending.
 - Follow-up — cxal-game-numbers-acceptance-01.
 
+## 2026-12-15 — cxal-live-bids-01 — PCL captain bidding live test
+- By — @cxal-dev • cxal-dev/cxal-live-bids-01
+- Changed — The PCL bot service in its production environment defaults to captain bidding. Explicit PCL_CAPTAIN_AUCTIONS settings take priority. No balance grants, legacy coins or betting changes.
+- Verified — 652 local tests passed, including service and environment separation and the explicit off switch. Discord acceptance pending.
+- Follow-up — cxal-auction-acceptance-01.
+
 ## 2026-12-15 — cxal-two-games-01 — Two simultaneous games (PCL-3c7581d7)
 - By — @cxal-dev • Codex
 - Changed — After Match Ready, reopen the menu for a second signup. Keep the first match, waitlist order, four numbered team rooms, result cards, swaps and betting independent. Staff can reply to a specific match card to select it. Reject cross-game players and stale controls. Restore both matches from the existing snapshot.

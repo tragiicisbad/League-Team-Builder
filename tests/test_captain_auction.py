@@ -130,3 +130,25 @@ class Auction(unittest.IsolatedAsyncioTestCase):
             self.ns["queue_test_mode"] = False
             d.open_auction()
             self.assertTrue(auction.live(d))
+
+    def test_live_trial_requires_both_identifiers(self):
+        with patch.dict("os.environ", {}, clear=True) as env:
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_SERVICE_ID"] = auction.LIVE_SERVICE
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_ENVIRONMENT_ID"] = "preview"
+            self.assertFalse(auction.enabled())
+            env["RAILWAY_ENVIRONMENT_ID"] = auction.LIVE_ENVIRONMENT
+            self.assertTrue(auction.enabled())
+            env["RAILWAY_SERVICE_ID"] = "different-service"
+            self.assertFalse(auction.enabled())
+
+    def test_live_trial_respects_explicit_off(self):
+        live = dict(RAILWAY_SERVICE_ID=auction.LIVE_SERVICE,
+                    RAILWAY_ENVIRONMENT_ID=auction.LIVE_ENVIRONMENT)
+        with patch.dict("os.environ", live, clear=True) as env:
+            for value in ("0", "", "false", "invalid"):
+                env["PCL_CAPTAIN_AUCTIONS"] = value
+                self.assertFalse(auction.enabled())
+            env["PCL_CAPTAIN_AUCTIONS"] = "1"
+            self.assertTrue(auction.enabled())
