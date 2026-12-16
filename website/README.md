@@ -83,7 +83,7 @@ Preferred roles appear in primary / secondary order. Fill uses a die.
 The PCL emblem reflects the PCL rating. Solo/Duo links open only approved
 OP.GG profiles. A dash means there is no approved link. N/A means the
 rank could not be loaded yet. Unranked is a confirmed result.
-The default minimum stays at five games. Select 1+ for opening games.
+The website starts at 1+ game. Use Minimum games to narrow the standings to 5+, 10+, 20+ or 50+ games.
 
 The existing draft lookup refreshes up to 12 profiles per request with
 a three-second budget. Successful results are cached for five minutes

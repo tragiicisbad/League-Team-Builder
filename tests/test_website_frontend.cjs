@@ -64,7 +64,11 @@ assert.equal(board.sortBoard([tie,{...row,wins:3,losses:0}],'rate')[0].name,'Ali
 const complete = () => new Promise(resolve => setImmediate(resolve));
 async function testBoard() {
   const reply = data => ({ok:true, json:async () => data});
-  ids.get('qualify').value='1';
+  const html = fs.readFileSync('website/index.html','utf8');
+  const options = html.split('<select id="qualify">')[1].split('</select>')[0];
+  const defaults = [...options.matchAll(/<option value="(\d+)" selected>/g)];
+  assert.deepEqual(defaults.map(match => match[1]), ['1']);
+  ids.get('qualify').value = defaults[0][1];
   context.fetch = async () => reply({...payload,stats_hidden:true});
   run('location.hash="#leaderboard";route()');
   await complete();
