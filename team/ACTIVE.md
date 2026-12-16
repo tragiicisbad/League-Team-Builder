@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## 70xrightt-missingopgg-publish-01 — Publish saved links from the missing tracker
-- Owner and branch — @70xrightt • 70xrightt-missingopgg-publish-01
-- Status and last update — In progress • 2026-12-16
-- Scope — OP.GG management, saved eligibility and public association helpers, command catalog, tests and docs. No ticket workflow or standings changes.
-- Handoff — Verify consent and concurrent confirmations in isolation before review.

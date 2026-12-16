@@ -18,6 +18,20 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 704 of 704 Python tests, website checks, frontend build and synthetic browser tests passed. Updated two older Captains Draft tests to require both role labels. Draft behavior is unchanged.
 - Follow-up — Verify Discord sign-in, membership, live game records and published updates on the deployed site.
 
+## 2026-12-16 — 70xrightt-missingopgg-evidence-01 — Include reviewed ticket profiles in the missing tracker
+- By — @70xrightt
+- Changed — Allow staff to publish a single verified and reviewed ticket profile without a separate public consent record. Keep conflicting, stale, pending and rejected accounts out of publication.
+- Public — skip
+- Verified — Isolated PostgreSQL publication and setup, directory, frontend, compilation and diff checks passed. 690 of 692 Python tests passed with the two known Captains Draft display failures.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
+## 2026-12-16 — 70xrightt-missingopgg-publish-01 — Publish saved OP.GG links
+- By — @70xrightt
+- Changed — Added a private, consent-checked publication preview to the missing tracker. Revalidate before saving and retain individual audits and a batch summary.
+- Public — skip
+- Verified — Isolated PostgreSQL publication, setup, directory and relationship checks, frontend regression, compilation and command metadata passed. Full suite had two Captains Draft display failures reproduced on main.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
 ## 2026-12-16 — 70xrightt-dev-hour-panels-01 — Rolling Dev Hour panels
 - By — @70xrightt
 - Changed — Consolidate the original Season 2 v2 through v4 into v2 after checking the messages. Append new automatic changes until capacity.
