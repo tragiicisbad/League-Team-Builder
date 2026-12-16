@@ -191,6 +191,13 @@ async def queue(page, i):
             f"Pending final edits {len(getattr(page.service.bot, 'pending_ready_edits', {}))}\n"
             f"Last snapshot write {getattr(page.service.bot, 'queue_write_ms', '—')} ms • "
             f"Persistence loop interval {getattr(page.service.bot, 'queue_tick_ms', '—')} ms")
+        sync = getattr(a, "signup_sync", None)
+        if sync:
+            owner = "Held" if getattr(page.service.bot, "queue_owner", False) else "Unknown"
+            status = ("Retry pending" if sync.failures else
+                      "Verified" if sync.verified == sync.version() else "Awaiting verification")
+            detail.embed.add_field(name="Signup delivery",
+                value=f"{status} • {sync.failures} consecutive failures • Worker lock {owner}")
         if draft:
             detail.embed.add_field(name="Draft • " + ("Interrupted" if draft.interrupted else "Active"),
                 value=f"{draft.turn} picks • {sum(map(len, draft.assignments))}/10 roles • {sum(draft.confirmed)}/2 confirmed")

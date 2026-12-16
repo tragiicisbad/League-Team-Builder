@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-queue-panel-01 — Signup panel consistency incident
-- Owner and branch — @70xrightt • 70xrightt-queue-panel-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Queue registration receipts, panel reconciliation, worker ownership, tests and recovery docs.
-- Handoff — Preserve active queues, rematches and other games. No manual production actions.
-
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
