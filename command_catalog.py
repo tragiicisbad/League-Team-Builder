@@ -142,7 +142,7 @@ seasonalannounce|Preview a past award announcement in this channel.
     group("voice_controls", "Voice Management", STAFF, """
 vcstatus|Check voice health.
 vclobby|Select a game's rooms, timers and controls.
-move|Move players from General. Choose via !vclobby for two games.
+move|Move teams from shared calls. Choose via !vclobby for two games.
 recall|Return occupants to General. Choose via !vclobby for two games.
 repairvc|Repair rooms and access. Choose via !vclobby for two games.
 """)
