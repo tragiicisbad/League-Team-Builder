@@ -12,6 +12,7 @@ from discord.ext import commands
 
 import opgg_management as management
 import profile_accounts
+from opgg_saved import SavedLink
 from opgg_submissions import setup_submission_storage
 from test_profile_accounts import ProfileAccountsConnection, ProfileAccountsCursor
 from ticket_activity import setup_activity
@@ -187,13 +188,57 @@ class ManagementDiscordTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(view.confirm.callback(self.interaction()), view.confirm.callback(self.interaction()))
             change.assert_called_once_with(1, 99, URL, OTHER, 42, proof=None)
 
-    async def test_tracker_filters_unverified_and_paginates_without_links_to_evidence(self):
+    async def test_saved_preview_private_cancel_and_staff_revocation(self):
+        tracker = management.MissingTracker(self.guild, 99, self.admin_check, "Verified")
+        self.addCleanup(tracker.stop)
+        tracker.saved = {1: SavedLink("Ready", URL, 7), 2: SavedLink("No public consent recorded")}
+        tracker.load = AsyncMock()
+        tracker.render()
+        self.assertEqual(tracker.publish.label, "Publish Saved OP.GG Links (1)")
+        self.assertEqual(tracker.publish.style, discord.ButtonStyle.success)
+        self.assertFalse(tracker.publish.disabled)
+        self.assertFalse(await tracker.interaction_check(self.interaction(3)))
+        click = self.interaction()
+        await tracker.publish.callback(click)
+        kwargs = click.followup.send.await_args.kwargs
+        self.assertTrue(kwargs["ephemeral"])
+        review = kwargs["view"]
+        self.assertIn(URL, review.render().description)
+        self.assertIn("Skipped: 1", review.render().description)
+        with patch("opgg_management.publish_saved") as publish:
+            await review.confirm.callback(self.interaction(2))
+            self.guild.fetch_member.return_value = self.unverified
+            await review.confirm.callback(self.interaction())
+            self.guild.fetch_member.return_value = self.staff
+            await review.cancel.callback(self.interaction())
+            await review.confirm.callback(self.interaction())
+            publish.assert_not_called()
+
+    async def test_saved_double_confirm_refreshes_once(self):
+        tracker = management.MissingTracker(self.guild, 99, self.admin_check, "Verified")
+        self.addCleanup(tracker.stop)
+        tracker.refresh_display = AsyncMock()
+        tracker.saved = {1: SavedLink("Ready", URL, 7)}
+        review = management.SavedReview(tracker)
+        self.addCleanup(review.stop)
+        clicks = [self.interaction(), self.interaction()]
+        for click in clicks:
+            click.edit_original_response = AsyncMock()
+        with patch("opgg_management.publish_saved", return_value={1: "Published"}) as publish:
+            await asyncio.gather(*(review.confirm.callback(click) for click in clicks))
+            publish.assert_called_once()
+        tracker.refresh_display.assert_awaited_once()
+        self.assertIn("Published: 1", review.render().description)
+
+    @patch("opgg_management.preview_saved", return_value={})
+    async def test_tracker_filters_unverified_and_paginates_without_links_to_evidence(self, saved):
         tracker = management.MissingTracker(self.guild, 99, self.admin_check, "Verified")
         self.addCleanup(tracker.stop)
         with patch("opgg_management.missing_profiles", return_value=(10, [(1, True)] * 9)) as read:
             await tracker.load()
             self.assertEqual(set(read.call_args.args[0]), {1})
         embed = tracker.render()
+        self.assertTrue(tracker.publish.disabled)
         self.assertIn("Private evidence on file", embed.fields[0].value)
         self.assertNotIn("https://", embed.fields[0].value)
         await tracker.next_page.callback(self.interaction())
