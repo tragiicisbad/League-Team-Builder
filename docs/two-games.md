@@ -4,9 +4,9 @@
 
 1. Start a game from **PCL | Custom Games** in **#queues**. Let all ten players pass the ready check. In Captains Draft, both captains must finish assigning roles and confirm their teams.
 2. Once **Match Ready** is posted, use the new menu in **#queues** to open the next signup. Choose the same mode if anyone is waitlisted. Eligible players keep their priority. A player in an ongoing match cannot join the second roster.
-3. The first match keeps its teams, result post and voice rooms. Its old signup closes. Game 2 follows the usual signup, ready check and team generation process. The bot supports one signup at a time and two games in total. A pending Riot tournament game must finish before the next signup.
+3. The first match keeps its teams, result post and voice rooms. Its old signup closes. Game #43 follows the usual signup, ready check and team generation process. The bot supports one signup at a time and two games in total. A pending Riot tournament game must finish before the next signup.
 
-Game numbers can be reused after results. Check the players on the match post before recording a winner.
+Each new signup reserves a permanent number starting at Game #3. Numbers 1 and 2 are reserved for older games. The bot automatically creates the PostgreSQL table `pcl_game_counter`. Reposts, restarts and rollbacks keep the same number. Cancelled signups, test games and failed posts can leave gaps. Check the players on the match post before recording a winner.
 
 ## Staff controls
 
@@ -30,4 +30,4 @@ Use a test server, disposable database and fictional players.
 2. Publish teams, leave players waiting and try two menu clicks together. Confirm a single new signup, waitlist order and rejection of a player still in the first match.
 3. Start both games. Verify four distinct voice channel IDs. Move and recall one game and confirm the other pair is unchanged. Restart the bot and verify both history posts and voice pairs retain their IDs.
 4. Try a cross-game swap, an old queue control and an unthreaded result. Check that all three are rejected. Submit one valid result twice. Verify one rating update, one history record, and cleanup of just that game's rooms.
-5. Finish the remaining game. Repeat in reverse order, including a run where Game 1 ends while Game 2 is still drafting. Confirm the next available signup and inspect both records. Test cancellation separately from scoring.
+5. Finish the remaining game. Repeat in reverse order, including a run where Game #42 ends while Game #43 is still drafting. Confirm the next available signup and inspect both records. Test cancellation separately from scoring.
