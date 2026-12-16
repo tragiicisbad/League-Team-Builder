@@ -13,9 +13,9 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-16 — 70xrightt-dev-hour-credits-01 — Dev Hour developer credits
 - By — @70xrightt
-- Changed — Use recognized changelog authors for automatic patch bylines. Preserve private staff credits.
+- Changed — Add automatic patch bylines and silently credit existing Season 2 patch messages. Preserve private staff credits.
 - Public — New Dev Hour patch notes show who developed each change.
-- Verified — 23 Dev Hour tests passed including author matching, privacy, batching and retries. Live Discord unverified.
+- Verified — 25 Dev Hour tests and disposable PostgreSQL checks passed including silent edits, privacy, batching and retries. Live Discord unverified.
 - Follow-up — cxal-dev-hour-acceptance-01.
 
 ## 2026-12-16 — 70xrightt-proposed-changes-01 — Shared voting panel

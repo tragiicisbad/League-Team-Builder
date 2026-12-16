@@ -77,6 +77,21 @@ async def deliver(guild, row):
     if row["guild"] != guild.id:
         raise Denied("Wrong server.")
     ch, role = await destination(guild, row["channel"], None if row["message"] else row["ping"])
+    if row.get("credit_body"):
+        if not row["message"] or row["status"] != "automatic" or not row["key"].startswith("digest-"):
+            raise Denied("Expected a published automatic patch.")
+        msg = await ch.fetch_message(row["message"])
+        if msg.author.id != guild.me.id or len(msg.embeds) != 1:
+            raise Denied("Unexpected patch owner or format.")
+        current = msg.embeds[0]
+        if current.description == row["credit_body"]:
+            return msg.id  # An earlier edit succeeded before acknowledgement.
+        if current.description != row["body"]:
+            raise Denied("Published patch differs from its saved copy.")
+        edited = current.copy()
+        edited.description = row["credit_body"]
+        await msg.edit(embed=edited, allowed_mentions=discord.AllowedMentions.none())
+        return msg.id
     marker = f"PCL · {guild.id} · {row['key']}"
     embed = discord.Embed(description=row["body"], colour=0x27B6A9)
     # The version or poll number in the heading is stable across retries and decisions.
@@ -123,7 +138,8 @@ async def retire_original(guild, row, replacement):
         return
     ch, _ = await destination(guild, channel)
     new = await ch.fetch_message(replacement)
-    if new.author.id != guild.me.id or not new.embeds or new.embeds[0].description != db.SEASON_START:
+    if (new.author.id != guild.me.id or not new.embeds
+            or new.embeds[0].description not in (db.SEASON_START, db.credited_recap())):
         raise Denied("Season announcement could not be verified.")
     try:
         old = await ch.fetch_message(message)
@@ -147,7 +163,8 @@ async def process(guild):
         mid = None
         try:
             mid = await asyncio.wait_for(deliver(guild, row), 90)
-            await asyncio.wait_for(retire_original(guild, row, mid), 45)
+            if not row.get("credit_body"):
+                await asyncio.wait_for(retire_original(guild, row, mid), 45)
         except Exception as exc:
             await asyncio.to_thread(db.finish, row, message=mid, error=type(exc).__name__)
         else:

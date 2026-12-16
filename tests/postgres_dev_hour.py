@@ -80,6 +80,37 @@ def exercise():
         c.execute("UPDATE suggestions SET status='IMPLEMENTED' WHERE num=5")
     db.state(1, "tick")
     assert not db.claim(1)
+    # Existing automatic posts get one silent edit, even after a lost response.
+    from unittest.mock import patch
+    old = "## PCL Season 2 · Patch Notes v2\n• Example\n• Unmatched"
+    with db.tx() as c:
+        for key, body, status, mid in [
+            ("digest-s2-1", db.SEASON_START, "automatic", 300),
+            ("digest-0.2.0", old, "automatic", 301),
+            ("digest-manual", old, "approved", 302),
+            ("digest-original", old, "automatic", db.FIRST_RECAP[2]),
+            ("digest-unknown", "Other", "automatic", 303),
+        ]:
+            c.execute("""INSERT INTO dev_hour_posts(guild,key,channel,body,status,message,due)
+                         VALUES (1,%s,12,%s,%s,%s,NULL)""", (key,body,status,mid))
+        c.execute("""UPDATE dev_hour_settings SET state=state || '{"posted_releases":["example"]}'::jsonb""")
+    with patch.object(db, "deployed_notes", return_value=(("example", (("Feature", "Example — Developed by cxal"),)),)):
+        db.state(1, "tick")
+        db.state(1, "tick")
+        edits = [db.claim(1), db.claim(1)]
+        assert {r["message"] for r in edits} == {300,301}
+        for row in edits:
+            expected = db.credited_recap() if row["message"] == 300 else old.replace("Example","Example — Developed by cxal")
+            assert row["credit_body"] == expected
+            db.finish(row, error="Timeout")
+            with db.tx() as c:
+                c.execute("UPDATE dev_hour_posts SET due=now() WHERE error='Timeout'")
+            retry = db.claim(1)
+            assert retry["credit_body"] == expected and retry["body"] == row["body"]
+            db.finish(retry, retry["message"])
+        db.state(1, "tick")
+        assert db.claim(1) is None
+    print("PASS: retroactive patch credits, exclusions and retry")
     print("PASS: activation, poll edits, guild isolation, held drafts, stale approval and stable retry")
 
 
