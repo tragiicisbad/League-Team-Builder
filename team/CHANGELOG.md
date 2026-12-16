@@ -18,6 +18,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — All 709 Python tests, frontend checks, build and synthetic desktop and mobile layout checks passed.
 - Follow-up — Check live approved links, rank freshness and mobile scrolling after deployment.
 
+## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
+- By — @cxal-dev
+- Changed — Check live voice membership before moving rostered players. Skip AFK, private calls and managed team rooms. Keep test games General-only.
+- Public — Match Ready now moves players from General and other voice calls open to Verified members. The card reports how many moved.
+- Verified — 36 voice tests and 25 command directory tests passed. Includes Game 2 Captains Draft from a different call.
+- Follow-up — Verify automatic split and Move now on Discord after deployment.
 ## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
 - By — @cxal-dev • PR #161
 - Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.

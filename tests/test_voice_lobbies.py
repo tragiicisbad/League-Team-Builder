@@ -82,7 +82,7 @@ class Guild:
         self.http.delete_channel = AsyncMock(side_effect=self.delete)
         self.http.edit_member = AsyncMock(side_effect=self.move)
         self.http.get_voice_state = AsyncMock(
-            side_effect=lambda gid, uid: dict(session_id="x", channel_id=g._voice_states[uid].channel.id)
+            side_effect=self.voice_state
         )
         self.cfg = dict(access.DEFAULTS, general=50, category=51, log=52, verified=43, enabled=True)
         blue, red = ([dict(discord_id=i) for i in range(start, start + 5)] for start in (101, 106))
@@ -148,6 +148,12 @@ class Guild:
         assert not self.guild.get_channel(uid).voice_states
         del self.data[uid]
         del self.guild._channels[uid]
+
+    def voice_state(self, gid, uid):
+        channel = getattr(self.guild._voice_states.get(uid), "channel", None)
+        if not channel:
+            raise discord.NotFound(NS(status=404, reason=""), {"code": 10065, "message": "missing"})
+        return dict(session_id="x", channel_id=channel.id)
 
     def join(self, uid, cid):
         self.guild._voice_states[uid] = NS(channel=self.guild.get_channel(cid))
@@ -383,6 +389,77 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.g._voice_states[101].channel.id, 50)
         self.assertEqual(self.game["phase"], "completed")
 
+    async def test_game_two_captains_other_call(self):
+        f = self.f
+        f.q.update(queue_type="captains", game_number=2)
+        f.app.active_queue_type = "captains"
+        draft = NS(confirmed=[True, True], captains=[101, 106])
+        f.q["voice"] = f.app.voice_game = voice.seed(
+            42, 888, "captains", f.q["blue"], f.q["red"], False, draft
+        )
+        f.game = self.game = voice.initial(f.q, f.cfg)
+        await self.step()
+        for uid in range(101, 112):
+            f.join(uid, 53)
+        self.game["deadline"] = 1
+        await self.step()
+        await self.step()
+        self.assertEqual(f.http.edit_member.await_count, 10)
+        self.assertEqual(self.game["moved_count"], 10)
+        for uid in range(101, 111):
+            self.assertEqual(self.g._voice_states[uid].channel.id, 61 if uid < 106 else 62)
+        self.assertEqual(self.g._voice_states[111].channel.id, 53)
+
+    async def test_skip_private_afk_and_other_game(self):
+        f = self.f
+        await self.step()
+        f.channel(54, 2, name="Private", permission_overwrites=[
+            dict(id=42, type=0, allow=0, deny=1024)])
+        f.channel(55, 2, name="AFK")
+        self.g._afk_channel_id = 55
+        f.svc.games[999] = dict(rooms={"blue": 53})
+        for uid, cid in ((101, 53), (102, 54), (103, 55)):
+            f.join(uid, cid)
+        await self.step("move")
+        f.http.edit_member.assert_not_called()
+
+    async def test_game_two_captains_stale_gateway(self):
+        f = self.f
+        f.q.update(queue_type="captains", game_number=2)
+        f.app.active_queue_type = "captains"
+        draft = NS(confirmed=[True, True], captains=[101, 106])
+        f.q["voice"] = f.app.voice_game = voice.seed(
+            42, 888, "captains", f.q["blue"], f.q["red"], False, draft
+        )
+        f.game = self.game = voice.initial(f.q, f.cfg)
+        await self.step()
+        # Gateway missed the General joins, but Discord reports the live channel.
+        f.http.get_voice_state.side_effect = lambda gid, uid: dict(session_id="x", channel_id="50")
+        self.game["deadline"] = 1
+        await self.step()
+        await self.step()
+        self.assertEqual(f.http.edit_member.await_count, 10)
+        for uid in range(101, 111):
+            self.assertEqual(self.g._voice_states[uid].channel.id, 61 if uid < 106 else 62)
+
+    async def test_empty_general_is_not_reported_as_success(self):
+        await self.step()
+        await self.step("move")
+        self.f.http.edit_member.assert_not_called()
+        self.assertIn("No players moved", voice.timing(self.game))
+
+    async def test_live_voice_rechecked_after_cache_miss(self):
+        await self.step()
+        reads = iter([50, 53])
+        def live(gid, uid):
+            if uid == 101:
+                return dict(session_id="x", channel_id=next(reads))
+            return self.f.voice_state(gid, uid)
+        self.f.http.get_voice_state.side_effect = live
+        await self.step("move")
+        self.f.http.edit_member.assert_not_called()
+        self.assertEqual(self.game["failed"], 0)
+
     async def test_movement_one_shot_deadlines_and_early_join(self):
         f = self.f
         with patch("voice_lobbies.time.time", return_value=1000):
@@ -397,14 +474,14 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.f.game = self.game = deepcopy(f.saved)
         await self.step()
         self.assertEqual(
-            [self.g._voice_states[k].channel.id for k in (101, 102, 103, 106, 12)], [61, 61, 53, 62, 50]
+            [self.g._voice_states[k].channel.id for k in (101, 102, 103, 106, 12)], [61, 61, 61, 62, 50]
         )
         f.join(101, 50)
         f.join(108, 50)
         await self.step()
-        self.assertEqual(f.http.edit_member.await_count, 2)
+        self.assertEqual(f.http.edit_member.await_count, 3)
         await self.step("move")
-        self.assertEqual(f.http.edit_member.await_count, 4)
+        self.assertEqual(f.http.edit_member.await_count, 5)
 
     async def test_cross_team_and_same_side_changes(self):
         f = self.f
