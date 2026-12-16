@@ -25,10 +25,18 @@ python team/devhub/scripts/report.py unblock --project example-project-01 --note
 python team/devhub/scripts/report.py test --project example-project-01 --percent 85 --note "Unit tests passed, integration pending" --publish
 python team/devhub/scripts/report.py pr --project example-project-01 --pr 123 --percent 90 --note "Regression checks passed and PR opened" --publish
 python team/devhub/scripts/report.py complete --project example-project-01 --integration "Review pending" --deployment "Pending" --verification "Needs acceptance" --note "Implementation handed off" --publish
-python team/devhub/scripts/report.py validate
+python team/devhub/scripts/report.py validate --remote
 ```
 
 Use exact checklist labels for task and done. Optional fields include description, priority, dependency, branch and full commit SHA. Use 0 for an identified idea on the board, 10 after investigation and claim, 25 underway, 50 core, 75 integrated, 85 testing and 90 only with passing tests and an open PR. Omit the percentage when unchanged. Blockers preserve progress. GitHub merge evidence supports 95. Only human developers decide approval, retirement, release and 100% live acceptance. Deployment and verification notes are evidence only.
+
+## Resume and verify
+
+Run `identify --project CLAIM` first. If resuming, recover the prior session UUID from the signed blocked event on the reporting branch. Publish `unblock` with that UUID, the existing claim and the prior PR number. Use the same developer account and worktree session. Skip `start` for a resumed project. Each developer clears only their own blockers. Carry forward progress only when supported by the existing evidence.
+
+Run `python team/devhub/scripts/report.py validate --remote` to check local files and the remote chain. This fetches the reporting branch, checks GitHub signatures and account IDs, follows parents to the pinned anchor and compares each committed file with its signed JSON. The summary lists actual authors and blocked sessions. Local validation alone cannot confirm remote events. The remote check requires network access and the expected origin.
+
+Each editor should publish a real milestone for their own claimed work. Confirm its SHA and author on GitHub, then compare the activity timeline and PR in DevHub. Check that a repeat sync adds no duplicate, that a pause survives refresh, and that resuming the same session clears it. Check the sync status for failed resources and compare the latest report SHA and PR head before confirming live acceptance.
 
 ## Transport and recovery
 

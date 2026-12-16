@@ -15,6 +15,7 @@ SCHEMA = json.loads((ROOT / "schema.json").read_text())
 FIELDS = SCHEMA["properties"]
 REPO = "tragiicisbad/League-Team-Builder"
 REF = "devhub-reports-v1"
+ANCHOR = "01011f20f3c64b52320b9040924c76b5a7bebccc"
 TEAM = {"70xrightt": 342302315, "tragiicisbad": 116868948, "cxal-dev": 368627672}
 UNSAFE = re.compile(r"[<>\x00-\x1f\u202a-\u202e\u2066-\u2069]|gh[pousr]_|github_pat_|-----BEGIN|://\S+@|(?:token|password|secret|api.key)\s*[:=]", re.I)
 
@@ -90,9 +91,57 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def verified_report(commit):
+    """Match the Site trust boundary before displaying or counting a report."""
+    metadata = commit["commit"]
+    if (not metadata["verification"]["verified"] or len(commit["parents"]) != 1
+            or (commit.get("committer") or {}).get("id") != 19864447):
+        raise ValueError("Missing GitHub signature or invalid parent count")
+    title, _, body = metadata["message"].partition("\n\n")
+    data = validate(json.loads(body))
+    author = commit.get("author") or {}
+    if (title != "DevHub v1 " + data["claim"] or author.get("login") != data["developer"]
+            or author.get("id") != TEAM[data["developer"]]):
+        raise ValueError("Report claim or GitHub author mismatch")
+    return data
+
+
+def audit_remote():
+    """Pin one tip, walk the signed chain to its anchor and verify each file."""
+    sha = gh(f"repos/{REPO}/git/ref/heads/{REF}")["object"]["sha"]
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("Invalid reporting reference")
+    git("fetch", "--quiet", "--no-tags", "origin", f"refs/heads/{REF}")
+    seen, authors, sessions = set(), set(), {}
+    while sha != ANCHOR:
+        page = gh(f"repos/{REPO}/commits?sha={sha}&per_page=100")
+        if not page:
+            raise ValueError("Missing report ancestry")
+        for commit in page:
+            if sha != commit["sha"]:
+                raise ValueError("Discontinuous report ancestry")
+            data = verified_report(commit)
+            if data["id"] in seen:
+                raise ValueError("Duplicate event ID")
+            path = "team/devhub/updates/" + data["id"] + ".json"
+            if subprocess.check_output(["git", "show", sha + ":" + path]) != encode(data):
+                raise ValueError("Signed body and file differ at " + sha)
+            seen.add(data["id"])
+            authors.add(data["developer"])
+            if data["event"] in ("blocked", "unblock"):
+                key = (data["claim"], data["developer"], data["session"])
+                sessions.setdefault(key, data["event"])
+            sha = commit["parents"][0]["sha"]
+            if sha == ANCHOR:
+                break
+    print("Verified", len(seen), "signed reports from", ", ".join(sorted(authors)))
+    print("Blocked sessions", sum(v == "blocked" for v in sessions.values()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["identify", "validate", *FIELDS["event"]["enum"]])
+    parser.add_argument("--remote", action="store_true", help="Also verify the signed GitHub history")
     parser.add_argument("--project", dest="claim", help="Shared claim ID")
     parser.add_argument("--devhub", dest="project", help="Existing PCL ID if known")
     parser.add_argument("--publish", action="store_true", help="Send public report via authenticated gh")
@@ -100,13 +149,18 @@ def main():
         parser.add_argument("--" + field, type=int if field in ("percent", "pr") else str)
     args = {k: v for k, v in vars(parser.parse_args()).items() if v is not None}
     action, send = args.pop("action"), args.pop("publish")
+    remote = args.pop("remote")
+    if remote and action != "validate":
+        parser.error("--remote is for validate only")
     if action == "validate":
         paths = list(ROOT.glob("updates/*.json")) + list(ROOT.glob("templates/*.json"))
         for path in paths:
             data = validate(json.loads(path.read_bytes()))
             if path.parent.name == "updates" and path.stem != data["id"]:
                 raise ValueError("Incorrect report path")
-        print("Validated", len(paths), "reports")
+        print("Validated", len(paths), "local reports")
+        if remote:
+            audit_remote()
         return
     branch = args.setdefault("branch", git("branch", "--show-current"))
     session = Path(git("rev-parse", "--git-path", "devhub-session"))
@@ -124,17 +178,11 @@ def main():
                 if line.startswith("#") and args.get("claim", branch) in line:
                     print(line)
         for commit in gh(f"repos/{REPO}/commits?sha={REF}&per_page=100"):
-            message = commit["commit"]["message"]
-            if not message.startswith("DevHub v1 ") or not commit["commit"]["verification"]["verified"]:
-                continue
-            if (commit.get("committer") or {}).get("id") != 19864447:
-                continue
             try:
-                data = validate(json.loads(message.partition("\n\n")[2]))
+                data = verified_report(commit)
             except ValueError:
                 continue
-            if (data["claim"] == args.get("claim", branch)
-                    and (commit.get("author") or {}).get("id") == TEAM[data["developer"]]):
+            if data["claim"] == args.get("claim", branch):
                 print(data["at"], data["developer"], data["event"], data.get("project", ""), data["note"])
         return
     args.setdefault("agent", "Codex")

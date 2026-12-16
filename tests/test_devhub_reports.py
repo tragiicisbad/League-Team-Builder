@@ -48,3 +48,41 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(calls[0]["branch"]["branchName"], "devhub-reports-v1")
         with patch.object(report, "identity", return_value="cxal-dev"), self.assertRaises(ValueError):
             report.publish(self.data)
+
+    def signed(self, login="70xrightt", parent=report.ANCHOR):
+        data = dict(self.data, developer=login)
+        return {"sha": "a"*40, "author": {"login": login, "id": report.TEAM[login]},
+                "committer": {"id": 19864447}, "parents": [{"sha": parent}],
+                "commit": {"verification": {"verified": True},
+                           "message": "DevHub v1 " + data["claim"] + "\n\n" + report.encode(data).decode()}}
+
+    def test_signed_identity_and_claim(self):
+        for login in report.TEAM:
+            self.assertEqual(report.verified_report(self.signed(login))["developer"], login)
+        for field, value in [("author", None), ("committer", None), ("parents", []),
+                             ("author", {"login": "cxal-dev", "id": report.TEAM["70xrightt"]})]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                report.verified_report({**self.signed(), field: value})
+        bad = self.signed()
+        bad["commit"]["message"] = bad["commit"]["message"].replace(self.data["claim"], "wrong-01", 1)
+        with self.assertRaises(ValueError):
+            report.verified_report(bad)
+        bad = self.signed()
+        bad["commit"]["verification"]["verified"] = False
+        with self.assertRaises(ValueError):
+            report.verified_report(bad)
+
+    def test_remote_audit(self):
+        tip = {"object": {"sha": "a"*40}}
+        raw = report.encode(self.data)
+        with patch.object(report, "git"), patch.object(report, "gh", side_effect=[tip, [self.signed()]]), \
+                patch.object(subprocess, "check_output", return_value=raw):
+            report.audit_remote()
+        duplicate = self.signed()
+        duplicate["sha"] = "b"*40
+        for page, contents in [([], raw), ([duplicate], raw), ([self.signed()], b"{}"),
+                               ([self.signed(parent="b"*40), duplicate], raw)]:
+            with self.assertRaises(ValueError), patch.object(report, "git"), \
+                    patch.object(report, "gh", side_effect=[tip, page]), \
+                    patch.object(subprocess, "check_output", return_value=contents):
+                report.audit_remote()
