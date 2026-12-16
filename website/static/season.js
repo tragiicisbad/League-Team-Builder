@@ -86,7 +86,7 @@ const season = (() => {
     captain.hidden = !c;
     captain.textContent = c ? 'Captain MMR · ' + c.rating.toLocaleString('en-US') +
       '   /   Full season · ' + c.wins + 'W ' + c.losses + 'L' +
-      (c.games ? ' · ' + c.rate + '% win rate' : ' · No captain games yet') : '';
+      (c.games ? ' · ' + c.rate + '% win rate · ' + Math.abs(c.streak) + (c.streak > 0 ? 'W' : 'L') + ' streak' : ' · No captain games yet') : '';
     byId('season-metrics').replaceChildren(...cards.map(([title,value,sub])=>{
       const block = text('div',null,'metric');
       block.append(text('small',title),text('strong',value),text('span',sub));

@@ -113,7 +113,7 @@ const league = (() => {
     el('captain-note').hidden = !captain;
     el('plot-dist').hidden = captain;
     el('rating-heading').textContent = captain ? 'Captain MMR' : 'Rating';
-    el('rank-heading').textContent = captain ? 'From 1,500' : 'PCL rank';
+    el('rank-heading').textContent = captain ? 'From 1,000' : 'PCL rank';
     role = choice;
     if (role !== 'Overall' && chart === 'movement') chart = 'performance';
     for (const button of el('lanes').querySelectorAll('button')) {
@@ -336,7 +336,7 @@ const league = (() => {
       info.append(emblem,name);
       if (p.is_me) info.append(make('small','You'));
       person.append(info);
-      const badge = make('td',role === 'Captains' ? signed(p.rating - 1500) : p.rank,'tier-name');
+      const badge = make('td',role === 'Captains' ? signed(p.rating - 1000) : p.rank,'tier-name');
       const wl = make('td');
       wl.append(make('span',p.wins+'W','positive'),make('span','  '+p.losses+'L','negative'));
       const rate = make('td'), flex = make('div',null,'rate-cell');
