@@ -27,5 +27,5 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ## 70xrightt-dev-hour-credits-01 — Automatic Dev Hour credits
 - Owner and branch — @70xrightt • 70xrightt-dev-hour-credits-01
 - Status and last update — In progress • 2026-12-16
-- Scope — dev_hour_store.py, tests/test_dev_hour.py and docs/dev-hour.md. Credit known authors on new automatic changes.
+- Scope — dev_hour_store.py, dev_hour.py, Dev Hour tests and docs. Credit new automatic changes and update existing patch posts in place.
 - Handoff — Verify display names, privacy and release batching.
