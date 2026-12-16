@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-web-standings-01 — PCL website leaderboard and visualizations
+- Owner and branch — @cxal-dev • cxal-dev/cxal-web-standings-01
+- Status and last update — In progress • 2026-12-16
+- Scope — PCL-5a6e69aa. website/, read-only website routes in riot_integration.py, website data helpers, tests and docs. No Discord command changes.
+- Handoff — Review responsive standings, verified member access and delivered Dev Hour notes on a preview before merging.
