@@ -147,11 +147,79 @@ $('menu-button').addEventListener('click', () => {
 });
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => {if (!document.hidden) {refreshVoice(); refreshHistory();}});
-const video = $('hero-video');
-video.addEventListener('error', () => {video.hidden = true;});
-video.querySelector('source').addEventListener('error', () => {video.hidden = true;});
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-if (reduced.matches) {video.pause(); video.hidden = true;}
+function startHero() {
+  const template = $('hero-media');
+  if (!template) return;
+  if (reduced.matches) {
+    reduced.addEventListener?.('change', startHero, {once: true});
+    return;
+  }
+
+  // Opera's browser UI can cover links even when native controls are off.
+  // Keep its decoder outside the document from the first frame.
+  const opera = window.opr || /\b(?:OPR|Opera)\//i.test(navigator.userAgent) ||
+    navigator.userAgentData?.brands?.some(({brand}) => /^Opera\b/i.test(brand));
+  const video = document.importNode(template.content.firstElementChild, true);
+  video.muted = true;
+  const surface = opera ? document.createElement('canvas') : video;
+  const ctx = opera && surface.getContext('2d', {alpha: false});
+  if (opera && !ctx) return;
+  if (opera) {
+    surface.className = video.className;
+    surface.setAttribute('aria-hidden', 'true');
+    surface.hidden = true;
+  }
+  template.replaceWith(surface);
+
+  let visible = !('IntersectionObserver' in window);
+  let frame = null;
+  function paint() {
+    if (video.readyState >= 2) {
+      if (surface.width !== video.videoWidth || surface.height !== video.videoHeight) {
+        surface.width = video.videoWidth;
+        surface.height = video.videoHeight;
+      }
+      ctx.drawImage(video, 0, 0);
+      surface.hidden = false;
+    }
+    frame = video.requestVideoFrameCallback
+      ? video.requestVideoFrameCallback(paint) : requestAnimationFrame(paint);
+  }
+  function stop() {
+    video.pause();
+    if (frame !== null) {
+      if (video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(frame);
+      else cancelAnimationFrame(frame);
+      frame = null;
+    }
+  }
+  function update() {
+    if (!visible || document.hidden || reduced.matches || video.error) {
+      stop();
+      if (reduced.matches || video.error) surface.hidden = true;
+      return;
+    }
+    if (!opera) surface.hidden = false;
+    video.play().catch(error => {
+      if (error.name !== 'AbortError') {
+        stop();
+        surface.hidden = true;
+      }
+    });
+    if (opera && frame === null) paint();
+  }
+  video.addEventListener('error', update);
+  reduced.addEventListener('change', update);
+  document.addEventListener('visibilitychange', update);
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      update();
+    }).observe(document.querySelector('.hero'));
+  } else update();
+}
+startHero();
 league.init(); route(); refreshVoice();
 setInterval(refreshVoice, 15000); setInterval(refreshHistory, 30000);
 const targets = document.querySelectorAll('.section-heading,.server-cards article,.feature-copy,.role-card,.faq-list details');
