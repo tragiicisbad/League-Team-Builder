@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — Independent captain results, Discord standings and profiles, website leaderboard and profiles, Season 2 reconciliation, tests and docs. bot.py, database.py, captain_standings.py, interactive_board.py, profile_card.py, season standings, website*.py, website/. Preserve separate voice and rank-row work.
 - Handoff — PCL-6ad2cc86. Verify historical evidence, rollback and season boundaries before release. No matchmaking changes.
+
+## cxal-web-emblems-01 — League emblems, preferred lanes and linked Solo/Duo ranks
+- Owner and branch — @cxal-dev • cxal-dev/cxal-web-emblems-01
+- Status and last update — In progress • 2026-12-16
+- Scope — PCL-5a6e69aa. Website standings rows, static rank assets, read-only preferred roles and approved OP.GG snapshots, tests and docs.
+- Handoff — Stack the website PR on this claim during active play. Check desktop and phone before merging.
