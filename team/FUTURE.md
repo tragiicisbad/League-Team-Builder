@@ -194,6 +194,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ## Ticket verification follow-up
 
+#### 70xrightt-rollover-acceptance-01 — Verify archive compatibility and receipt state
+- Status — Live acceptance
+- Goal — Confirm the original exception and transaction state with authorized read-only Railway access.
+- Done when — Compare logs and archive metadata with the ending season, verify the additive migration and private Archives access, then check one receipt after the owner performs the authorized transition.
+- Notes — [Recovery checks](../docs/season-management.md#archive-upgrade-and-interrupted-confirmation). Never submit a live rollover as a test.
+
 #### 70xrightt-rating-sync-acceptance-01 — Confirm private recovery
 - Status — Awaiting production access and Discord verification.
 - Goal — Follow [rating sync recovery](../docs/season-management.md#unfinished-rating-writes) with an authorized administrator. Keep individual details private.

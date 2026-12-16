@@ -248,6 +248,13 @@ def snapshot(db, gid, members, *, locked=False, trial=None):
           (SELECT FROM history_links WHERE live_id=m.id AND batch IS NOT NULL)) FROM matches m""").fetchone()
     if db.execute("SELECT count(*) FROM title_seasons WHERE finalized IS NULL").fetchone()[0] != 1:
         problems.append("Active season conflict • restore the unique season constraint")
+    missing_columns = db.execute("""
+        SELECT col FROM unnest(ARRAY['season_rating_change','coins']) AS cols(col)
+        WHERE NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='season_player_history'::regclass
+            AND attname=col AND attnum>0 AND NOT attisdropped)""").fetchall()
+    if missing_columns:
+        problems.append("Run archive migration before rollover • missing " +
+                        ", ".join(row[0] for row in missing_columns))
     for table in (
         "season_player_history",
         "season_match_history",
@@ -382,6 +389,24 @@ def activate(db, plan, result, gid, actor):
         "INSERT INTO season_delivery(season,step) VALUES (%s,%s)", [(sid, s) for s in steps]
     )
     return sid
+
+
+def transition_status(gid, sid):
+    """Check the exact ending UUID after the original connection has closed."""
+    with database.connect() as db:
+        db.execute("SET TRANSACTION READ ONLY")
+        db.execute("SET LOCAL statement_timeout='3s'")
+        if not db.execute("SELECT pg_try_advisory_xact_lock(737015204303)").fetchone()[0]:
+            return "unknown"
+        row = db.execute("""
+            SELECT t.finalized IS NULL, r.successor IS NOT NULL, r.guild
+            FROM title_seasons t LEFT JOIN season_receipts r ON r.season=t.id
+            WHERE t.id=%s""", (sid,)).fetchone()
+        if row == (False, True, gid):
+            return "committed"
+        if row == (True, False, None):
+            return "active"
+        return "unknown"
 
 
 def archive(gid, index=0):

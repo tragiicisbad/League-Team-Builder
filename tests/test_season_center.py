@@ -279,6 +279,48 @@ class Center(unittest.IsolatedAsyncioTestCase):
             await modal.on_submit(self.i)
             roll.assert_called_once_with(gid=1, members=[6], token="abc", actor=6)
 
+    async def test_archives_without_readiness_or_active_members(self):
+        with patch.object(store, "preview", side_effect=ui.psycopg.OperationalError()), \
+             patch.object(store, "archive", return_value=None) as read:
+            await ui.show(self.p, self.i)
+            view = self.i.edit_original_response.await_args.kwargs["view"]
+            button = next(b for b in view.walk_children() if getattr(b, "label", "") == "Archives")
+            await button.callback(self.i)
+            read.assert_called_once_with(self.g.id, 0)
+            self.assertIn("No completed seasons", str(self.i.edit_original_response.await_args.kwargs["view"].to_components()))
+
+    async def test_rollover_errors_private_and_sanitized(self):
+        failure = ui.psycopg.errors.UndefinedColumn("secret player details")
+        failure.rollover_step = "player and match archive"
+        with patch.object(ui.database, "full_season_rollover", side_effect=failure) as write, \
+             patch.object(store, "transition_status", return_value="active") as check, \
+             self.assertLogs(level="ERROR") as logs:
+            modal = ui.Confirm(self.p, self.plan, 1e20, AsyncMock())
+            modal.phrase._value = "ROLLOVER SEASON 1"
+            await modal.on_submit(self.i)
+            check.assert_called_once_with(self.g.id, "one")
+            write.assert_called_once()
+            message = self.i.followup.send.await_args
+            self.assertTrue(message.kwargs["ephemeral"])
+            self.assertIn("No receipt", message.args[0])
+            self.assertIn("42703", message.args[0])
+            self.assertIn("player and match archive", str(logs.output))
+            self.assertNotIn("secret", str(logs.output) + message.args[0])
+
+    async def test_commit_ack_lost_and_lookup_unavailable(self):
+        with patch.object(ui.database, "full_season_rollover", side_effect=ui.psycopg.OperationalError()) as write, \
+             patch.object(store, "transition_status", side_effect=["committed", ui.psycopg.OperationalError()]), \
+             self.assertLogs(level="WARNING"):
+            self.a.last_result_rollback = object()
+            result = await ui.execute(self.p, self.i, self.plan, "ROLLOVER SEASON 1", 1e20)
+            self.assertEqual(result, "one")
+            self.assertIsNone(self.a.last_result_rollback)
+            self.assertTrue(self.s.season_wake.is_set())
+            write.assert_called_once()
+            with self.assertRaisesRegex(Denied, "Do not retry"):
+                ui.commit_or_check("other", gid=1)
+            self.assertEqual(write.call_count, 2)
+
     async def test_permission_loss_after_summary(self):
         self.i.response.send_modal = AsyncMock()
         await ui.show(self.p, self.i, "Summary", guided=True)

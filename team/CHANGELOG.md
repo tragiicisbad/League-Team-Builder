@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-rollover-repair-01 — Season archive compatibility
+- By — @70xrightt • Codex
+- Changed — Startup adds missing player archive counters without backfilling unknown history. Readiness checks both columns. Season Management links directly to Archives. Interrupted confirmations check the original receipt and report a sanitized phase and SQLSTATE.
+- Verified — 663 Python tests, frontend checks, compilation, diff and six isolated PostgreSQL suites passed, including a legacy schema upgrade and rollback after receipt insertion. Production logs, receipt state and Discord acceptance remain unverified.
+- Follow-up — 70xrightt-rollover-acceptance-01.
+
 ## 2026-12-16 — 70xrightt-rating-sync-01 — Private readiness recovery
 - By — @70xrightt • Codex
 - Changed — Admins can inspect pending rating operations and confirm a guarded Discord retry or archive a superseded request. The original operation and outcome remain auditable. New failures include the stage.

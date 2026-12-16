@@ -1,4 +1,4 @@
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from datetime import datetime
@@ -164,6 +164,14 @@ def setup_database():
         season_rating_change INTEGER DEFAULT 0,
         coins BIGINT DEFAULT 0
     )
+    """)
+
+    # Pre-counter installations already have the archive table. Leave unknown
+    # historical values NULL. Each new archive explicitly copies both counters.
+    cursor.execute("""
+    ALTER TABLE season_player_history
+        ADD COLUMN IF NOT EXISTS season_rating_change INTEGER,
+        ADD COLUMN IF NOT EXISTS coins BIGINT
     """)
 
     cursor.execute("""
@@ -501,6 +509,16 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
     return final_rating_change, new_streak
 
 
+@contextmanager
+def _rollover_step(name):
+    """Tag a database failure without logging SQL, parameters or row details."""
+    try:
+        yield
+    except psycopg.Error as exc:
+        exc.rollover_step = name
+        raise
+
+
 def full_season_rollover(*, gid, members, token, actor):
     import seasonal_title_storage as titles
     import season_management as seasons
@@ -509,22 +527,28 @@ def full_season_rollover(*, gid, members, token, actor):
         conn.execute("SET LOCAL lock_timeout='3s'")
         if not conn.execute("SELECT pg_try_advisory_xact_lock(737015204303)").fetchone()[0]:
             raise titles.Changed("Result or rollover in progress")
-        titles.exclusive(conn)
-        plan = seasons.snapshot(conn, gid, members, locked=True)
+        with _rollover_step("readiness locks"):
+            titles.exclusive(conn)
+            plan = seasons.snapshot(conn, gid, members, locked=True)
         if plan["blocks"] or plan["token"] != token:
             raise titles.Changed("Blocked or stale rollover preview")
         board = plan["board"]
         name = board["name"]
         stamp = conn.execute("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US')").fetchone()[0]
-        titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
-        wrapped_store.places(conn, name, stamp, gid, members)
-        result = _archive_season(conn, name, stamp, plan["rows"])
+        with _rollover_step("titles and placements"):
+            titles.finalize(conn, name, stamp, gid, members, titles.rollover_token(name, board), actor)
+            wrapped_store.places(conn, name, stamp, gid, members)
+        with _rollover_step("player and match archive"):
+            result = _archive_season(conn, name, stamp, plan["rows"])
         if result["archived_players"] != len(plan["rows"]) or result["archived_matches"] != plan["matches"]:
             raise titles.Changed("Archive size changed")
-        wrapped_store.begin(conn)
-        ending = seasons.activate(conn, plan, result, gid, actor)
+        with _rollover_step("Wrapped tracking"):
+            wrapped_store.begin(conn)
+        with _rollover_step("activation and receipt"):
+            ending = seasons.activate(conn, plan, result, gid, actor)
         import community_store
-        community_store.activate(conn, gid, ending, members, name, stamp)
+        with _rollover_step("community activation"):
+            community_store.activate(conn, gid, ending, members, name, stamp)
         return ending
 
 
