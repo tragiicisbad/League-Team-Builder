@@ -66,6 +66,37 @@ After commit, the delivery worker verifies archives, refreshes standings, winrat
 - **Uncommitted failure** — Resolve the blocker and request a new summary. No historical replay is necessary. Never use factory reset, clear history or a rating maintenance command to simulate a season change.
 - **Emergency** — Pause staff execution and writers, preserve backups and receipts, and inspect active and archived UUIDs. Prefer a compatible forward repair. A code rollback cannot undo a committed transition. Avoid older writers that bypass confirmation or omit tracking. Database restoration requires a separately authorized recovery plan accounting for any subsequent games.
 
+## Archive upgrade and interrupted confirmation
+
+On older installations, creating the archive table again left its original columns unchanged. Startup now adds missing `season_rating_change` (integer) and `coins` (bigint) to `season_player_history`. Existing rows keep their known values and missing evidence stays NULL. New archives explicitly copy both counters. No new configuration is required. Keep the added columns on rollback.
+
+1. Pause confirmation attempts. Compare Railway bot and PostgreSQL logs at the same UTC time. Earlier bot versions logged only `Rollover check receipt`, the ending UUID and exception class. SQLSTATE 42703 indicates an undefined column. Check the database log for the actual relation and column. Other errors require separate investigation.
+2. Before deployment, use an authorized read-only connection and the ending UUID from the bot log. Compare aggregate counts and archive timestamps with the last known state. Keep results private. Run the same checks after startup to verify column presence.
+
+```sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT column_name, data_type FROM information_schema.columns
+WHERE table_schema=current_schema() AND table_name='season_player_history'
+AND column_name IN ('season_rating_change','coins');
+SELECT t.finalized, t.archived, r.completed, r.successor,
+       (SELECT count(*) FROM title_seasons WHERE finalized IS NULL) AS active_seasons,
+       (SELECT count(*) FROM players) AS registered,
+       (SELECT count(*) FROM matches) AS live_games,
+       (SELECT count(*) FROM wrapped_places WHERE season=t.id) AS frozen_places,
+       (SELECT count(*) FROM season_delivery WHERE season=t.id) AS delivery_steps
+FROM title_seasons t LEFT JOIN season_receipts r ON r.season=t.id
+WHERE t.id = '<ending UUID>'::uuid;
+SELECT archived_at,count(*) FROM season_player_history GROUP BY archived_at ORDER BY archived_at DESC LIMIT 3;
+SELECT archived_at,count(*) FROM season_match_history GROUP BY archived_at ORDER BY archived_at DESC LIMIT 3;
+COMMIT;
+```
+
+3. A finalized ending UUID with a receipt means committed. Use **Season Management → Archives** for delivery recovery. An unchanged active UUID, one active season, no ending receipt, no frozen placements or delivery steps for it and unchanged source and archive counts support rollback. Missing rows, unexpected changes or uncertain outcomes require investigation before retry. A public countdown alone cannot confirm rollback.
+4. After deployment open **Archives** from Season Management, Readiness or the final summary. Check the readiness blockers, requested carryover and dates in a fresh preview. Only the authorized operator submits confirmation. A database error now triggers a separate read-only receipt check under the transition lock. The bot never automatically resubmits. Review the logged step, SQLSTATE and constraint without sharing raw errors.
+5. After a confirmed transition verify a single successor, receipt, matching archive totals, tracking starts and delivery outcomes. Never use another rollover to repair a delivery step.
+
+Run `python tests/postgres_season_upgrade.py` with the repository and tests on PYTHONPATH and the disposable local cluster configured in `tests/postgres_relationships_smoke.py`.
+
 ## Isolated acceptance
 
 Use a test guild and disposable database. Verify the shared select on an existing dashboard after restart, member lookup on desktop and mobile, moderator denial, role removal during confirmation and a stale summary after a result. Check an overdue season still accepts games. Run a test rollover with repeated names, change resets, and verify earlier results and placements. Deny a delivery permission only on the test server, restore it and retry one step. Check one start and one end per transition, ceremony policy, no mass mentions and no Wrapped release. Verify a Mayrams session and its leaderboard stay unchanged.

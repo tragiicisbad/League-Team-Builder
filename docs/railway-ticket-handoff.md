@@ -4,6 +4,8 @@
 
 The [ranked history handoff](ranked-history.md) describes the account links and sandbox fixtures. They need no new Railway variables. Live historical retrieval remains unconfigured pending an authorized source with adequate coverage.
 
+Season startup also requires ALTER privileges on `season_player_history`. See [archive upgrade and interrupted confirmation](season-management.md#archive-upgrade-and-interrupted-confirmation) before a rollover retry.
+
 For the separate seasonal standings migration, see [deployment and startup](seasonal-title-administration.md#deployment-and-startup). Stop legacy workers before switching revisions. Ticket configuration is unchanged.
 
 ## AI HANDOFF — READ THIS FIRST
