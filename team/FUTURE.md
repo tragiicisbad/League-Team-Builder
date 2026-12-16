@@ -235,3 +235,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Owner — @cxal-dev
 - Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
 - Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.
+
+#### 70xrightt-web-hero-acceptance-01 — Opera GX desktop overlay check
+- Status — Live acceptance
+- Goal — Verify the animated homepage in desktop Opera GX with Video Popout and Video Skip enabled.
+- Done when — Hover the top edge and click Home and Leaderboard repeatedly at wide and narrow widths. Confirm no video toolbar covers the links, motion resumes after navigation and reduced motion shows still artwork.
+- Notes — Headless checks cover Opera GX playback and link clicks. Browser chrome needs a desktop check after deployment.
