@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-recap-repair-01 — Verify the original shared recap
+- By — @cxal-dev
+- Changed — Reconcile the original embed against the deployed release using the existing edit-only path and ownership checks.
+- Public — skip
+- Verified — Tested a stale announcement, disabled settings, duplicate checks and no replacement sends.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
 ## 2026-12-16 — cxal-team-notes-01 — Shared Dev Hour recap
 - By — @cxal-dev
 - Changed — Include updates contributed by all three developers without public bylines. Correct the first release in place.

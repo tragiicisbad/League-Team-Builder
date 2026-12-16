@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
-
-## cxal-recap-repair-01 — Verify the first shared recap (PCL-5249b52a)
-- Owner and branch — @cxal-dev • cxal-dev/cxal-recap-repair-01
-- Status and last update — In progress • 2026-12-16
-- Scope — Dev Hour first release reconciliation, tests and changelog.
-- Handoff — Verify the original Discord message after deployment.

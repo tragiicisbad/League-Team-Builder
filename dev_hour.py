@@ -114,10 +114,39 @@ async def deliver(guild, row):
     return sent.id
 
 
+# Reconcile the original public announcement in place. A successful outbox
+# write does not prove that the old embed was updated on Discord.
+FIRST_RECAP = (1515283503657259108, 1520569577770057869, 1582787329582436597)
+_recap_checked = False
+
+
+async def verify_first_recap(guild, settings):
+    global _recap_checked
+    gid, channel, message = FIRST_RECAP
+    if (_recap_checked or guild.id != gid or settings.get("channel") != channel
+            or not settings.get("active")):
+        return
+    notes = dict(db.deployed_notes()).get("cxal-auto-releases-01")
+    if not notes:
+        return
+    body = db.digest(dict(version=[0, 0, 0], draft=notes))
+    # A fixed message ID forces deliver down the edit-only path. It validates
+    # channel, bot ownership and version, and suppresses every mention.
+    await deliver(guild, dict(guild=gid, channel=channel, message=message,
+                              key="digest-0.1.0", body=body, ping=None))
+    _recap_checked = True
+
+
 async def process(guild):
     state, _ = await asyncio.to_thread(db.state, guild.id, "tick")
     if not state["active"]:
         return
+    try:
+        await verify_first_recap(guild, state)
+    except (discord.NotFound, Denied) as exc:
+        logging.warning("Dev Hour original recap unavailable (%s)", type(exc).__name__)
+    except Exception as exc:
+        logging.warning("Dev Hour original recap check deferred (%s)", type(exc).__name__)
     for _ in range(10):
         row = await asyncio.to_thread(db.claim, guild.id)
         if not row:
