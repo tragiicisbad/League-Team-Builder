@@ -29,3 +29,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — CaptainDraftView.draft_player_line in bot.py and tests/test_draft_ranks.py only.
 - Handoff — Verify both preferences after Solo/Duo rank and N/A. Separate from game numbering.
+
+## cxal-season-notes-01 — Season 2 patch history
+- Owner and branch — @cxal-dev • cxal-dev/cxal-season-notes-01
+- Status and last update — In progress • 2026-12-16
+- Scope — dev_hour.py, dev_hour_store.py, tests and Dev Hour docs.
+- Handoff — Replace the original recap once and retain later posts.
