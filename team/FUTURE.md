@@ -84,6 +84,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Queue operations
 
+#### cxal-game-numbers-acceptance-01 — Verify permanent numbering
+- Status — Planned
+- Goal — Verify fresh, simultaneous and promoted queues against PostgreSQL and Discord.
+- Done when — Confirm both game numbers on signup, draft, room pairs and result cards. Restart and repost, then finish one game and check the next signup receives a fresh number.
+- Notes — PCL-10c6a52f. Use isolated testing. Leave historical records unchanged.
+
 #### cxal-two-games-acceptance-01 — Verify two games in Discord
 - Status — Planned
 - Goal — Verify both result orders and four separate voice rooms on a dedicated test server.

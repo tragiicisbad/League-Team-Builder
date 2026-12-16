@@ -11,9 +11,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ```
 
 ## Claims
-
-## cxal-game-numbers-01 — Persistent game numbers
-- Owner and branch — @cxal-dev • cxal-dev/cxal-game-numbers-01
-- Status and last update — In progress • 2026-12-15
-- Scope — bot.py, voice_access.py, voice_controls.py, staff dashboard, tests and docs.
-- Handoff — Verify unique numbers across restarts and parallel games.

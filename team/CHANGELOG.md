@@ -10,6 +10,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-15 — cxal-game-numbers-01 — Permanent game numbers (PCL-10c6a52f)
+- By — @cxal-dev • cxal-dev/cxal-game-numbers-01
+- Changed — Reserve one number per signup in pcl_game_counter starting at 3. Reuse it across ready checks, draft, team posts, voice rooms, staff controls, history and rollback. Preserve existing live game IDs and prior history.
+- Verified — 652 tests passed including two new lifecycle checks covering restart, repost, concurrent games, voice names, rollover and promotion. Local previews reviewed. Production deployment and live Discord acceptance pending.
+- Follow-up — cxal-game-numbers-acceptance-01.
+
 ## 2026-12-15 — cxal-two-games-01 — Two simultaneous games (PCL-3c7581d7)
 - By — @cxal-dev • Codex
 - Changed — After Match Ready, reopen the menu for a second signup. Keep the first match, waitlist order, four numbered team rooms, result cards, swaps and betting independent. Staff can reply to a specific match card to select it. Reject cross-game players and stale controls. Restore both matches from the existing snapshot.
