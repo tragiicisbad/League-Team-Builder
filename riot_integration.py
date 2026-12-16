@@ -13,6 +13,8 @@ from aiohttp import web
 from database import ACTIVE_LEADERBOARD_PLAYER, SEASONAL_PLAYER, connect, membership_guild_id
 from profile_accounts import approved_elsewhere, lock_account_links
 from website_auth import WebsiteAuth
+from website_standings import member_standings
+from website_updates import public_updates
 
 
 class RiotError(Exception):
@@ -322,6 +324,9 @@ class TournamentService:
         app.router.add_get("/riot.txt", self.verification)
         app.router.add_get("//riot.txt", self.verification)
         app.router.add_get("/api/standings", self.standings)
+        app.router.add_get("/api/member-standings", member_standings(auth, self.profile_scope))
+        app.router.add_get("/api/my-season", member_standings(auth, self.profile_scope, personal=True))
+        app.router.add_get("/api/updates", public_updates)
         app.router.add_get("/api/voice", self.voice_channels)
         self.runner = web.AppRunner(app)
         await self.runner.setup()

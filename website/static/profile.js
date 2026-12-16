@@ -402,7 +402,11 @@
     try {
       const response = await fetch('/api/profile', {cache:'no-store', credentials:'same-origin', signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw Error();
+      const previous = account;
       account = await response.json();
+      if (previous && (previous.authenticated !== account.authenticated || previous.discord_id !== account.discord_id)) {
+        league.reset(); league.refresh();
+      }
     } catch {
       // A temporary connection failure should not erase a known session.
       return;
@@ -453,6 +457,7 @@
     try {
       const response = await fetch('/auth/logout', {method:'POST'});
       if (!response.ok) throw Error();
+      league.reset(); league.refresh();
       await load();get('profile-feedback').textContent = 'Signed out.';
     } catch {get('profile-feedback').textContent = 'Could not sign out. Please retry.';}
   });

@@ -110,7 +110,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(lines[1].startswith("Same Name — Diamond II"))
         self.assertEqual(options[5].description, "Iron IV")
         self.assertIsNone(options[5].emoji)
-        self.assertTrue(lines[0].endswith("— Master +201 - N/A"))
+        self.assertTrue(lines[0].endswith("— Master +201 - N/A ([Fill] / [Fill])"))
         self.assertEqual(options[2].description, "Master")
         self.assertEqual(options[3].description, "Master +200")
         self.assertEqual(len(options[0].label), 100)
@@ -118,7 +118,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(field.value), 1024)
         for line, option in zip(lines, options):
             rank = option.description.split(" • ")[0]
-            self.assertTrue(line.endswith(f"— {rank} - N/A"))
+            self.assertTrue(line.endswith(f"— {rank} - N/A ([Fill] / [Fill])"))
         channel.permissions_for.return_value.external_emojis = False
         view.refresh_controls()
         self.assertIsNone(view.children[0].options[1].emoji)
@@ -153,7 +153,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"Iron II - [Gold III]({profiles[2]})", before.fields[-1].value)
         self.assertIn(f"Iron I - [Gold III]({profiles[3]})", before.fields[-1].value)
         self.assertIn("Same \\*Name\\*", before.fields[-1].value)
-        self.assertIn("Bronze IV - N/A\n", before.fields[-1].value)
+        self.assertIn("Bronze IV - N/A ([Fill] / [Fill])\n", before.fields[-1].value)
         namespace["player_queue"][2]["rating"] = 2600
         pick = self.interaction(0)
         pick.data["values"] = ["2"]

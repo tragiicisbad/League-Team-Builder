@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
+- By — @cxal-dev • PR #161
+- Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.
+- Public — Sign in on the PCL website to compare players, explore your season and check your results by lane.
+- Verified — 704 of 704 Python tests, website checks, frontend build and synthetic browser tests passed. Updated two older Captains Draft tests to require both role labels. Draft behavior is unchanged.
+- Follow-up — Verify Discord sign-in, membership, live game records and published updates on the deployed site.
+
 ## 2026-12-16 — 70xrightt-missingopgg-evidence-01 — Include reviewed ticket profiles in the missing tracker
 - By — @70xrightt
 - Changed — Allow staff to publish a single verified and reviewed ticket profile without a separate public consent record. Keep conflicting, stale, pending and rejected accounts out of publication.
