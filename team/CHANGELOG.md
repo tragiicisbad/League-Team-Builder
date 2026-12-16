@@ -13,10 +13,10 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-16 — 70xrightt-devhub-sync-acceptance-01 — Synchronization review handoff
 - By — @70xrightt
-- Changed — Added independent acceptance steps for PR #131. Private Site and isolated receiver prepared separately for review. No bot runtime change or Site deployment.
+- Changed — Added independent acceptance steps for PR #131. Published private DevHub v9 with an isolated persistent relay and authenticated background synchronization. No bot runtime change.
 - Public — skip
-- Verified — 676 repository tests, website checks, compilation, 21 isolated Site checks and Worker build passed. Mock idle workload fell from 951 to 90 calls per simulated day at a 21-minute backup interval.
-- Follow-up — Same claim remains pending owner setup, service recovery checks and live evidence from all three accounts.
+- Verified — 711 repository tests, frontend checks, compilation, 22 isolated Site checks and Worker build passed. Verified restricted App scope, unchanged audience and a successful background sync.
+- Follow-up — Repository owner webhook activation and independent evidence from all three accounts remain pending.
 
 ## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
 - By — @cxal-dev
@@ -24,7 +24,6 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — Match Ready now moves players from General and other voice calls open to Verified members. The card reports how many moved.
 - Verified — 36 voice tests and 25 command directory tests passed. Includes Game 2 Captains Draft from a different call.
 - Follow-up — Verify automatic split and Move now on Discord after deployment.
-
 ## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
 - By — @cxal-dev • PR #161
 - Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.

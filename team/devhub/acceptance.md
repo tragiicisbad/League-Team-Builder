@@ -1,6 +1,6 @@
 # Independent reporting acceptance
 
-The private synchronization candidate is under review. Continue using PR #131's reporter. The Site and isolated event receiver require separate owner authorization and deployment. Merging these instructions does not deploy either. Keep the board private. Do not attach a personal token or let one developer publish for another.
+The private Site and isolated relay are deployed. The repository owner must enable signed webhook deliveries. Confirm a real delivery in GitHub App delivery history and match the imported SHA in GitHub Sync Health. Continue using the reporter from PR #131. Keep the board private. Do not attach a personal token or let one developer publish for another.
 
 ## Run independently
 

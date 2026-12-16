@@ -228,7 +228,7 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 ## DevHub live acceptance
 
 #### 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
-- Status — Paused for owner configuration and live acceptance. Parent [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131).
-- Goal — Review the private synchronization candidate separately, authorize isolated hosting and GitHub App setup, then verify all three developers with their own sessions.
+- Status — Live acceptance pending webhook activation. Parent [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131).
+- Goal — Verify signed deliveries through the isolated relay and confirm all three developers with their own sessions.
 - Done when — [Independent checklist](devhub/acceptance.md) passes with closed dashboards, accurate authorship, pause and resume, latest main and PR evidence, and no duplicate projects. Keep manual approvals and releases separate.
-- Resume — Use the signed blocked session and branch 70xrightt-devhub-sync-acceptance-01. Reclaim before editing.
+- Resume — Continue the signed session on branch 70xrightt-devhub-sync-acceptance-01. Reclaim before editing if the implementation PR has merged.
