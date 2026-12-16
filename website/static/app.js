@@ -5,11 +5,7 @@ const node = (tag, text, className) => {
   if (className) result.className = className;
   return result;
 };
-const art = name => 'https://ddragon.leagueoflegends.com/cdn/img/champion/splash/' + name + '_0.jpg';
-let standings = {leaderboard: [], matches: [], stats_hidden: true};
-let standingsLoaded = false;
 let voiceBusy = false;
-let standingsBusy = false;
 function avatar(member) {
   const wrap = node('div', null, 'avatar-wrap');
   const fallback = () => wrap.replaceChildren(node('span', (member.name || 'Player').slice(0, 2).toUpperCase(), 'avatar avatar-initials'));
@@ -94,100 +90,70 @@ async function refreshVoice() {
   } finally {voiceBusy = false;}
 }
 const roleName = value => value === 'ADC' ? 'Bot' : value;
-function historyTab() {return location.hash === '#matches';}
-function renderStandings() {
-  const history = historyTab();
-  const paused = standings.stats_hidden !== false;
-  $('filters').hidden = paused || history || !standingsLoaded;
-  $('leader-table').hidden = paused || !standingsLoaded;
-  $('rows').replaceChildren(); $('matches').replaceChildren();
-  $('standings-notice').hidden = false; $('no-players').hidden = true;
-  if (!standingsLoaded) return;
-  if (paused) {
-    $('notice-title').textContent = history ? 'Match history coming soon' : 'Standings coming soon';
-    $('notice-body').textContent = 'Public player records are paused while we prepare account linking and sharing preferences. Games continue in Discord.';
-    return;
-  }
-  const players = standings.leaderboard || [];
-  players.forEach((player, index) => {
-    if (!player.name.toLowerCase().includes($('search').value.toLowerCase())) return;
-    if ($('role-filter').value && roleName(player.role) !== $('role-filter').value) return;
-    const games = player.wins + player.losses;
-    const row = node('tr');
-    [index + 1, player.name, player.rank, player.rating, roleName(player.role), player.wins + ' / ' + player.losses,
-      games ? Math.round(player.wins / games * 100) + '%' : '--'].forEach(value => row.append(node('td', value)));
-    $('rows').append(row);
-  });
-  $('no-players').hidden = $('rows').children.length > 0 || history;
-  const matches = standings.matches || [];
-  matches.forEach(match => {
-    const article = node('article', null, 'match-card live-match');
-    article.append(node('h3', (match.winner === 'blue' ? 'Blue' : 'Red') + ' team wins'),
-      node('time', new Date(match.date).toLocaleString()));
-    const teams = node('div', null, 'live-teams');
-    ['blue', 'red'].forEach(side => {
-      const team = node('div');
-      team.append(node('strong', side === 'blue' ? 'Blue team' : 'Red team'));
-      (match[side] || []).forEach(player => team.append(node('p', player.name + ' / ' + roleName(player.role))));
-      teams.append(team);
-    });
-    article.append(teams); $('matches').append(article);
-  });
-  $('standings-notice').hidden = history ? matches.length > 0 : players.length > 0;
-  $('notice-title').textContent = history ? 'A new chapter awaits' : 'The ladder awaits';
-  $('notice-body').textContent = history ? 'Completed public matches will appear here.' : 'Public standings will appear here.';
-}
-async function refreshStandings() {
-  if (standingsBusy || document.hidden) return;
-  standingsBusy = true;
+let historyRequest = 0;
+async function refreshHistory() {
+  if (document.hidden || location.hash !== '#matches') return;
+  const id = ++historyRequest;
   try {
-    const response = await fetch('/api/standings', {cache: 'no-store', signal: AbortSignal.timeout(10000)});
+    const response = await fetch('/api/standings', {cache:'no-store', signal:AbortSignal.timeout(10000)});
     if (!response.ok) throw Error();
-    standings = await response.json(); standingsLoaded = true; renderStandings();
-    $('standings-updated').textContent = 'Updated ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    const data = await response.json();
+    if (id !== historyRequest) return;
+    if (data.stats_hidden !== false || !data.matches?.length) {
+      message($('matches'), 'Match history coming soon', 'Public match records are paused. Check Discord for results.');
+      return;
+    }
+    $('matches').replaceChildren();
+    const matches = data.matches;
+    matches.forEach(match => {
+      const article = node('article', null, 'match-card live-match');
+      article.append(node('h3', (match.winner === 'blue' ? 'Blue' : 'Red') + ' team wins'),
+        node('time', new Date(match.date).toLocaleString()));
+      const teams = node('div', null, 'live-teams');
+      ['blue', 'red'].forEach(side => {
+        const team = node('div');
+        team.append(node('strong', side === 'blue' ? 'Blue team' : 'Red team'));
+        (match[side] || []).forEach(player => team.append(node('p', player.name + ' / ' + roleName(player.role))));
+        teams.append(team);
+      });
+      article.append(teams); $('matches').append(article);
+    });
+
   } catch {
-    standingsLoaded = false; renderStandings();
-    $('notice-title').textContent = 'Records temporarily unavailable';
-    $('notice-body').textContent = 'We are reconnecting to the league. Games continue in Discord.';
-    $('standings-updated').textContent = 'Retrying connection...';
-  } finally {standingsBusy = false;}
+    if (id === historyRequest) message($('matches'), 'Match history unavailable', 'Try again shortly.');
+  }
 }
 function route() {
   const hash = location.hash;
-  const moderator = hash === '#moderator';
-  const home = !['#leaderboard', '#matches', '#standings'].includes(hash) && !(location.pathname.startsWith('/standings') && !hash);
-  const history = historyTab();
-  $('homepage').hidden = !home || moderator; $('standings-page').hidden = home || moderator;
-  const modPage = $('moderator-page'); if (modPage) modPage.hidden = !moderator;
-  $('home-link').classList.toggle('is-active', home); $('standings-link').classList.toggle('is-active', !home);
-  $('home-link').setAttribute('aria-current', home ? 'page' : 'false');
-  $('standings-link').setAttribute('aria-current', home ? 'false' : 'page');
-  $('leader-tab').classList.toggle('is-active', !history); $('matches-tab').classList.toggle('is-active', history);
-  $('leader-tab').setAttribute('aria-selected', String(!history)); $('matches-tab').setAttribute('aria-selected', String(history));
-  $('leaders').hidden = history; $('matches').hidden = !history;
-  $('standings-hero').style.backgroundImage = 'url("' + art(history ? 'Thresh' : 'Ahri') + '")';
-  $('page-title').textContent = history ? 'Match history' : 'Standings';
+  const board = ['#leaderboard','#standings'].includes(hash) || (!hash && /^\/standings\/?$/.test(location.pathname));
+  const pages = {'#matches':'history','#updates':'updates','#moderator':'moderator','#season':'season'};
+  const page = board ? 'board' : pages[hash] || 'home';
+  $('homepage').hidden = page !== 'home';
+  $('history-page').hidden = page !== 'history';
+  const modPage = $('moderator-page'); if (modPage) modPage.hidden = page !== 'moderator';
+  for (const [id,on] of [['home-link',page==='home'],['standings-link',board||page==='history'],['season-link',page==='season'],['updates-link',page==='updates']]) {
+    $(id).classList.toggle('is-active', on);
+    $(id).setAttribute('aria-current',on ? 'page' : 'false');
+  }
   $('nav-links').classList.remove('is-open'); $('menu-button').setAttribute('aria-expanded', 'false');
-  renderStandings();
+  historyRequest++; $('matches').replaceChildren();
+  league.navigate(page);
+  if (page === 'history') refreshHistory();
   if (hash !== '#how-it-works') window.scrollTo({top: 0, behavior: 'instant'});
 }
 $('menu-button').addEventListener('click', () => {
   const open = $('nav-links').classList.toggle('is-open');
   $('menu-button').setAttribute('aria-expanded', String(open));
 });
-$('leader-tab').addEventListener('click', () => {location.hash = 'leaderboard';});
-$('matches-tab').addEventListener('click', () => {location.hash = 'matches';});
-$('search').addEventListener('input', renderStandings);
-$('role-filter').addEventListener('change', renderStandings);
 window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => {if (!document.hidden) {refreshVoice(); refreshStandings();}});
+document.addEventListener('visibilitychange', () => {if (!document.hidden) {refreshVoice(); refreshHistory();}});
 const video = $('hero-video');
 video.addEventListener('error', () => {video.hidden = true;});
 video.querySelector('source').addEventListener('error', () => {video.hidden = true;});
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 if (reduced.matches) {video.pause(); video.hidden = true;}
-route(); refreshVoice(); refreshStandings();
-setInterval(refreshVoice, 15000); setInterval(refreshStandings, 30000);
+league.init(); route(); refreshVoice();
+setInterval(refreshVoice, 15000); setInterval(refreshHistory, 30000);
 const targets = document.querySelectorAll('.section-heading,.server-cards article,.feature-copy,.role-card,.faq-list details');
 if ('IntersectionObserver' in window && !reduced.matches) {
   const observer = new IntersectionObserver(entries => entries.forEach(entry => {
