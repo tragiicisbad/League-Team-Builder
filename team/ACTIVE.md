@@ -23,3 +23,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## 70xrightt-web-hero-01 — Opera GX homepage video controls
+- Owner and branch — @70xrightt • 70xrightt-web-hero-01
+- Status and last update — In progress • 2026-12-16
+- Scope — Deployed website/index.html hero only, website/static hero styling and playback, isolated tests. Preserve cxal-web-minimum-01 standings edits. No Discord or frontend reference changes.
+- Handoff — Verify motion, fallback art and navigation across browsers.
