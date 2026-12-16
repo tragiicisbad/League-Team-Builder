@@ -224,3 +224,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Pending review and Discord acceptance.
 - Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
 - Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.
+
+## DevHub live acceptance
+
+#### 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
+- Status — Live acceptance pending webhook activation. Parent [PR #131](https://github.com/tragiicisbad/League-Team-Builder/pull/131).
+- Goal — Verify signed deliveries through the isolated relay and confirm all three developers with their own sessions.
+- Done when — [Independent checklist](devhub/acceptance.md) passes with closed dashboards, accurate authorship, pause and resume, latest main and PR evidence, and no duplicate projects. Keep manual approvals and releases separate.
+- Resume — Continue the signed session on branch 70xrightt-devhub-sync-acceptance-01. Reclaim before editing if the implementation PR has merged.

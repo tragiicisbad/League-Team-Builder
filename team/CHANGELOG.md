@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — 70xrightt-devhub-sync-acceptance-01 — Synchronization review handoff
+- By — @70xrightt
+- Changed — Added independent acceptance steps for PR #131. Published private DevHub v9 with an isolated persistent relay and authenticated background synchronization. No bot runtime change.
+- Public — skip
+- Verified — 711 repository tests, frontend checks, compilation, 22 isolated Site checks and Worker build passed. Verified restricted App scope, unchanged audience and a successful background sync.
+- Follow-up — Repository owner webhook activation and independent evidence from all three accounts remain pending.
+
 ## 2026-12-16 — cxal-voice-move-01 — Fix team movement from shared calls
 - By — @cxal-dev
 - Changed — Check live voice membership before moving rostered players. Skip AFK, private calls and managed team rooms. Keep test games General-only.

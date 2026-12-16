@@ -44,12 +44,12 @@ Each publish creates one GitHub-signed single-parent commit on `devhub-reports-v
 
 If unavailable, keep a public-safe local handoff outside tracked files, mark shared status unverified and continue only within existing claims. After recovery run identify (last 100 commits), check the reporting branch for ambiguous deliveries and publish missing milestones once. Never request another developer's credentials. Keep schema v1 readable. Add a versioned parser and fixtures on both sides before using a newer version.
 
-## Site reconciliation
+## Site reconciliation (v9)
 
-An open, visible DevHub tab requests sync every five minutes. GitHub activity → Preview sync reads a proposed snapshot without applying board changes. Manual refresh shares the server lease, cache, 30-second coalescing and rate-limit backoff. Closing every tab pauses polling until the next visit or owner sync. Reports remain on GitHub.
+The dedicated relay reconciles in the background at startup and after 21 idle minutes. Once enabled by the repository owner, signed webhook hints queue a fresh read, normally within five seconds. Visible tabs refresh the saved view every 30 seconds. Manual refresh shares a server lease and a one-minute cooldown. A queued hint does not count as a verified GitHub event.
 
 The private Site validates repository identity, GitHub web-flow signatures, approved numeric author IDs and the schema. The CLI checks current repository push access. Revoke a departing developer in GitHub, Site access and both ID allowlists. Untrusted forks are excluded. GitHub owns claims, commits, branches, PR status and available checks. Reports supply activity in signed branch order, deduplicated by event UUID. Manual Site decisions, votes, attachments, discussions and priorities stay on the Site. Use matching IDs and avoid repeating notes through the optional owner plugin.
 
-Normal cycles make up to four REST requests plus changed team files from raw GitHub. Supplemental branches, checks, merge authors and reviews rotate. Shared unauthenticated capacity can run out. Wait for the displayed retry time. On incomplete history or repeated failures verify branch continuity and last successful SHA before retrying. Check recent PRs directly when no checks appear. The Site uses bounded history windows and preserves its last snapshot on failure. Never infer deployment from a merge.
+The GitHub App probes branch heads, review decisions and checks through GraphQL. Changed heads trigger bounded REST reads. GitHub Sync Health shows the last success, current heads, quotas and failures. Preserve the last snapshot during backoff. Investigate permissions or ancestry before retrying a persistent failure. Keep signing secrets private. See the [independent checklist](acceptance.md).
 
-To roll back, revert the reporting PR, stop publishing and restore the prior private Site version with its original audience. Retain the reporting branch and board database. Do not reset existing projects.
+For rollback, stop webhook delivery and the relay, then restore the previous private version with the original audience and storage bindings. Keep the volume, reports branch, board records and pre-cutover cache. Check snapshot ancestry before resuming. Do not reset existing projects.
