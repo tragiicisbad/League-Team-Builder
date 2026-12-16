@@ -176,6 +176,7 @@ WINRATE_CHANNEL_NAME = "winrates"
 BETTING_WINDOW_SECONDS = 180
 MIN_BET_AMOUNT = 1000
 import captain_auction
+prediction_service = None
 
 COINS_ENABLED = False
 TRIGGER_GIFS = {
@@ -3781,6 +3782,9 @@ async def refund_active_betting(reason="Betting refunded.", other=None):
     """
     global active_betting_id
 
+    predictions = globals().get("prediction_service")
+    if predictions:
+        predictions.cancel(globals().get("last_teams_message_id") if other is None else other.get("teams_message"))
     betting_id = active_betting_id if other is None else other.get("active_betting_id")
     if betting_id is None:
         return 0
@@ -4242,7 +4246,7 @@ class RoleChangeView(pcl_ui.View):
 @bot.event
 async def on_ready():
     global persistent_views_registered
-    global season_standings_board
+    global season_standings_board, prediction_service
 
     setup_database()
     if captain_auction.enabled():
@@ -4265,6 +4269,14 @@ async def on_ready():
         bot.add_view(MatchResultView())
         persistent_views_registered = True
     await restore_queue_snapshot()
+    if captain_auction.enabled() and queue_snapshot_restored and prediction_service is None:
+        from coin_predictions import Service
+        service = Service(
+            bot, result_lock, queue_snapshot, seasonal_scope,
+            lambda uid: captain_draft and not captain_draft.completed and uid in captain_draft.roster,
+        )
+        await service.recover(membership_guild_id() or 1515283503657259108)
+        prediction_service = service
     if season_standings_board is None:
         season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
     season_standings_board.start()
@@ -6932,6 +6944,9 @@ async def generate_teams(ctx, drafted=None):
 
     if not queue_test_mode and active_queue_type != "mayram":
         await open_betting_for_current_match(ctx.guild)
+        predictions = globals().get("prediction_service")
+        if predictions and ctx.guild.id == predictions.scope_id:
+            await predictions.open(ctx.guild, msg, globals().get("game_number", 1))
 
     if tournament_code:
         with connect() as conn:
@@ -7306,6 +7321,10 @@ async def apply_result(ctx, winner: str, *, other=None):
                 auction.settle(conn, ctx.guild.id, saved_match_id, lobby_players,
                                {p["discord_id"] for p in winning_team})
                 pending_rollback["captain_coins"] = True
+                if globals().get("prediction_service") and teams_id:
+                    import coin_pools
+                    pending_rollback["predictions"] = coin_pools.finish(
+                        conn, ctx.guild.id, teams_id, winner, saved_match_id)
             import community_store
             community_store.game(conn, ctx.guild.id, saved_match_id, mode, winner,
                                  lobby_players, blue_rating, red_rating, MAX_LANE_RATING_DIFF)
@@ -7380,6 +7399,8 @@ async def apply_result(ctx, winner: str, *, other=None):
             other["voice"] = None
     pending_rollback["match_id"] = saved_match_id
     last_result_rollback = pending_rollback
+    if pending_rollback.get("predictions"):
+        asyncio.create_task(prediction_service.refresh(teams_id))
     betting_result = await settle_active_betting(winner, **scope)
 
     if betting_result and betting_result.get("settled"):
@@ -7459,6 +7480,9 @@ async def rollback_latest(ctx):
             if rollback_data.get("captain_coins"):
                 conn.execute("DELETE FROM pcl_captain_coins WHERE guild=%s AND game=%s",
                              (ctx.guild.id, rollback_data["match_id"]))
+            if rollback_data.get("predictions"):
+                import coin_pools
+                coin_pools.reverse(conn, ctx.guild.id, rollback_data["match_id"])
             community_store.rollback(conn, ctx.guild.id, rollback_data["match_id"])
             wrapped_store.rollback(conn, rollback_data["match_id"])
             import staff_audit
@@ -7475,6 +7499,8 @@ async def rollback_latest(ctx):
         return
 
     bot.leaderboard_post.request(result=True)
+    if rollback_data.get("predictions") and globals().get("prediction_service"):
+        asyncio.create_task(prediction_service.refresh(rollback_data["last_teams_message_id"]))
     # Undo betting settlement and coin rewards.
     rollback_betting_id = rollback_data.get("betting_id")
 

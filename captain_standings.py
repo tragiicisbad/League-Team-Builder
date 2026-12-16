@@ -72,7 +72,12 @@ def current(conn):
 def profile(uid):
     from database import connect
     with connect() as conn:
-        return current(conn)[uid].stats()
+        from coin_pools import public
+        stats = current(conn)[uid].stats()
+        coins = public(conn)
+        if coins is not None:
+            stats["coins"] = coins.get(uid, 0)
+        return stats
 
 
 def replay(results):

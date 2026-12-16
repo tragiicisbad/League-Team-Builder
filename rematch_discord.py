@@ -236,7 +236,7 @@ def install_game(app, d, game, where):
         row = current(c, d)
         if not row or store.expired(c, row):
             return False
-        row.update(state="playing", published=False)
+        row.update(state="playing", published=False, teams_finalized=time.time())
         store.save(c, row)
         payload = app.recovery.save(c, state)
     if where == "other":
@@ -433,6 +433,10 @@ class Service:
             return
         if await app.sync_history(guild, other=other):
             await db(change, d, published=True)
+            service = getattr(app, "prediction_service", None)
+            if service and channel and d["mode"] != "mayram" and d.get("teams_finalized"):
+                await service.open(guild, channel.get_partial_message(mid), d["number"],
+                                   finalized=d["teams_finalized"])
             if not app.other_game:
                 await app.ensure_queue_launcher(repost=True)
 
