@@ -17,6 +17,75 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — skip
 - Verified — 676 repository tests, website checks, compilation, 21 isolated Site checks and Worker build passed. Mock idle workload fell from 951 to 90 calls per simulated day at a 21-minute backup interval.
 - Follow-up — Same claim remains pending owner setup, service recovery checks and live evidence from all three accounts.
+## 2026-12-16 — cxal-web-standings-01 — Website leaderboard and season analytics
+- By — @cxal-dev • PR #161
+- Changed — Verified members can explore Discord standings by role and their personal season. Public updates use delivered Dev Hour panels. PCL-5a6e69aa.
+- Public — Sign in on the PCL website to compare players, explore your season and check your results by lane.
+- Verified — 704 of 704 Python tests, website checks, frontend build and synthetic browser tests passed. Updated two older Captains Draft tests to require both role labels. Draft behavior is unchanged.
+- Follow-up — Verify Discord sign-in, membership, live game records and published updates on the deployed site.
+
+## 2026-12-16 — 70xrightt-missingopgg-evidence-01 — Include reviewed ticket profiles in the missing tracker
+- By — @70xrightt
+- Changed — Allow staff to publish a single verified and reviewed ticket profile without a separate public consent record. Keep conflicting, stale, pending and rejected accounts out of publication.
+- Public — skip
+- Verified — Isolated PostgreSQL publication and setup, directory, frontend, compilation and diff checks passed. 690 of 692 Python tests passed with the two known Captains Draft display failures.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
+## 2026-12-16 — 70xrightt-missingopgg-publish-01 — Publish saved OP.GG links
+- By — @70xrightt
+- Changed — Added a private, consent-checked publication preview to the missing tracker. Revalidate before saving and retain individual audits and a batch summary.
+- Public — skip
+- Verified — Isolated PostgreSQL publication, setup, directory and relationship checks, frontend regression, compilation and command metadata passed. Full suite had two Captains Draft display failures reproduced on main.
+- Follow-up — 70xrightt-missingopgg-acceptance-01. Deployment and Discord checks pending.
+
+## 2026-12-16 — 70xrightt-dev-hour-panels-01 — Rolling Dev Hour panels
+- By — @70xrightt
+- Changed — Consolidate the original Season 2 v2 through v4 into v2 after checking the messages. Append new automatic changes until capacity.
+- Public — skip
+- Verified — 26 Dev Hour tests and disposable PostgreSQL checks passed including restart, verified cleanup, append and overflow. Live Discord unverified.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — 70xrightt-dev-hour-credits-01 — Dev Hour developer credits
+- By — @70xrightt
+- Changed — Add automatic patch bylines and silently credit existing Season 2 patch messages. Preserve private staff credits.
+- Public — New Dev Hour patch notes show who developed each change.
+- Verified — 25 Dev Hour tests and disposable PostgreSQL checks passed including silent edits, privacy, batching and retries. Live Discord unverified.
+- Follow-up — cxal-dev-hour-acceptance-01.
+
+## 2026-12-16 — 70xrightt-proposed-changes-01 — Shared voting panel
+- By — @70xrightt
+- Changed — Select #proposed-changes in suggestion setup. Staff get a Results view and a log alert when each vote closes.
+- Public — Choose an idea in Proposed Changes and vote privately. You can change your vote for 24 hours. Dev Hour announces whether each proposal won, lost or tied.
+- Verified — 684 of 686 unit tests passed including the command directory. Both Captains Draft display failures reproduced on unchanged fcad63e. Disposable PostgreSQL Suggestions and Dev Hour simulations passed. Live Discord unverified.
+- Follow-up — 70xrightt-proposed-changes-acceptance-01.
+
+## 2026-12-16 — 70xrightt-voice-time-01 — Community voice time and private Wrapped highlights
+- By — @70xrightt
+- Changed — Count observed human voice time from deployment, including solo, muted and deafened members. Exclude the designated AFK room and bots. Show community totals on the panel and individual highlights only in eligible private Wrapped recaps.
+- Public — The community panel now counts time in voice, including solo and deafened time. Your personal totals, longest session, active days and streak are saved for private PCL Wrapped. Bots and the server AFK room are excluded.
+- Verified — 58 focused tests, three disposable PostgreSQL scenarios, frontend checks and compilation passed. Full suite 683/685. Two Captains Draft display failures also reproduced on unchanged 99cfa6a. No live Discord or deployment test.
+- Follow-up — 70xrightt-voice-time-acceptance-01.
+
+## 2026-12-16 — cxal-draft-roles-01 — Role preferences before picking
+- By — @cxal-dev
+- Changed — Show primary and secondary preferences after Solo/Duo in the available pool. Use role names for compact rows.
+- Public — Captains can now see both preferred roles beside each available player before making a pick.
+- Verified — Eight draft rank tests and local ten-player embed checks passed. Live Discord verification pending.
+- Follow-up — None
+
+## 2026-12-16 — cxal-season-notes-01 — Season 2 patch history
+- By — @cxal-dev
+- Changed — Publish a single Season 2 recap with shortcuts. Confirm delivery before retiring the original announcement. Assign each later release a new number and preserve previous posts.
+- Public — skip
+- Verified — 22 Dev Hour tests passed including ownership checks, one-time enqueue and consecutive releases.
+- Follow-up — cxal-dev-hour-acceptance-01 for Discord verification.
+
+## 2026-12-16 — cxal-recap-repair-01 — Verify the original shared recap
+- By — @cxal-dev
+- Changed — Reconcile the original embed against the deployed release using the existing edit-only path and ownership checks.
+- Public — skip
+- Verified — Tested a stale announcement, disabled settings, duplicate checks and no replacement sends.
+- Follow-up — cxal-dev-hour-acceptance-01.
 
 ## 2026-12-16 — cxal-team-notes-01 — Shared Dev Hour recap
 - By — @cxal-dev

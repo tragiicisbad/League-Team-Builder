@@ -2,16 +2,17 @@
 
 import time
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Lock
 
 from psycopg.types.json import Jsonb
 
 import database
+import voice_time
 from community_reports import DEFAULTS, ET
 from pcl_ratings import normalized_preference as role
 
-SCHEMA = """
+SCHEMA = voice_time.SCHEMA + """
 CREATE TABLE IF NOT EXISTS community_config(
  guild bigint PRIMARY KEY, config jsonb NOT NULL, revision int NOT NULL DEFAULT 1,
  active uuid REFERENCES title_seasons, generation bigint NOT NULL DEFAULT 0,
@@ -349,8 +350,12 @@ def load(g, members):
             "SELECT active,generation,corrections FROM community_config WHERE guild=%s",
             (g,),
         ).fetchone()
-        if not row or not row[0]:
+        if not row:
             return None
+        if not row[0]:
+            sid = db.execute("SELECT id FROM title_seasons WHERE finalized IS NULL").fetchone()
+            voice = voice_time.community(db, g, sid[0], datetime.now(UTC)) if sid else None
+            return {"voice": voice} if voice else None
         events = facts(db, g, row[1], row[2])
         cycles = [
             {
@@ -377,6 +382,7 @@ def load(g, members):
         registered = db.execute(
             "SELECT count(*) FROM players WHERE discord_id NOT BETWEEN 900001 AND 900010"
         ).fetchone()[0]
+        voice = voice_time.community(db, g, row[0], datetime.now(UTC))
         reached = db.execute(
             "SELECT scope,kind,target FROM community_delivery WHERE guild=%s AND message IS NOT NULL ORDER BY created DESC",
             (g,),
@@ -387,6 +393,7 @@ def load(g, members):
         "registered": registered,
         "players": players,
         "verified": len(members),
+        "voice": voice,
         "reached": reached,
     }
 

@@ -96,7 +96,14 @@ def pages(data):
     standing = f"**#{place[1]}** of {place[0]} eligible competitors" if place else ""
     earned = "  ·  ".join(filter(None, (score, change)))
     titles = "\n".join(d["titles"])
-    intro = ("Your season in numbers", [result, earned, standing])
+    intro_lines = [result, earned, standing]
+    if voice := d.get("voice"):
+        day_label = "day" if voice["days"] == 1 else "days"
+        intro_lines.extend([
+            f"**Your voice time**  ·  {voice['total']} across {voice['days']:,} calendar {day_label} (ET)",
+            f"Longest session  **{voice['longest']}**  ·  Best streak  **{voice['streak']}-day run**",
+        ])
+    intro = ("Your season in numbers", intro_lines)
 
     lanes = dict(zip(ROLES, d["scores"][1:]))
     high = " / ".join(role for role, value in lanes.items() if value == max(lanes.values()))
@@ -160,6 +167,8 @@ def pages(data):
         summary.append(f"Low **{d['low']:,}**  ·  Peak **{d['peak']:,}**\n`{spark(d['series'])}`")
     if d.get("day"):
         summary.append(f"Most active  **{d['day']:%d %b}** · {d['daily']} games")
+    if voice:
+        summary.append(f"Time in voice  **{voice['total']}**")
     summary.append(titles)
     partners = any(label == "Best teammate" for label, *_ in d["people"])
     run = f"{d['hot']} wins in a row" if d.get("hot", 0) >= 3 else "Highs & lows"
@@ -169,7 +178,8 @@ def pages(data):
 
 
 def sample():
-    return dict(season="Season 8 · Showcase", wins=18, losses=12, games=30, rating=2360,
+    return dict(voice=dict(total="86h 12m", longest="4h 20m", days=31, streak=8),
+                season="Season 8 · Showcase", wins=18, losses=12, games=30, rating=2360,
                 scores=[2360, 2010, 1900, 2500, 2220, 2100], earned=190, places=(84, 6, 9, 5, 8),
                 titles=["The Climber"], preferences=["Mid", "ADC", "Top"], evidence=30,
                 roles={"Mid": (13, 19), "ADC": (4, 8), "Support": (1, 3)}, main="Mid", best="Mid",

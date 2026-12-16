@@ -11,7 +11,7 @@ from discord import ui
 
 import community_store as store
 import pcl_ui
-from community_reports import build
+from community_reports import build, voice_lines
 from community_store import Invalid
 from pcl_roles import ADMIN_ROLE_NAME, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 
@@ -148,9 +148,12 @@ def body(report):
 def overview(data, cfg):
     if not cfg["enabled"]:
         return "Statistics paused by staff."
-    if data is None:
-        return (
-            "Community tracking begins with the next PCL season.\n"
+    if data is None or "cycles" not in data:
+        prefix = ""
+        if data and data.get("voice"):
+            prefix = "**Community voice activity • Eastern time**\n" + "\n".join(voice_lines(data["voice"])) + "\n\n"
+        return prefix + (
+            "Match tracking begins with the next PCL season.\n"
             "Explore participation, match activity, server rankings and records after launch.\n\n**Awaiting season launch**"
         )
     return body(build(data, cfg))

@@ -14,6 +14,16 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-missingopgg-acceptance-01 — Saved OP.GG publication
+- Status — Live acceptance after implementation merges
+- Goal — Verify saved ticket publication without separate consent, skipped unreviewed evidence and tracker refresh after approved deployment.
+- Done when — Complete the [isolated walkthrough](../docs/opgg-management.md#isolated-saved-link-acceptance) and record deployment and Discord evidence without player data.
+
+#### 70xrightt-proposed-changes-acceptance-01 — Proposed Changes live checks
+- Status — Live acceptance after implementation merges
+- Goal — Verify the shared voting panel and staff Results in an isolated guild.
+- Done when — [Suggestion checks](../docs/suggestions.md) confirm private ballots, one alert per result, recovery and outcome-only Dev Hour announcements.
+
 The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the [owner acceptance record](CHANGELOG.md#owner-acceptance-2026-12-15) for signed-off features. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
 ### High priority — next projects
@@ -209,6 +219,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
+
+#### 70xrightt-voice-time-acceptance-01 — Verify community voice hours and private Wrapped
+- Status — Pending review and Discord acceptance.
+- Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
+- Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.
 
 ## DevHub live acceptance
 

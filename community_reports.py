@@ -167,6 +167,17 @@ def person(values, names):
     )
 
 
+def voice_lines(voice):
+    connected = voice["connected"]
+    presence = f"{connected:,} connected at update" if connected is not None else "Live count unavailable"
+    return [
+        f"{voice['today']} today • {voice['week']} this week",
+        f"{voice['month']} this month • {voice['season']} this season",
+        f"{voice['lifetime']} since {voice['since']}",
+        f"{presence} • {voice['peak']:,} all-time peak",
+    ]
+
+
 def build(data, cfg, page=0, days=0, sid="", option="", now=None, names=None):
     """Return JSON-ready summaries only. Current member snapshots never masquerade as historical values."""
     now = (now or datetime.now(UTC)).astimezone(ET)
@@ -290,6 +301,8 @@ def build(data, cfg, page=0, days=0, sid="", option="", now=None, names=None):
             add("Peak activity", f"{leaders(days_)} • {leaders(hours)} ET")
         else:
             add("Activity", "No completed standard games this season.")
+        if voice := data.get("voice"):
+            add("Community voice activity", *voice_lines(voice))
         result["progress"] = milestones[:2]
     elif page == 1:
         weekdays, hours = peak(games)

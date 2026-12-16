@@ -6,13 +6,14 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import discord
 import psycopg
 from postgres_relationships_smoke import LOCAL
 from test_suggestions import CFG, Guild, raw
 
 import database
 import suggestion_store as db
-from suggestion_delivery import process
+from suggestion_delivery import heading, process
 
 ids = itertools.count(100)
 
@@ -31,7 +32,10 @@ async def exercise():
     guild = Guild()
     public = guild.channels[12]
     staff = guild.channels[11]
+    public.lost = True
     db.configure(1, 9, CFG, next(ids))
+    await process(guild, 0)
+    assert db.read(1, 0)["error"] and len(public.messages) == 1
     await asyncio.gather(process(guild, 0), process(guild, 0))
     panel = db.read(1, 0)["delivery"]["review"]
     assert len(guild.channels[10].messages) == 1
@@ -65,20 +69,22 @@ async def exercise():
     assert db.read(1, 1)["approvals"] == [4, 5]
     vote(1, 6, "approve")
     denied(vote, 1, 7, "veto", "too late")
-    public.lost = True
-    await process(guild, 1)
-    assert db.read(1, 1)["error"] and len(public.messages) == 1
-    db.init()
-    await asyncio.gather(process(guild, 1), process(guild, 1))
-    row = db.read(1, 1)
-    assert (
-        row["status"] == db.ACTIVE and not row["error"] and len(public.messages) == 1
-    ), row
-    mid = row["delivery"]["poll"]
-    assert db.read(1, mid=mid)["num"] == 1
-    assert (
-        "@everyone" not in public.messages[mid].content
-        and "Fictional" in public.messages[mid].content
+    # Existing native votes started before upgrade still reconcile.
+    poll = discord.Poll(question="Legacy", duration=db.timedelta(hours=24))
+    poll.add_answer(text="Yes")
+    poll.add_answer(text="No")
+    msg = await public.send(
+        heading(db.read(1, 1)) + "\nLegacy",
+        poll=poll,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    mid = msg.id
+    db.checkpoint(
+        1,
+        1,
+        dict(db.read(1, 1)["delivery"], mode="native", poll=mid, poll_channel=12),
+        "legacy",
+        msg.poll.expires_at,
     )
 
     def expire(n):
@@ -92,7 +98,7 @@ async def exercise():
     await process(guild, 1)
     assert (
         db.read(1, 1)["error"]
-        and not public.messages
+        and len(public.messages) == 1
         and db.read(1, 1)["total"] is None
     )
     public.messages[mid] = saved
@@ -118,7 +124,8 @@ async def exercise():
         return_exceptions=True,
     )
     assert race.count(None) == 1 and sum(isinstance(x, db.Invalid) for x in race) == 1
-    public.polls = False
+    board = db.read(1, 0)["delivery"]["board"]
+    assert len(public.messages) == 2
     for votes, status in [
         ([], "INCONCLUSIVE"),
         (["yes", "no"], "INCONCLUSIVE"),
@@ -135,18 +142,31 @@ async def exercise():
         for a in range(3):
             vote(n, a, "approve")
         await process(guild, n)
-        assert db.read(1, n)["delivery"]["mode"] == "buttons"
+        assert db.read(1, n)["status"] == db.PUBLISH
+        await asyncio.gather(process(guild, 0), process(guild, 0))
+        assert db.read(1, n)["delivery"]["mode"] == "panel"
+        assert db.read(1, n)["status"] == db.ACTIVE
+        assert len(public.messages) == 2 and not public.messages[board].poll
+        denied(db.act, 1, n, 3, "yes", 1, next(ids), "", mid)
         for a, v in enumerate(votes):
-            vote(n, a, "yes")
-            vote(n, a, v)
+            db.act(1, n, a, "yes", 1, next(ids), mid=board)
+            db.act(1, n, a, v, 1, next(ids), mid=board)
         expire(n)
-        denied(vote, n, 999, "yes")
+        denied(db.act, 1, n, 999, "yes", 1, next(ids), "", board)
+        staff.lost = True
+        await process(guild, n)
+        assert db.read(1, n)["error"]
+        count = len(staff.messages)
+        assert staff.sent_mentions[-1] == {"parse": [], "roles": [21, 22]}
         await process(guild, n)
         row = db.read(1, n)
         assert (
             row["status"] == status
             and row["total"] == len(votes)
-            and row["delivery"]["disabled"]
+            and row["delivery"]["result"] in staff.messages
+            and len(staff.messages) == count
+            and db.browse(1, "results")[0]["num"] == n
+            and n not in [p["num"] for p in db.proposals(1)]
         ), row
     vote(n, 7, "reject", "Not possible")
     n = submit(next(ids))
@@ -171,7 +191,7 @@ async def exercise():
     )
     denied(db.submit, 1, 75, "Player", "new", "test", 2, panel, next(ids))
     print(
-        "PASS: concurrent publication, staff race, native recovery, fallback outcomes, backlog and cooldown"
+        "PASS: concurrent publication, staff race, native recovery, panel outcomes, backlog and cooldown"
     )
 
 

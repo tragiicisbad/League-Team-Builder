@@ -73,10 +73,72 @@ class TryFeatures(discord.ui.View):
             await i.followup.send("This feature is unavailable. Try again shortly.", ephemeral=True)
 
 
+async def combine_panels(guild, ch, row, target):
+    """Verify the original trio, then confirm the combined copy before each deletion."""
+    sources = row["merge_sources"]
+    if ((guild.id, ch.id) != db.FIRST_RECAP[:2] or len(sources) != 2
+            or len({target.id, *(src["message"] for src in sources)}) != 3):
+        raise Denied("Unexpected panel consolidation scope.")
+    expected = row["body"]
+    for number, source in enumerate(sources, 3):
+        prefix = db.season_heading(number) + "\n\n**✨ Features**\n"
+        if not source["body"].startswith(prefix):
+            raise Denied("Unexpected source version.")
+        expected += "\n" + source["body"][len(prefix):]
+    if (not row["body"].startswith(db.season_heading(2) + "\n")
+            or expected != row["credit_body"]):
+        raise Denied("Consolidated text does not preserve all changes.")
+
+    def verify(msg, saved, body):
+        allowed = {"", None}
+        if saved.get("ping"):
+            allowed.add(f"<@&{saved['ping']}>")
+        if (msg.id != saved["message"] or msg.author.id != guild.me.id
+                or msg.content not in allowed or msg.components or msg.attachments
+                or len(msg.embeds) != 1 or msg.embeds[0].description != body):
+            raise Denied("Patch changed. Consolidation stopped.")
+
+    if target.embeds[0].description != expected:
+        verify(target, row, row["body"])
+        for source in sources:
+            verify(await ch.fetch_message(source["message"]), source, source["body"])
+        edited = target.embeds[0].copy()
+        edited.description = expected
+        await target.edit(embed=edited, allowed_mentions=discord.AllowedMentions.none())
+
+    for source in sources:
+        verify(await ch.fetch_message(target.id), row, expected)
+        try:
+            old = await ch.fetch_message(source["message"])
+            verify(old, source, source["body"])
+            await old.delete()
+        except discord.NotFound as exc:
+            if exc.code != 10008:
+                raise
+    return target.id
+
+
 async def deliver(guild, row):
     if row["guild"] != guild.id:
         raise Denied("Wrong server.")
     ch, role = await destination(guild, row["channel"], None if row["message"] else row["ping"])
+    if row.get("credit_body"):
+        if not row["message"] or row["status"] != "automatic" or not row["key"].startswith("digest-"):
+            raise Denied("Expected a published automatic patch.")
+        msg = await ch.fetch_message(row["message"])
+        if msg.author.id != guild.me.id or len(msg.embeds) != 1:
+            raise Denied("Unexpected patch owner or format.")
+        if row.get("merge_sources"):
+            return await combine_panels(guild, ch, row, msg)
+        current = msg.embeds[0]
+        if current.description == row["credit_body"]:
+            return msg.id  # An earlier edit succeeded before acknowledgement.
+        if current.description != row["body"]:
+            raise Denied("Published patch differs from its saved copy.")
+        edited = current.copy()
+        edited.description = row["credit_body"]
+        await msg.edit(embed=edited, allowed_mentions=discord.AllowedMentions.none())
+        return msg.id
     marker = f"PCL · {guild.id} · {row['key']}"
     embed = discord.Embed(description=row["body"], colour=0x27B6A9)
     # The version or poll number in the heading is stable across retries and decisions.
@@ -103,6 +165,8 @@ async def deliver(guild, row):
                 break
     if msg:
         if msg.embeds[0].description != row["body"] or msg.embeds[0].footer.text:
+            if row["key"].startswith("digest-"):
+                raise Denied("Published patch notes cannot be changed.")
             await msg.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         return msg.id
     allowed = discord.AllowedMentions(everyone=False, roles=[role] if role else False,
@@ -114,6 +178,27 @@ async def deliver(guild, row):
     return sent.id
 
 
+async def retire_original(guild, row, replacement):
+    gid, channel, message = db.FIRST_RECAP
+    if (row["key"] != "digest-s2-1" or guild.id != gid or row["channel"] != channel
+            or not replacement or replacement == message):
+        return
+    ch, _ = await destination(guild, channel)
+    new = await ch.fetch_message(replacement)
+    if (new.author.id != guild.me.id or not new.embeds
+            or new.embeds[0].description not in (db.SEASON_START, db.credited_recap())):
+        raise Denied("Season announcement could not be verified.")
+    try:
+        old = await ch.fetch_message(message)
+        if (old.author.id != guild.me.id or not old.embeds or
+                (old.embeds[0].description or "").partition("\n")[0] != "## PCL patch notes · v0.1.0"):
+            raise Denied("Unexpected original announcement.")
+        await old.delete()
+    except discord.NotFound as exc:
+        if exc.code != 10008:
+            raise
+
+
 async def process(guild):
     state, _ = await asyncio.to_thread(db.state, guild.id, "tick")
     if not state["active"]:
@@ -122,10 +207,13 @@ async def process(guild):
         row = await asyncio.to_thread(db.claim, guild.id)
         if not row:
             break
+        mid = None
         try:
             mid = await asyncio.wait_for(deliver(guild, row), 90)
+            if not row.get("credit_body"):
+                await asyncio.wait_for(retire_original(guild, row, mid), 45)
         except Exception as exc:
-            await asyncio.to_thread(db.finish, row, error=type(exc).__name__)
+            await asyncio.to_thread(db.finish, row, message=mid, error=type(exc).__name__)
         else:
             await asyncio.to_thread(db.finish, row, message=mid)
 
@@ -146,7 +234,7 @@ async def dashboard(p, i):
         status = f"<#{s['channel']}> · next draft held until review"
     notify = f"<@&{s['role']}>" if s["role"] else "off"
     text = (f"{status}\n{s['day']} {s['clock']} · {s['zone']} · Notifications {notify}\n"
-            "Live releases and winning polls post automatically. Extra weekly notes require approval.")
+            "Live releases and community vote outcomes post automatically. Extra weekly notes require approval.")
     if problem:
         text += f"\nRetrying {problem['key']} ({problem['error']}). Check channel and role access."
     if s["draft"]:

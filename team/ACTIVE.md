@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-15
 - Scope — bot.py, voice_access.py, voice_controls.py, staff dashboard, tests and docs.
 - Handoff — Verify unique numbers across restarts and parallel games.
+
+## cxal-captain-mmr-01 — Captain ratings and records
+- Owner and branch — @cxal-dev · cxal-dev/cxal-captain-mmr-01
+- Status and last update — In progress · 2026-12-16
+- Scope — Independent captain results, Discord standings and profiles, website leaderboard and profiles, Season 2 reconciliation, tests and docs. bot.py, database.py, captain_standings.py, interactive_board.py, profile_card.py, season standings, website*.py, website/. Preserve separate voice and rank-row work.
+- Handoff — PCL-6ad2cc86. Verify historical evidence, rollback and season boundaries before release. No matchmaking changes.
