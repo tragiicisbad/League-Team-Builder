@@ -394,6 +394,9 @@
       heading.setAttribute('role', 'heading');
       heading.setAttribute('aria-level', '3');
       panel.append(heading, make('b', 'Captain MMR · ' + captain.rating.toLocaleString('en-US')));
+      if (Number.isSafeInteger(captain.coins)) {
+        panel.append(make('b', '🪙 ' + captain.coins.toLocaleString('en-US') + ' PCL Coins'));
+      }
       if (captain.games) {
         const delta = captain.rating - 1000;
         const run = captain.streak;
