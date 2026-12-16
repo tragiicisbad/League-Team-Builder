@@ -224,3 +224,8 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Status — Pending review and Discord acceptance.
 - Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
 - Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.
+
+#### cxal-captain-mmr-acceptance-01 — Confirm captain standings after rollout
+- Owner — @cxal-dev
+- Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
+- Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.
