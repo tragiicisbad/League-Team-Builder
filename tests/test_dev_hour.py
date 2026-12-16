@@ -128,6 +128,51 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Denied):
             await ui.deliver(self.guild, row)
 
+    async def test_verified_consolidation_and_interrupted_cleanup(self):
+        notes = dict(db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8")))
+        changes = [notes[key][0] for key in db.ORIGINAL_PANELS]
+        messages = {}
+        rows = []
+        for i, item in enumerate(changes, 2):
+            original = db.digest(dict(config(), season_patch=i-1, draft=[item]))
+            messages[i] = NS(id=i, author=self.guild.me, components=[], attachments=[], content="",
+                             embeds=[discord.Embed(description=original)], edit=AsyncMock(), delete=AsyncMock())
+            rows.append(dict(message=i, body=original))
+        combined = db.digest(dict(config(), season_patch=1, draft=changes))
+        row = dict(self.row | rows[0], status="automatic", key="digest-0.2.0",
+                   credit_body=combined, merge_sources=rows[1:])
+        self.channel.fetch_message = AsyncMock(side_effect=messages.__getitem__)
+        target = messages[2]
+        with patch.object(db, "FIRST_RECAP", (1, 12, 99)):
+            messages[4].author = NS(id=100)
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, row)
+            target.edit.assert_not_called()
+            messages[4].author = self.guild.me
+            # Simulate a successful edit response but a failed read-back.
+            with self.assertRaises(Denied):
+                await ui.deliver(self.guild, row)
+            messages[3].delete.assert_not_called()
+            messages[4].delete.assert_not_called()
+            target.edit.assert_awaited_once()
+            self.assertEqual(target.edit.await_args.kwargs["allowed_mentions"].to_dict()["parse"], [])
+            target.embeds = [target.edit.await_args.kwargs["embed"]]
+            self.assertEqual(target.embeds[0].description, combined)
+            messages[4].delete.side_effect = TimeoutError
+            with self.assertRaises(TimeoutError):
+                await ui.deliver(self.guild, row)
+            messages[3].delete.assert_awaited_once()
+            def fetch(mid):
+                if mid == 3:
+                    raise discord.NotFound(NS(status=404, reason="missing"), {"code": 10008})
+                return messages[mid]
+            messages[4].delete.side_effect = None
+            self.channel.fetch_message.side_effect = fetch
+            self.assertEqual(await ui.deliver(self.guild, row), 2)
+            target.edit.assert_awaited_once()
+            self.assertEqual(messages[4].delete.await_count, 2)
+            self.channel.send.assert_not_awaited()
+
     async def test_credit_edit_preserves_message_and_recovers(self):
         original = discord.Embed(description=db.SEASON_START).set_footer(text="Original")
         msg = NS(id=55, author=self.guild.me, embeds=[original], edit=AsyncMock())
@@ -318,7 +363,7 @@ class LiveReleaseTests(unittest.TestCase):
         self.assertGreater(c.execute.call_count, 1)
         self.assertEqual(len(s["posted_releases"]), 40)
         for call in c.execute.call_args_list:
-            self.assertLessEqual(len(call.args[1][3].encode("utf-16-le")), 6400)
+            self.assertLessEqual(len(call.args[1][3].encode("utf-16-le")), 8192)
 
     def test_only_production_main(self):
         self.addCleanup(db.deployed_notes.cache_clear)

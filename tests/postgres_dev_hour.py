@@ -110,6 +110,49 @@ def exercise():
             db.finish(retry, retry["message"])
         db.state(1, "tick")
         assert db.claim(1) is None
+    # Run the real settings lock, durable outbox and version counter across ticks.
+    gid, channel, _ = db.FIRST_RECAP
+    notes = dict(db.parse_notes(db.Path(db.__file__).with_name("team").joinpath("CHANGELOG.md").read_text(encoding="utf-8")))
+    releases = [(key, notes[key]) for key in db.ORIGINAL_PANELS]
+    cfg = (channel, "Sunday", "18:00", "America/New_York", None)
+    db.state(gid, "configure", 0, 1, cfg)
+    with db.tx() as c:
+        c.execute("""UPDATE dev_hour_settings SET state=state || %s WHERE guild=%s""",
+                  (db.Jsonb(dict(season_patch=4, credits_backfilled=True, version=[0,4,0],
+                                 posted_releases=list(db.ORIGINAL_PANELS))), gid))
+        for i, (_, lines) in enumerate(releases, 2):
+            original = db.digest(dict(db.defaults(), season_patch=i-1, draft=lines))
+            c.execute("""INSERT INTO dev_hour_posts(guild,key,channel,body,status,message,due,attempted)
+                         VALUES (%s,%s,%s,%s,'automatic',%s,NULL,true)""",
+                      (gid,f"digest-0.{i}.0",channel,original,400+i))
+    with patch.object(db, "deployed_notes", return_value=releases):
+        db.state(gid, "tick")
+        merge = db.claim(gid)
+        assert merge["message"] == 402 and [x["message"] for x in merge["merge_sources"]] == [403,404]
+        assert merge["credit_body"].count("Developed by") == 3
+        releases.append(("extra", [("Feature","One more")]))
+        db.state(gid, "tick")
+        assert db.claim(gid) is None
+        db.finish(merge, 402)
+        db.state(gid, "tick")
+        edit = db.claim(gid)
+        assert edit["message"] == 402 and not edit["merge_sources"]
+        assert edit["credit_body"].count("Features") == 1 and edit["credit_body"].endswith("One more")
+        db.finish(edit, 402)
+        db.state(gid, "tick")
+        assert not db.claim(gid)
+        with db.tx() as c:
+            assert len(c.execute("SELECT key FROM dev_hour_posts WHERE guild=%s AND status='retired'", (gid,)).fetchall()) == 2
+        releases.append(("large", [("Fix", f"Item {i:02} " + "x"*160) for i in range(30)]))
+        state, _ = db.state(gid, "tick")
+        assert state["season_patch"] == 3
+        jobs = [db.claim(gid),db.claim(gid)]
+        assert sorted([j["message"] or 0 for j in jobs]) == [0,402]
+        bodies = [j["credit_body"] or j["body"] for j in jobs]
+        assert all(len(b.encode("utf-16-le")) <= 8192 for b in bodies)
+        assert all(sum(b.count(f"Item {i:02} ") for b in bodies) == 1 for i in range(30))
+        assert not db.claim(gid)
+    print("PASS: automatic panel consolidation, append and rollover")
     print("PASS: retroactive patch credits, exclusions and retry")
     print("PASS: activation, poll edits, guild isolation, held drafts, stale approval and stable retry")
 
