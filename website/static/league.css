@@ -391,3 +391,87 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
 
 #lanes button[hidden] { display:none; }
 #archive-note { margin:12px 0; line-height:1.5; }
+
+/* Current-season connections */
+#connections { scroll-margin-top:88px; margin:32px 0 18px; --net:#72e3d3; overflow-wrap:anywhere; }
+.net-head,.net-detail,.net-splits span,.net-tabs,.net-strip { display:flex; align-items:center; gap:10px; }
+.net-head { justify-content:space-between; align-items:start; margin-bottom:16px; }
+.net-head small { color:var(--net); font-weight:700; letter-spacing:.14em; font-size:10px; }
+.net-head h2 { font-size:26px; margin-top:5px; }
+.net-directory { width:min(300px,45%); background:#121f2e; border:1px solid #304455; border-radius:10px; }
+.net-directory summary { padding:12px 16px; cursor:pointer; color:var(--net); font-weight:650; }
+.net-directory input { width:calc(100% - 24px); margin:0 12px; border:1px solid #405165; border-radius:6px; background:#091420; padding:10px; color:white; }
+.net-directory div { max-height:220px; overflow:auto; padding:8px 14px; }
+.net-directory .net-link { display:block; padding:7px 0; }
+.net-tabs { flex-wrap:wrap; gap:5px; margin-bottom:16px; }
+.net-tabs button,.net-toggle { color:#becbdf; border:1px solid var(--hairline); padding:8px 14px; font-size:13px; border-radius:7px; background:#131f30; }
+.net-tabs [aria-pressed=true],.net-tabs button:hover,.net-toggle:hover { background:#153633; color:#95f1dc; border-color:#336663; }
+#connections .net-sub,.net-empty p { color:#abbacf; line-height:1.55; margin:5px 0 12px; font-size:13px; }
+#connections .positive { color:#71e6ce; }
+#connections .negative { color:#ff9e95; }
+#connections .even { color:#f8cd82; }
+.net-web { position:relative; width:min(100%,480px); aspect-ratio:100 / 66; margin:10px auto; isolation:isolate; background:radial-gradient(circle,#225b5938,transparent 67%); }
+.net-web:before,.net-web:after { content:""; position:absolute; inset:13% 25.58%; border:1px dashed #8cbdca30; border-radius:50%; z-index:-1; }
+.net-web:after { inset:26% 34.16%; }
+.net-core,.net-node { position:absolute; transform:translate(-50%,-50%); display:grid; place-items:center; z-index:1; }
+.net-core { left:50%; top:50%; background:#153939; border:1px solid #62d4bd; border-radius:50%; width:17%; aspect-ratio:1; align-content:center; box-shadow:0 0 0 6px #18302f; }
+.net-core b { font-size:18px; }
+.net-core small { color:var(--net); }
+.net-node { background:#16263a; padding:9px 4px; width:27%; gap:3px; border:1px solid #35485f; border-radius:10px; }
+.net-node b { color:white; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.net-node span,.net-core small { font-size:12px; font-weight:600; }
+.net-node:hover,.net-node[aria-pressed=true] { border-color:currentColor; background:#213248; }
+.net-edge { position:absolute; left:50%; top:50%; transform-origin:left; background:currentColor; opacity:.5; }
+.net-detail,.net-note,.net-empty { padding:14px; background:#0c1522; border-radius:9px; margin:10px 0; }
+.net-detail { justify-content:space-between; }
+.net-detail span { margin-left:auto; }
+.net-link,.net-name { background:none; border:none; padding:0; color:#88e7d8; font-weight:650; text-decoration:none; text-align:left; }
+.net-link:after { content:' ↗'; font-size:12px; }
+.net-name { color:#edf5ff; padding:0; background:none; border:0; overflow-wrap:anywhere; }
+.net-link:hover,.net-name:hover { text-decoration:underline; }
+.net-note { color:#a9eada; font-size:13px; line-height:1.5; }
+.net-list { max-height:340px; overflow:auto; scrollbar-color:#32485d transparent; scrollbar-width:thin; }
+.net-row { display:grid; grid-template-columns:1fr 28% 74px 48px; gap:12px; align-items:center; border-bottom:1px solid var(--hairline); padding:9px 6px 9px 0; }
+.net-row>span,.net-row>b { text-align:right; white-space:nowrap; }
+.net-row small,.net-splits small { display:block; color:#a6b6cb; margin-top:3px; font-size:12px; }
+.net-rail { background:#d47777; height:6px; border-radius:5px; overflow:hidden; }
+.net-rail i { display:block; height:100%; background:#60d8c1; }
+.net-lanes { padding:22px 24px; position:relative; }
+.net-lanes h2 { margin-right:175px; }
+.net-toggle { position:absolute; right:24px; top:15px; }
+.net-splits { display:grid; grid-template-columns:repeat(auto-fit,minmax(154px,1fr)); gap:10px; margin:18px 0 10px; }
+.net-splits button { color:#eef6ff; text-align:left; padding:14px; border-radius:10px; background:#0c1522; border:1px solid var(--hairline); }
+.net-splits button:hover { border-color:var(--net); }
+.net-splits span { color:#e7d2a2; margin-bottom:8px; font-weight:bold; }
+.net-splits img { width:20px; height:20px; object-fit:contain; }
+.net-splits b,.net-total { font-size:18px; }
+.net-strip { flex-wrap:wrap; margin-top:12px; gap:5px; }
+.net-strip span { background:#1a2b3c; border-bottom:2px solid; padding:6px; border-radius:4px; }
+@media(max-width:1000px) {
+  #connections .season-pairs { grid-template-columns:1fr; }
+  .net-toggle { position:static; }
+  .net-lanes h2 { margin:0; }
+}
+@media(max-width:560px) {
+  .net-head { display:grid; grid-template-columns:100%; }
+  .net-directory { width:100%; }
+  .net-tabs button { padding:8px; font-size:12px; }
+  .net-node b,.net-core b { font-size:12px; }
+  .net-node span,.net-core small { font-size:10px; }
+  .net-node { padding:6px 1px; }
+  .net-row { grid-template-columns:1fr 18% 59px 40px; gap:6px; font-size:12px; }
+  .net-lanes { padding:18px 14px; }
+  .net-splits { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .net-splits button { padding:10px; }
+  .net-splits small { font-size:11px; }
+}
+
+.net-profile { margin:auto; padding:26px; width:min(440px,94vw); color:#f1f7ff; background:#111e2d; border:1px solid #415168; border-radius:16px; }
+.net-profile::backdrop { background:#040b16cc; backdrop-filter:blur(3px); }
+.net-profile small { font-size:10px; font-weight:700; letter-spacing:.14em; color:var(--net); }
+.net-profile h2 { font-size:26px; margin:5px 0 16px; }
+.net-profile h3 { margin:20px 0 10px; font-size:15px; }
+.net-close { float:right; padding:6px 10px; color:white; background:#253649; border-radius:6px; }
+.net-comparison { display:grid; grid-template-columns:1fr auto 62px; gap:10px; text-align:right; border-top:1px solid var(--hairline); font-size:13px; padding:12px 0; }
+.net-comparison span { text-align:left; color:#b6c4d8; }
+.net-profile a { display:inline-block; margin-top:20px; }
