@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-tickets"><link rel="stylesheet" href="/static/league.css?v=3">
-<script src="/static/season.js?v=1" defer></script>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-tickets"><link rel="stylesheet" href="/static/league.css?v=4">
+<script src="/static/season.js?v=2" defer></script>
 <script src="/static/league.js?v=3" defer></script>
 <script src="/static/app.js?v=20261216-hero" defer></script><script src="/static/profile.js?v=20261216-ticket" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
 <header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Leaderboard</a><a href="#season" id="season-link">My season</a><a href="#updates" id="updates-link">Patch notes</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
@@ -147,10 +147,7 @@
         <section class="board-panel"><h2>Role breakdown</h2><p class="board-muted">Season totals · Select a lane to explore its matches</p><div id="season-roles"></div></section>
         <section class="board-panel"><h2>Match sequence</h2><p class="board-muted">Oldest to newest · Pick a result for details</p><div id="season-recent"></div></section>
       </div>
-      <div class="season-pairs">
-        <section class="board-panel"><h2>Frequent teammates</h2><p class="board-muted">Season record together</p><div id="season-allies"></div></section>
-        <section class="board-panel"><h2 id="rival-title">Frequent opponents</h2><p class="board-muted">Season record against</p><div id="season-rivals"></div></section>
-      </div>
+      <section id="connections" aria-label="Player connections"></section>
       <p class="board-muted" id="coverage"></p>
     </div>
     <a href="#leaderboard" class="league-next">Back to leaderboard →</a>

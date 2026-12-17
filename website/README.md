@@ -71,7 +71,14 @@ origin followed by /auth/discord/callback.
   results within the selected sample and fewer at the start. Net wins is the
   cumulative difference between wins and losses, not a reconstructed rating.
   Role and matchup records use full-season history. A role selection restricts
-  rivals to confirmed opponents in that lane. Peer names require active sharing.
+  rivals to confirmed opponents in that lane. Peer names require active membership.
+  The directory includes verified peers from your games and verified members
+  with public profiles. /sharehistory controls only the public profile link.
+  The comparison panel shows the viewer's own full-season results with and
+  against that peer. Open shared PCL profile uses the existing public route.
+  The network displays up to six teammates. The sortable list includes all
+  eligible teammates. The best win rate callout requires three games together.
+  Ineligible peers are unnamed. The API never accepts a different player ID.
   League side benchmarks use completed eligible matches once per match.
 - Discord handoff — Existing #queues and #leaderboard controls, voice movement,
   draft actions, ticket verification, voting and signed releases stay in Discord.
