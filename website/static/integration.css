@@ -115,3 +115,14 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
   .hero-copy p { max-width: 100%; }
   .hero-shade { background: linear-gradient(transparent 200px, var(--ink) 350px); }
 }
+
+/* The ready-check card has a copy block and one action. */
+.ready-demo { grid-template-columns: minmax(0, 1fr) auto; }
+.ready-demo > div { display: grid; gap: .25rem; min-width: 0; }
+.ready-demo strong { margin: 0; font-size: 1rem; }
+.ready-demo span { font-size: .875rem; }
+.ready-demo .button { grid-column: auto; white-space: nowrap; }
+@media (max-width: 540px) {
+  .ready-demo { grid-template-columns: minmax(0, 1fr); }
+  .ready-demo .button { width: 100%; }
+}
