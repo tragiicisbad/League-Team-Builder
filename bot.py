@@ -896,17 +896,20 @@ def delete_match_by_id(match_id):
 
 
 def rollback_player_match_update(conn, discord_id, assigned_role, role_rating_delta, wins_delta,
-                                 losses_delta, previous_streak, previous_best_win, previous_best_loss):
+                                 losses_delta, previous_streak, previous_best_win, previous_best_loss,
+                                 previous_role_streak=0):
     column = role_column(assigned_role)
+    streak_column = column.removesuffix("_rating") + "_streak"
     restored = conn.execute(f"""
         UPDATE players
         SET {column} = {column} + %s,
+            {streak_column} = %s,
             wins = GREATEST(wins + %s, 0),
             losses = GREATEST(losses + %s, 0),
             streak = %s, season_best_win_streak = %s, season_best_loss_streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-    """, (role_rating_delta, wins_delta, losses_delta, previous_streak, previous_best_win,
+    """, (role_rating_delta, previous_role_streak, wins_delta, losses_delta, previous_streak, previous_best_win,
           previous_best_loss, role_rating_delta, discord_id))
     if restored.rowcount != 1:
         raise ValueError("Missing participant during rollback")

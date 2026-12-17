@@ -119,6 +119,16 @@ def setup_database():
     ADD COLUMN IF NOT EXISTS streak INTEGER DEFAULT 0
     """)
 
+    # New lane counters start neutral. Existing streaks remain overall records.
+    cursor.execute("""
+    ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS top_streak INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS jungle_streak INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS mid_streak INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS adc_streak INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS support_streak INTEGER NOT NULL DEFAULT 0
+    """)
+
     cursor.execute("""
     ALTER TABLE players
     ADD COLUMN IF NOT EXISTS season_rating_change INTEGER DEFAULT 0
@@ -478,22 +488,27 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
     }
 
     role_column = column_map[assigned_role]
+    streak_column = role_column.removesuffix("_rating") + "_streak"
 
     if transaction is None:
         with connect() as conn:
             return update_player_after_match(discord_id, assigned_role, rating_change, won,
                                              transaction=conn, previous=previous)
     cursor = transaction.cursor()
-    cursor.execute("""SELECT streak,season_best_win_streak,season_best_loss_streak
+    cursor.execute(f"""SELECT streak,season_best_win_streak,season_best_loss_streak,{streak_column}
                       FROM players WHERE discord_id = %s FOR UPDATE""", (discord_id,))
     row = cursor.fetchone()
     if not row:
         raise ValueError("Missing registered participant")
     current_streak = row[0] or 0
+    lane_streak = row[3]
     if previous is not None:
-        previous.update(previous_streak=current_streak, previous_best_win=row[1], previous_best_loss=row[2])
+        previous.update(previous_streak=current_streak, previous_role_streak=lane_streak,
+                        previous_best_win=row[1], previous_best_loss=row[2])
 
-    final_rating_change = calculate_streak_rating_change(current_streak, won)
+    # Overall streaks still drive records and titles. Only this lane prices the result.
+    final_rating_change = calculate_streak_rating_change(lane_streak, won)
+    new_lane_streak = max(0, lane_streak) + 1 if won else min(0, lane_streak) - 1
 
     if won:
         new_streak = current_streak + 1 if current_streak > 0 else 1
@@ -501,24 +516,28 @@ def update_player_after_match(discord_id, assigned_role, rating_change=None, won
         UPDATE players
         SET rating = rating + %s,
             {role_column} = {role_column} + %s,
+            {streak_column} = %s,
             wins = wins + 1,
             season_best_win_streak = GREATEST(season_best_win_streak, %s),
             streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-        """, (final_rating_change, final_rating_change, new_streak, new_streak, final_rating_change, discord_id))
+        """, (final_rating_change, final_rating_change, new_lane_streak,
+              new_streak, new_streak, final_rating_change, discord_id))
     else:
         new_streak = current_streak - 1 if current_streak < 0 else -1
         cursor.execute(f"""
         UPDATE players
         SET rating = rating + %s,
             {role_column} = {role_column} + %s,
+            {streak_column} = %s,
             losses = losses + 1,
             season_best_loss_streak = GREATEST(season_best_loss_streak, -(%s)),
             streak = %s,
             season_rating_change = season_rating_change + %s
         WHERE discord_id = %s
-        """, (final_rating_change, final_rating_change, new_streak, new_streak, final_rating_change, discord_id))
+        """, (final_rating_change, final_rating_change, new_lane_streak,
+              new_streak, new_streak, final_rating_change, discord_id))
 
     return final_rating_change, new_streak
 
@@ -613,6 +632,7 @@ def _archive_season(conn, season_name, archived_at, projections):
 
     cursor.executemany("""UPDATE players SET rating=%s,top_rating=%s,jungle_rating=%s,
         mid_rating=%s,adc_rating=%s,support_rating=%s,wins=0,losses=0,streak=0,
+        top_streak=0,jungle_streak=0,mid_streak=0,adc_streak=0,support_streak=0,
         season_best_win_streak=0,season_best_loss_streak=0,season_rating_change=0
         WHERE discord_id=%s""", [(*r["after"],r["uid"]) for r in projections])
     updated_players = cursor.rowcount

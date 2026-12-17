@@ -49,7 +49,7 @@ Standings show native localized dates and relative time. The final week and fina
 | Verified baseline | 2,000 → recorded 1,600 | Recalculate from preferences |
 | Halfway | 2,000 toward 1,600 → 1,800 or 1,500 toward 1,800 → 1,650 | Recalculate from preferences |
 
-Halfway uses the arithmetic midpoint rounded to the nearest integer with ties to even. The shared overall helper averages all five lanes for Fill and applies the existing rounding rules. All four policies clear competitive wins, losses, current streak, both season maxima and seasonal rating change. None changes Mayrams, registrations, account links, preferences or coins.
+Halfway uses the arithmetic midpoint rounded to the nearest integer with ties to even. The shared overall helper averages all five lanes for Fill and applies the existing rounding rules. All four policies clear competitive wins, losses, overall and all five role streaks, both season maxima and seasonal rating change. None changes Mayrams, registrations, account links, preferences or coins.
 
 Baseline evidence comes from the earliest recorded native verification completion for the guild and player. Its staff-reviewed signup snapshot captures all five starting role ratings. Later rank edits, returns, games and rollovers never replace that payload. Missing, malformed or return-only evidence cannot be substituted. Baseline and Halfway require complete evidence for every registered row, including inactive players. Filter **Missing baseline** or use the member selector. If any are missing, use Standard or Carry. No manual baseline grant or historical reconstruction is provided.
 
@@ -117,3 +117,10 @@ Use a test guild and disposable database. Verify the shared select on an existin
 ## Community Statistics activation
 
 After setup, the next committed rollover receipt starts prospective community tracking in the same transaction. The Verified count becomes the launch baseline. No activation on preview or failure. Check `!communitystatus` after rollover. See [configuration and recovery](community-statistics.md).
+
+
+## Role streak bonuses
+
+Each rated result uses the assigned lane's previous streak. A first win or loss changes that lane by 30 points. Consecutive results in the same direction on that lane add 5 each, up to 50. Playing another lane leaves the streak intact. A reversal starts at 30 in the other direction. Fill counts toward the lane played.
+
+The five counters start at zero on upgrade. Historical ratings and results stay intact. Profiles and season titles still count the overall run of wins or losses. Captain and Mayram scoring remain separate. Undo restores both the affected lane and the overall streak.
