@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-draft-ui-01 - Simpler Captains Draft
+- By - @cxal-dev
+- Changed - Show the current turn and compact role counts. Replace the five role lookup buttons with one draft action and keep confirmation inside the private picker.
+- Public - Use Draft a player, choose a name and press Confirm in the same menu. You can change your selection and see automatic picks before confirming.
+- Verified - 794 local tests passed. Reviewed desktop and phone previews including paired picks.
+- Follow-up - Verify the private picker in Discord.
+
 ## 2026-12-17 - cxal-scarce-picks-01 - Captains Draft Fill counts and role locks
 - By - @cxal-dev
 - Changed - Count each eligible role once, check complete roster splits before confirming picks, and show forced roles during the draft.
