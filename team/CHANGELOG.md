@@ -13,8 +13,8 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-16 — 70xrightt-pcl-crest-01 — PCL crest homepage background
 - By — @70xrightt
-- Changed — Replace the opening video and remote fallback with the eight-second PCL crest loop and matching local still. Keep the Opera canvas path. DevHub v10 deployed separately.
-- Public — The homepage now features the PCL crest, with matching still artwork when reduced motion is enabled.
+- Changed — Replace the opening video and remote fallback with the eight-second PCL crest loop and matching local still. Keep the Opera canvas path and update signup guidance across the FAQ, queue and profile. Separate the ready-check label, headline and instructions. DevHub v10 deployed separately.
+- Public — The homepage now features the PCL crest, with matching still artwork when reduced motion is enabled. New players can follow the Discord signup ticket instructions in the FAQ.
 - Verified — 43 website Python tests, frontend regression, script syntax and diff checks passed. Live website and Opera GX checks pending.
 - Follow-up — 70xrightt-web-hero-acceptance-01
 
