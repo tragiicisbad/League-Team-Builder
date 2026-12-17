@@ -24,7 +24,63 @@ def sample(flex=False, rotate=0):
             for i, s in enumerate(choices)}
 
 
+def adc_replay():
+    # Blue's captain can Fill, but only Red's captain and two draftable players list ADC.
+    names = "Blue Red TestFill2 TestADC TestMid TestFill1 TestJungle TestTop TestSupport TestFill3".split()
+    choices = "025 234 012 340 230 501 140 021 410 240".split()
+    roster = sample()
+    for uid, roles in enumerate(choices):
+        roster[uid].update(zip(rules.KEYS, [(*ROLES, "Fill")[int(c)] for c in roles]))
+        roster[uid]["name"] = names[uid]
+    return roster
+
+
 class Guarantees(unittest.TestCase):
+    def test_fill_counts_once_in_all_positions(self):
+        from itertools import permutations
+        roster = adc_replay()
+        for choices in permutations((*ROLES, "Fill"), 3):
+            roster[5].update(zip(rules.KEYS, choices))
+            for emergency in (False, True):
+                roster[5]["emergency_fill"] = emergency
+                before, moves = rules.draft_options(roster, [[0,2],[1]], ORDER)
+                self.assertEqual(moves[5], [(1,1,5)])
+                after, _ = rules.draft_options(roster, [[0,2],[1,5]], ORDER)
+                for lane in ROLES:
+                    self.assertEqual(before[lane].count(5), int(emergency or "Fill" in choices or lane in choices))
+                    self.assertEqual([u for u in before[lane] if u != 5], after[lane])
+
+    def test_fill_can_cover_one_gap_but_not_two(self):
+        for rotation in range(5):
+            for flip in (0, 1):
+                for volunteer in (False, True):
+                    roster = adc_replay()
+                    if volunteer:
+                        roster[0].update(third_role="Support", emergency_fill=True)
+                    for player in roster.values():
+                        for key in rules.KEYS:
+                            if player[key] in ROLES:
+                                player[key] = ROLES[(ROLES.index(player[key]) + rotation) % 5]
+                    order = [x ^ flip for x in ORDER]
+                    teams = [[0,2],[1,5]][::(-1 if flip else 1)]
+                    lanes, moves = rules.draft_options(roster, teams, order)
+                    self.assertEqual(lanes[ROLES[(3+rotation)%5]], [3,4])
+                    self.assertEqual(moves[3], [(2, 1-flip, 3)])
+                    self.assertEqual(moves[4], [(2, 1-flip, 4)])
+        roster = adc_replay()
+        for uid in (2,6,7,9):
+            roster[uid].update(primary_role="Top", secondary_role="Jungle", third_role="Mid")
+        # Only the captain can cover Support for Blue. Red cannot also take the last ADC.
+        roster[3]["secondary_role"] = "Jungle"
+        teams = [[0,2,6,7],[1,5,8]]
+        lanes, moves = rules.draft_options(roster, teams, ORDER)
+        self.assertEqual(lanes["ADC"], [3,4])
+        self.assertIn((7,0,4), moves[3])
+        self.assertIn((7,0,3), moves[4])
+        import draft_roles
+        chart = draft_roles.rows(NS(teams=teams, order=ORDER, roster=roster))
+        self.assertIn(("ADC", [3,4], True), list(chart))
+
     def test_mmr_and_explicit_fill(self):
         p = sample()[0]
         p["role_ratings"].update(Top=3200, Jungle=3000, ADC=50)
@@ -121,6 +177,75 @@ class Guarantees(unittest.TestCase):
 
 
 class Controls(unittest.IsolatedAsyncioTestCase):
+    async def test_fill_countdown_and_adc_replay(self):
+        import draft_roles
+        base = test_captains.CaptainsTests()
+        ns = base.draft_namespace()
+        ns["player_queue"].update(adc_replay())
+        d = ns["CaptainDraftView"](base.draft_channel())
+        self.addCleanup(d.stop)
+        ns["captain_draft"] = d
+        d.message = NS(id=44, edit=AsyncMock())
+        d.eligibility_order = list(d.roster)
+        d.captains, d.teams = [0,1], [[0,2],[1]]
+        d.started, d.order, d.turn, d.priority_captain, d.first_pick_captain = True, ORDER, 1, 0, 0
+        d.refresh_controls()
+        before = {r: len(ids) for r,ids,_ in draft_roles.rows(d)}
+        self.assertEqual(before["ADC"], 3)
+        for uid in [5,3]:
+            click = base.interaction(1)
+            await d.children[-1].callback(click)
+            picker = click.followup.send.await_args.kwargs["view"]
+            click.data = {"values":[str(uid)]}
+            await picker.children[0].callback(click)
+            confirm = click.edit_original_response.await_args.kwargs["view"]
+            self.assertEqual(confirm.children[0].label, "Confirm pick")
+            await confirm.children[0].callback(click)
+            if uid == 5:
+                after = {r: len(ids) for r,ids,_ in draft_roles.rows(d)}
+                self.assertEqual(after, {r:n-1 for r,n in before.items()})
+                self.assertNotIn("**ADC**", draft_roles.chart(d))
+        self.assertEqual(d.teams, [[0,2],[1,5,3]])
+        self.assertEqual(d.turn, 3)
+        self.assertEqual(draft_roles.info(d)[0]["ADC"], [4])
+        self.assertTrue(rules.possible(d.roster, [[0,2,6,7,8],[1,5,3,4,9]]))
+        saved = draft_recovery.checkpoint(d,123,False)
+        clone = ns["CaptainDraftView"](d.channel)
+        self.addCleanup(clone.stop)
+        self.assertTrue(draft_recovery.restore(clone,saved,123,False,ROLES))
+        self.assertEqual(clone.teams, d.teams)
+        self.assertEqual(clone.turn, d.turn)
+
+    async def test_live_lock_only_when_every_completion_agrees(self):
+        import draft_roles
+        base = test_captains.CaptainsTests()
+        ns = base.draft_namespace()
+        ns["player_queue"].update(adc_replay())
+        d = ns["CaptainDraftView"](base.draft_channel())
+        self.addCleanup(d.stop)
+        d.captains, d.teams = [0,1], [[0,2,6,7],[1,5,3]]
+        d.started, d.order, d.turn, d.priority_captain, d.first_pick_captain = True, ORDER, 5, 0, 0
+        d.eligibility_order = list(d.roster)
+        d.message = NS(id=44, edit=AsyncMock())
+        self.assertIsNone(draft_roles.locked_lane(d,0,0))
+        self.assertNotIn("Locked", d.draft_player_line(0,{},side=0))
+        d.teams[1].append(4)
+        d.turn = 6
+        self.assertEqual(draft_roles.locked_lane(d,0,0), "ADC")
+        self.assertNotIn("**Top**", draft_roles.chart(d))
+        for compact in (True,False):
+            row = d.draft_player_line(0,{},side=0,compact=compact)
+            self.assertIn("Locked " + ns["role_display_name"]("ADC"), row)
+        self.assertEqual(d.assignments, [{},{}])
+        saved = draft_recovery.checkpoint(d,123,False)
+        clone = ns["CaptainDraftView"](d.channel)
+        self.addCleanup(clone.stop)
+        self.assertTrue(draft_recovery.restore(clone,saved,123,False,ROLES))
+        self.assertEqual(draft_roles.locked_lane(clone,0,0), "ADC")
+        d.teams[1].pop()
+        d.turn = 5
+        self.assertNotIn("Locked", d.draft_player_line(0,{},side=0))
+
     async def test_real_picker_confirmation_recovery_and_double_click(self):
         base = test_captains.CaptainsTests()
         ns = base.draft_namespace()
