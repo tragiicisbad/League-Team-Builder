@@ -2639,11 +2639,18 @@ class CaptainDraftView(pcl_ui.View):
                            "Draft one player at a time in snake order (1-2-2-2-1).")
             if self.auction and self.auction["bids"]:
                 uid, amount = self.auction["bids"][-1]
-                if uid not in self.excused:
+                if uid in self.excused:
+                    description = "Winning bid released. " + description
+                else:
+                    from captain_auction import required_opponent
                     gap = abs(self.roster[uid]["rating"] - self.roster[self.captains[1]]["rating"])
-                    description = (f"<@{uid}> won for **{amount} coins**. Closest eligible opponent "
+                    fixed = required_opponent(self.eligibility_order, uid) == self.captains[1]
+                    matchup = "Paired by lobby rank" if fixed else "Closest eligible opponent"
+                    description = (f"<@{uid}> won for **{amount} coins**. {matchup} "
                                    f"• {gap} PCL rating difference. Staff may excuse either captain "
                                    "before the independent first pick or side draw.")
+                    if fixed:
+                        description += " Excusing the opponent releases the bid and replaces both captains."
         else:
             winner = self.priority_captain
             winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
@@ -2922,8 +2929,9 @@ async def publish_launcher(repost):
     actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
         if key == "captains" and captain_auction.enabled():
-            details = ("Public bidding starts at 20 coins, in steps of 2. The winner faces the closest "
-                       "eligible PCL rating. No bids keeps the two lowest. First pick or side is drawn separately.")
+            details = ("Public bids start at 20 coins, in steps of 2. By lobby PCL rating, a winning #2 faces #1 "
+                       "and #9 faces #10. Other winners face the closest eligible rating. No bids keeps the two "
+                       "lowest. First pick or side is drawn separately.")
         actions["pcl_queue_" + key] = details
     embed.set_footer(text="Complete signup to join. All ten players must pass a five-minute ready check.")
     payload = pcl_ui.card(embed, QueueLauncherView(), actions=actions, marker="PCL queue launcher")
