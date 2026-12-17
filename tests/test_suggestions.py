@@ -83,9 +83,11 @@ class Channel:
             poll=poll,
             embeds=[],
             components=[],
+            attachments=kw.get("files", []),
         )
 
         async def edit(view, **kw):
+            m.attachments = kw.get("attachments", m.attachments)
             if m.components:
                 self.edited_mentions.append(kw["allowed_mentions"].to_dict())
                 assert self.edited_mentions[-1] == {"parse": []}
@@ -395,12 +397,16 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             await forward.callback(i)
             self.assertEqual(len(controls()[0].options), 3)
             i.data = {"values": ["1"]}
+            i.app_permissions = discord.Permissions.all()
             await menu.callback(i)
+            self.assertEqual(len(i.edit_original_response.await_args.kwargs["attachments"]), 1)
             yes, no, _back = controls()
             await yes.callback(i)
             act.assert_called_once_with(1, 1, 20, "yes", 1, 44, mid=888)
             await no.callback(i)
             self.assertEqual(act.call_args.args[3], "no")
+            await controls()[-1].callback(i)
+            self.assertEqual(i.edit_original_response.await_args.kwargs["attachments"], [])
 
     async def test_private_pages(self):
         s = ui.Session(NS(), 1, True)
@@ -560,3 +566,112 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("123", text)
         self.assertLess(len(text + delivery.heading(r)), 2000)
         self.assertIn("<@123>", delivery.review(r))
+
+
+class ProposalAlerts(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.me = NS(id=3, guild_permissions=NS(manage_roles=True))
+        self.member = NS(bot=False, add_roles=AsyncMock(), remove_roles=AsyncMock())
+        self.role = NS(id=123, name=delivery.ALERT_NAME, permissions=discord.Permissions.none(),
+                       is_assignable=lambda: True, managed=False, mention="<@&123>",
+                       mentionable=False, is_default=lambda: False)
+        self.verified = NS(id=20, name="Verified", mention="<@&20>", mentionable=False,
+                           is_default=lambda: False)
+        self.ch = NS(name="proposed-changes", id=12, send=AsyncMock(),
+                     permissions_for=lambda _: discord.Permissions.all())
+        self.post = NS(id=55, author=self.me, channel=self.ch, jump_url="https://discord.com/channels/1/12/55",
+                       reactions=[], add_reaction=AsyncMock(), pin=AsyncMock(), pinned=False)
+        self.guild = NS(id=1, me=self.me, channels=[], get_channel=lambda _: self.ch,
+                        get_role={20:self.verified,123:self.role}.get, fetch_roles=AsyncMock(return_value=[]),
+                        create_role=AsyncMock(return_value=self.role), fetch_member=AsyncMock(return_value=self.member))
+        self.service = NS(bot=NS(get_guild=lambda _:self.guild), alert_lock=asyncio.Lock())
+        self.state = dict(role_id=123, channel_id=12, post_id=55, launched=True)
+        self.enterContext(patch.object(db, "settings", return_value=CFG))
+        self.saved = self.enterContext(patch.object(db, "subscription", return_value=self.state))
+        self.bind = self.enterContext(patch.object(db, "bind_alerts"))
+        self.claim = self.enterContext(patch.object(db, "claim_alert", return_value=[]))
+
+    async def test_chart_hides_identities_and_handles_edges(self):
+        for yes, no, label in [(0,0,"No votes yet"), (1,1,"Tied"), (2,1,"Yes 67%"),
+                               (0,4,"No 100%"), (100,101,"No leads")]:
+            row = dict(num=9,title="Idea",deadline=discord.utils.utcnow(),yes=yes,no=no,
+                       approvals=[99999],display="Hidden",actors=["Private"])
+            card = delivery.board_view(1,[row],True)
+            content = str(card.to_components())
+            self.assertIn(label,content)
+            for secret in ("99999","Hidden","Private"):
+                self.assertNotIn(secret,content)
+        row["title"]="*"*80
+        self.assertLessEqual(delivery.board_view(1,[row]*15,True).content_length(),4000)
+
+    async def test_initial_ping_then_restart_and_new_ballot(self):
+        self.saved.side_effect = [None,self.state,self.state]
+        self.claim.side_effect = [True,[],[13]]
+        await delivery.sync_alerts(self.guild,CFG,self.post)
+        self.guild.create_role.assert_awaited_once()
+        self.assertFalse(self.guild.create_role.await_args.kwargs["permissions"].value)
+        self.post.add_reaction.assert_awaited_once_with("🔔")
+        self.post.pin.assert_awaited_once()
+        self.post.pinned=True
+        self.post.reactions=[NS(emoji="🔔",me=True)]
+        for _ in range(2):
+            await delivery.sync_alerts(self.guild,CFG,self.post)
+        self.assertEqual(self.ch.send.await_count,2)
+        for call, role in zip(self.ch.send.await_args_list,[20,123]):
+            self.assertEqual(call.kwargs["allowed_mentions"].to_dict(), {"roles":[role],"parse":[]})
+        self.assertIn("PCL-013",self.ch.send.await_args.args[0])
+
+    async def test_reaction_scope_and_no_privileged_roles(self):
+        event = NS(guild_id=1,user_id=8,message_id=56,channel_id=12,emoji="🔔")
+        with patch.object(delivery,"production",return_value=True):
+            await delivery.reaction(self.service,event,True)
+            self.member.add_roles.assert_not_awaited()
+            event.message_id=55
+            await delivery.reaction(self.service,event,True)
+            await delivery.reaction(self.service,event,False)
+            self.role.permissions.administrator=True
+            await delivery.reaction(self.service,event,True)
+            self.member.add_roles.assert_awaited_once()
+            self.member.remove_roles.assert_awaited_once()
+
+    async def test_no_ping_if_pin_fails_or_wrong_permissions(self):
+        self.post.pin.side_effect=TimeoutError()
+        with self.assertRaises(TimeoutError):
+            await delivery.sync_alerts(self.guild,CFG,self.post)
+        self.claim.assert_not_called()
+        self.ch.send.assert_not_awaited()
+
+    async def test_chart_refresh_and_cleanup(self):
+        guild = Guild()
+        ch = guild.channels[12]
+        r = dict(num=0, delivery={})
+        rows = [dict(num=9, title="Proposal", deadline=discord.utils.utcnow()+delivery.timedelta(hours=2),
+                     yes=3, no=1, actors=["private-user"])]
+        async def sync():
+            return await delivery.sync_message(guild, CFG, r, "board",
+                delivery.board_view(1, rows), board_rows=rows)
+        with patch.object(db, "checkpoint"):
+            msg = await sync()
+            first = msg.attachments[0]
+            self.assertTrue(first.fp.read().startswith(bytes.fromhex("89504e47")))
+            self.assertNotIn("private-user", str(msg.components))
+            await sync()
+            self.assertEqual(ch.edited_mentions, [])
+            rows[0].update(yes=2, no=2)
+            self.assertIs(await sync(), msg)
+            self.assertNotEqual(first.filename, msg.attachments[0].filename)
+            self.assertEqual(len(msg.attachments), 1)
+            rows.clear()
+            await sync()
+            self.assertEqual(msg.attachments, [])
+            self.assertEqual(ch.counter, 1)
+
+    async def test_chart_fallback(self):
+        guild = Guild()
+        rows = [dict(num=2, title="Proposal", deadline=discord.utils.utcnow(), yes=1, no=4)]
+        with patch.object(db, "checkpoint"), patch.object(delivery.suggestion_chart, "render",
+                side_effect=OSError()), self.assertLogs(level="ERROR"):
+            msg = await delivery.sync_message(guild, CFG, dict(num=0, delivery={}), "board",
+                delivery.board_view(1, rows), board_rows=rows)
+        self.assertIn("No 80%", delivery.pcl_ui.text(msg))
+        self.assertFalse(msg.attachments)
