@@ -23,7 +23,7 @@ async function run(name, executablePath) {
         // A distinct URL prevents Firefox reusing its decoded video for the error case.
         const html = readFileSync('website/index.html', 'utf8');
         return route.fulfill({ contentType: 'text/html', body: fail
-          ? html.replace('/static/opening.mp4', '/static/opening.mp4?broken') : html });
+          ? html.replace('/static/opening.mp4?v=crest1', '/static/opening.mp4?broken') : html });
       }
       if (/^\/static\/[\w.-]+$/.test(pathname)) return route.fulfill({ path: 'website' + pathname });
       return route.fulfill({ status: 404, body: '{}' });
