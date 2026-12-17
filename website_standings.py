@@ -157,12 +157,11 @@ def _season(scope, viewer):
                 games.append(game)
 
         # Legacy public_history flags alone are not explicit profile consent.
-        peers = {uid for game in games for uid in game.ids if uid != viewer}
-        names = dict(conn.execute(f"""
-            SELECT p.discord_id, p.name FROM players p
-            WHERE p.discord_id = ANY(%s::bigint[]) AND {SEASONAL_PLAYER}
-              AND p.public_history AND p.pcl_profile_key ~ '^[0-9a-f]{{32}}$'
-        """, (list(peers), *scope)).fetchall()) if peers else {}
+        profiles = conn.execute(f"""
+            SELECT p.discord_id, p.name, CASE WHEN p.public_history THEN p.pcl_profile_key END
+            FROM players p WHERE {SEASONAL_PLAYER}
+            ORDER BY lower(p.name), p.discord_id
+        """, scope).fetchall()
 
     rating, wins, losses, season_change, streak, *ratings = player
     records = {role: Record() for role in ROLES}
@@ -194,18 +193,38 @@ def _season(scope, viewer):
                    "wins": records[lane].wins, "losses": records[lane].losses}
                   for lane, value in zip(ROLES, ratings)],
     }
-    return payload, names, summaries
+    return payload, profiles, summaries
 
 
-def _pairs(names, summaries, verified):
-    def frequent(records):
-        allowed = {uid: record for uid, record in records.items() if uid in verified and names.get(uid)}
-        return [{"name": names[uid], "wins": allowed[uid].wins, "games": allowed[uid].games}
-                for uid in ranking(allowed, "frequent")[:5]]
+def _connections(profiles, summaries, verified, viewer):
+    """Show the viewer's verified peers and optionally link public profiles."""
+    overall = summaries["Overall"]
+    encountered = overall.teammates.keys() | overall.opponents.keys()
+    directory = []
+    indexes = {}
+    for uid, name, key in profiles:
+        if uid == viewer or uid not in verified or not name:
+            continue
+        url = f"/players/{key}" if re.fullmatch(r"[0-9a-f]{32}", key or "") else None
+        if uid in encountered or url:
+            indexes[uid] = len(directory)
+            directory.append({"name": name, "url": url})
 
-    return {role: {"teammates": frequent(summary.teammates),
-                   "opponents": frequent(summary.opponents)}
-            for role, summary in summaries.items()}
+    def records(rows):
+        return [{"name": directory[indexes[uid]]["name"], "profile": indexes[uid],
+                 "wins": rows[uid].wins, "games": rows[uid].games}
+                for uid in ranking(rows, "frequent") if uid in indexes]
+
+    pairs = {}
+    for role, summary in summaries.items():
+        pairs[role] = {"teammates": records(summary.teammates),
+                       "opponents": records(summary.opponents),
+                       "games": summary.games,
+                       # Every confirmed team contains exactly four teammates.
+                       "wins": sum(row.wins for row in summary.teammates.values()) // 4,
+                       "lane_games": sum(row.games for row in summary.opponents.values())
+                       if role != "Overall" else None}
+    return {"profiles": directory, "pairs": pairs}
 
 
 class _SoloRanks:
@@ -286,8 +305,8 @@ def member_standings(auth, profile_scope, *, personal=False):
             if viewer not in verified:
                 return hidden(403)
             if personal:
-                payload, names, summaries = season
-                payload["pairs"] = _pairs(names, summaries, verified)
+                payload, profiles, summaries = season
+                payload.update(_connections(profiles, summaries, verified, viewer))
                 return web.json_response(payload, headers=HEADERS)
             players = [_player(entry, viewer, role, changes, preferences, profiles, ranks)
                        for entry in entries if entry.uid in verified]

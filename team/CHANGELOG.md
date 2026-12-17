@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-profile-network-01 - Player connections
+- By - @cxal-dev
+- Changed - Add teammate network, sortable records, role matchups and player comparisons to My season. Restrict private comparisons to verified peers from the signed-in member's games.
+- Public - Verified PCL members can now see their records with teammates and against lane opponents in My season. Public profiles remain optional.
+- Verified - 803 local tests passed. Browser checks covered five widths and three games with public profiles disabled. Frontend tests and reference build passed.
+- Follow-up - Check a signed-in member session after deployment.
+
 ## 2026-12-17 - cxal-draft-ui-01 - Simpler Captains Draft
 - By - @cxal-dev
 - Changed - Show the current turn and compact role counts. Replace the five role lookup buttons with one draft action and keep confirmation inside the private picker.

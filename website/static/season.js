@@ -1,4 +1,4 @@
-// The server chooses the viewer from the Discord session. No player selector or persistent cache.
+// The server chooses the viewer from the Discord session. Peer comparisons use only this viewer’s records.
 const season = (() => {
   const byId = id => document.getElementById(id);
   const roleLabel = role => role === 'ADC' ? 'Bot' : role || 'Unassigned';
@@ -32,9 +32,9 @@ const season = (() => {
     });
   }
   function reset() {
-    session++; busy = false; source = null;
+    session++; busy = false; source = null; resetExplorer();
     for (const id of ['season-captain','season-metrics','trend-chart','trend-value','season-roles','season-sides',
-      'season-recent','season-allies','season-rivals','coverage','trend-caption']) byId(id).replaceChildren();
+      'season-recent','connections','coverage','trend-caption']) byId(id).replaceChildren();
     byId('season-content').hidden = true;
     byId('season-status').hidden = false;
     byId('season-login').hidden = byId('season-retry').hidden = true;
@@ -58,6 +58,8 @@ const season = (() => {
         return;
       }
       if (JSON.stringify(data) === JSON.stringify(source)) return;
+      // Directory indexes are specific to a single response.
+      picked = null;
       source = data;
       byId('season-status').hidden = true;
       byId('season-content').hidden = false;
@@ -135,20 +137,208 @@ const season = (() => {
       list.append(button);
     }
   }
-  function pairs() {
-    byId('rival-title').textContent = lane()==='Overall'?'Frequent opponents':roleLabel(lane())+' lane opponents';
-    const pairs = source.pairs?.[lane()];
-    for (const key of ['teammates','opponents']) {
-      const list = byId(key==='teammates'?'season-allies':'season-rivals');
-      list.replaceChildren();
-      if (!pairs?.[key]?.length) list.append(text('p','No shared matchups available here yet.','board-muted'));
-      for (const {name,wins,games} of pairs?.[key] || []) {
-        const line = text('div',null,'pair-row');
-        line.append(text('b',name),text('span',games+' games'),text('span',wins+'W  '+(games-wins)+'L'),text('strong',rate(wins,games)));
-        list.append(line);
-      }
-    }
+  let picked = null, sorted = false, allEnemies = false, query = '';
+  function resetExplorer() {
+    picked = null; sorted = allEnemies = false; query = '';
   }
+  function pairs() {
+    const root = byId('connections'), role = lane(), bucket = source.pairs?.[role];
+    root.replaceChildren();
+    if (!bucket) return;
+    const profiles = source.profiles || [], friends = bucket.teammates;
+    const roles = source.roles.filter(r=>role==='Overall'||r.role===role);
+    const context = role==='Overall'?'All roles':roleLabel(role);
+    const record = r => r.wins+'W '+(r.games-r.wins)+'L';
+    const pct = r => Math.round(100*r.wins/r.games)+'%';
+    const tone = r => r.wins*2>r.games?'positive':r.wins*2===r.games?'even':'negative';
+    const action = (label,fn,cls) => {
+      const b = text('button',label,cls);
+      b.type='button'; b.onclick=fn; return b;
+    };
+    const dialog=text('dialog',null,'net-profile');
+    dialog.setAttribute('aria-labelledby','matchup-player');
+    dialog.onclose=()=>dialog.replaceChildren();
+    function compare(index) {
+      const player=profiles[index];
+      dialog.replaceChildren();
+      const title=text('h2',player.name);title.id='matchup-player';
+      const close=action('Close',()=>dialog.close(),'net-close');
+      dialog.append(close,text('small','YOUR SEASON TOGETHER'),title);
+      const split=(side,label,key='Overall')=>{
+        const row=source.pairs[key][side].find(r=>r.profile===index);
+        if(!row && key!=='Overall') return false;
+        const line=text('div',null,'net-comparison');
+        line.append(text('span',label),text('b',row?record(row):'No games'),
+          text('strong',row?rate(row.wins,row.games):'—',row?tone(row):''));
+        dialog.append(line);
+        return Boolean(row);
+      };
+      split('teammates','On your team');
+      split('opponents','On the other team');
+      dialog.append(text('h3','Direct lane matchups'));
+      let lanes=0;
+      for(const r of source.roles) if(split('opponents',roleLabel(r.role),r.role)) lanes++;
+      if(!lanes) dialog.append(text('p','No confirmed games in the same lane against this player.','net-sub'));
+      if (/^\/players\/[0-9a-f]{32}$/.test(player.url)) {
+        const full=text('a','Open shared PCL profile','net-link');
+        full.href=player.url; full.target='_blank';full.rel='noopener noreferrer';
+        dialog.append(full);
+      } else {
+        dialog.append(text('p','Member matchup only · No public profile available.','net-sub'));
+      }
+      dialog.showModal();
+    }
+    function profile(index, label) {
+      const p = profiles[index];
+      if (!p) return text('span',label);
+      const link=action(label,()=>compare(index),'net-link');
+      link.title='Compare results with '+p.name;
+      link.setAttribute('aria-haspopup','dialog');
+      return link;
+    }
+    function panel(title,sub) {
+      const el = text('section',null,'board-panel');
+      el.append(text('h2',title),text('p',sub,'net-sub'));
+      return el;
+    }
+    function message(el,title,desc) {
+      const hint=text('div',null,'net-empty');
+      hint.append(text('b',title),text('p',desc)); el.append(hint);
+    }
+    const head=text('div',null,'net-head'), heading=text('div');
+    heading.append(text('small','CURRENT SEASON   /   '+context.toUpperCase()),text('h2','Player connections'));
+    const directory=text('details',null,'net-directory');
+    directory.append(text('summary','Find players  ·  '+profiles.length));
+    const search=text('input'), results=text('div');
+    search.type='search'; search.placeholder='Find a player'; search.setAttribute('aria-label','Find a player');
+    search.value=query;
+    function find() {
+      query=search.value;
+      results.replaceChildren();
+      profiles.forEach((p,i)=>{
+        if (p.name.toLowerCase().includes(query.trim().toLowerCase())) results.append(profile(i,p.name));
+      });
+      if (!results.childElementCount) results.append(text('p',profiles.length?'No matching profiles.':'No eligible players yet.'));
+    }
+    search.oninput=find;
+    directory.ontoggle=()=>{if(directory.open){find();search.focus();}};
+    directory.append(search,results);head.append(heading,directory);root.append(head,dialog);
+    const tabs=text('div',null,'net-tabs');
+    for (const id of ['Overall',...source.roles.map(r=>r.role)]) {
+      const b=action(id==='Overall'?'All roles':roleLabel(id),()=>{
+        byId('season-lane').value=id; picked=null; render();
+        byId('connections').querySelector('.net-tabs [aria-pressed=true]').focus({preventScroll:true});
+        byId('connections').scrollIntoView({block:'start'});
+      });
+      b.setAttribute('aria-pressed',String(role===id));tabs.append(b);
+    }
+    root.append(tabs);
+    const grid=text('div',null,'season-pairs'), map=panel('Teammate network','Select a player to see your record together.'),
+          roster=panel('Played together','Your results with each teammate in '+context.toLowerCase()+'.');
+    root.append(grid);grid.append(map,roster);
+    const games=bucket.games;
+    const total=r=>r.games+' game'+(r.games===1?'':'s');
+    const noNames='Only current verified PCL members appear in matchup records.';
+    const rows=[...friends];
+    if(sorted) rows.sort((a,b)=>b.wins/b.games-a.wins/a.games||b.games-a.games);
+    function table(item, isFriend) {
+      const row=text('div',null,'net-row'), name=text('div');
+      if (isFriend) {
+        const b=action(item.name,()=>{picked=item.profile;pairs();
+          const target=root.querySelector('.net-detail');
+          target.focus({preventScroll:true}); target.scrollIntoView({block:'nearest'});
+        },'net-name');
+        b.title='Inspect '+item.name; name.append(b);
+      } else {
+        name.append(profile(item.profile,item.name));
+      }
+      name.append(text('small',(item.lane?roleLabel(item.lane)+' · ':'')+total(item)));
+      const rail=text('span',null,'net-rail'), bar=text('i');
+      bar.style.width=pct(item);rail.append(bar);
+      row.append(name,rail,text('span',record(item)),text('b',pct(item),tone(item)));
+      return row;
+    }
+    if (friends.length) {
+      const selected=friends.find(r=>r.profile===picked)||friends[0];
+      const nodes=friends.slice(0,6);
+      if(!nodes.includes(selected)) nodes[nodes.length-1]=selected;
+      const web=text('div',null,'net-web'), core=text('div',null,'net-core');
+      core.append(text('b','You'),text('small',record(bucket)));web.append(core);
+      const count=nodes.length;
+      nodes.forEach((r,i)=>{
+        const angle=count===1?-Math.PI/2:2*Math.PI*i/count+(count===2?0:-Math.PI/2);
+        const x=Math.cos(angle)*36,y=Math.sin(angle)*37;
+        const edge=text('i',null,'net-edge '+tone(r));
+        edge.style.transform='rotate('+Math.atan2(y*.66,x)+'rad)';
+        edge.style.width=Math.hypot(x,y*.66)+'%';
+        edge.style.height=(1+4*r.games/friends[0].games)+'px';
+        const b=action(null,()=>{picked=r.profile;pairs();root.querySelector('.net-node[aria-pressed=true]').focus({preventScroll:true});},'net-node '+tone(r));
+        b.style.left=(50+x)+'%';b.style.top=(50+y)+'%';
+        b.append(text('b',r.name),text('span',pct(r)+' · '+total(r)));
+        b.setAttribute('aria-pressed',String(r===selected));b.title=r.name+' · '+record(r);
+        web.append(edge,b);
+      });
+      const detail=text('div',null,'net-detail');detail.tabIndex=-1;
+      detail.append(profile(selected.profile,selected.name),text('span',record(selected)),text('b',rate(selected.wins,selected.games),tone(selected)));
+      map.append(web,detail,text('p','Thicker lines mean more games together. Select a name in the list to bring it into view.','net-sub'));
+      const sort=text('div',null,'net-tabs');
+      for(const [flag,label] of [[false,'Most games'],[true,'Win rate']]) {
+        const b=action(label,()=>{sorted=flag;pairs();root.querySelector('.net-sort [aria-pressed=true]').focus({preventScroll:true});});
+        b.setAttribute('aria-pressed',String(flag===sorted));sort.append(b);
+      }
+      sort.classList.add('net-sort');roster.append(sort);
+      const list=text('div',null,'net-list');list.append(...rows.map(r=>table(r,true)));roster.append(list);
+      const eligible=rows.filter(r=>r.games>=3).sort((a,b)=>b.wins/b.games-a.wins/a.games||b.games-a.games);
+      if(eligible.length){
+        const best=eligible[0];
+        roster.append(text('p','Highest win rate together (3+ games) · '+best.name+' · '+record(best)+' · '+pct(best),'net-note'));
+      } else roster.append(text('p','Early results · No teammate has three games with you yet.','net-sub'));
+    } else {
+      map.querySelector('p').textContent=context+' · '+games+' confirmed '+(games===1?'game':'games');
+      message(map,games?'No eligible teammates':'No games in this selection',games?noNames:'Choose another role to see your games.');
+      roster.replaceChildren(text('h2','Team results'));
+      if(games) {
+        roster.append(text('strong',record(bucket)+'  ·  '+rate(bucket.wins,games),'net-total'));
+        const strip=text('div',null,'net-strip');
+        for(const g of source.matches.filter(g=>role==='Overall'||g.role===role).slice(-20)){
+          const tick=text('span',g.won?'W':'L',g.won?'positive':'negative'); tick.title=describe(g);strip.append(tick);
+        }
+        roster.append(strip,text('p','Dated results · Up to 20 recent games, oldest first.','net-sub'));
+      } else message(roster,'No team results yet','Your record will appear after a confirmed game.');
+    }
+    const opponents=panel('Lane matchups','Game results against the player assigned to your lane.');
+    opponents.classList.add('net-lanes');root.append(opponents);
+    const rivalRows=[];
+    if(role==='Overall') {
+      const toggle=action(allEnemies?'Show direct lanes':'Show all opponents',()=>{allEnemies=!allEnemies;pairs();root.querySelector('.net-toggle').focus({preventScroll:true});},'net-toggle');
+      opponents.append(toggle);
+    }
+    if(role==='Overall'&&allEnemies){
+      opponents.querySelector('h2').textContent='All opponents';
+      opponents.querySelector('p').textContent='Includes every position on the opposing team.';
+      rivalRows.push(...bucket.opponents);
+    } else {
+      const lanes=text('div',null,'net-splits');
+      for(const r of roles) {
+        const section=source.pairs[r.role], button=action(null,()=>tabs.children[source.roles.indexOf(r)+1].click());
+        const icon=text('img');icon.src='/static/lane-'+roleLabel(r.role).toLowerCase()+'.png';icon.alt='';
+        const title=text('span');title.append(icon,roleLabel(r.role));
+        button.append(title,text('b',r.games?record(r):'No games'),text('small',section.lane_games+' matched · '+section.opponents.reduce((n,v)=>n+v.games,0)+' named'));
+        lanes.append(button);
+        for(const v of section.opponents)rivalRows.push({...v,lane:r.role});
+      }
+      opponents.append(lanes);
+    }
+    const rivals=text('div',null,'net-list');
+    rivalRows.sort((a,b)=>b.games-a.games).forEach(r=>rivals.append(table(r,false)));
+    if(!rivalRows.length) {
+      const matched=role==='Overall'&&allEnemies?games:roles.reduce((n,r)=>n+source.pairs[r.role].lane_games,0);
+      message(rivals,!games?'No games in this selection':matched?'No eligible opponents':'No confirmed lane pairings',
+        !games?'Try another role.':matched?noNames:'Direct matchups need one confirmed player in the role on each side.');
+    }
+    opponents.append(rivals);
+  }
+
   function trend(games) {
     const wrap=byId('trend-chart'), value=byId('trend-value'), recent=byId('season-recent');
     wrap.replaceChildren(); value.replaceChildren(); recent.replaceChildren();
@@ -224,7 +414,7 @@ const season = (() => {
     const games=limit ? filtered.slice(-limit) : filtered;
     summary(games);trend(games);roles();sideComparison(games);pairs();
     byId('coverage').textContent = source.matches.length+' confirmed results in the charts · '+source.overall.games+
-      ' games in your official record. Unresolved games are excluded. Role and matchup tables cover the full season. Matchups only include players who share their profiles.';
+      ' games in your official record. Unresolved games are excluded. Role and matchup records cover the full season. Verified members can see their results with each other. Public profiles are optional.';
   }
   function init() {
     byId('season-retry').onclick=refresh;
