@@ -38,6 +38,8 @@ FILTERS = [
     db.PUBLISH,
     db.ACTIVE,
     db.FINAL,
+    "review",
+    "acknowledged",
     "APPROVED",
     "DEFERRED",
     "STAFF_REJECTED",
@@ -465,6 +467,47 @@ class Session:
                 await svc.dashboard.authorize(i.guild, self.actor, False, i)
             cfg, member = await svc.guard(i, action)
             g = i.guild_id
+            if action == "preview_dismiss":
+                expected = await asyncio.to_thread(db.preview_reviews, g)
+                if not expected:
+                    raise Invalid("No completed reviews to dismiss. Refresh the list.")
+                view = Screen(
+                    "Dismiss completed reviews?",
+                    f"**{len(expected)}** eligible notifications across all filters will be "
+                    "dismissed for all staff. Decisions and results stay unchanged.",
+                )
+                view.row(
+                    self.btn("Confirm dismissal", "dismiss_all", discord.ButtonStyle.success,
+                             target=(cfg["revision"], expected)),
+                    self.btn("Cancel", "list"),
+                )
+                return await i.edit_original_response(view=view, allowed_mentions=NONE)
+            if action in ("dismiss", "restore_review", "dismiss_all"):
+                bulk = action == "dismiss_all"
+                if bulk:
+                    revision, expected = target
+                else:
+                    revision, expected = cfg["revision"], (target,)
+                await asyncio.to_thread(
+                    db.change_review, g, self.actor, action, revision, i.id, expected
+                )
+                try:
+                    if bulk:
+                        self.filter, self.query, self.page = "results", "", 0
+                        view = await self.listing(g)
+                    else:
+                        self.num, self.history = target[0], 0
+                        view = await self.detail(g)
+                    await i.edit_original_response(view=view, allowed_mentions=NONE)
+                finally:
+                    # Use the dashboard's serialized, digest-checked refresh path.
+                    try:
+                        await svc.dashboard.publish(i.guild)
+                    except Exception as exc:
+                        svc.dashboard.wake.set()
+                        log.warning("Dashboard refresh %s: %s", i.id, type(exc).__name__)
+                        await reply(i, "Review saved. Dashboard refresh queued for retry.")
+                return
             if action == "home":
                 return await svc.dashboard.open(i, i.guild, "Home")
             if action in (
@@ -613,15 +656,18 @@ class Session:
         data = await self.service.summary(g)
         rows = await asyncio.to_thread(db.browse, g, self.filter, self.query, self.page)
         text = f"Pending review {data.get(db.PENDING, 0)} • Open votes {data.get(db.ACTIVE, 0)} • Awaiting decision {data.get(db.FINAL, 0)}"
+        text += f"\nCompleted reviews {data.get('review', 0)} • Acknowledged {data.get('acknowledged', 0)}"
         text += f"\n**{self.filter.replace('_', ' ').title() or escape(self.query) or 'All'}** • Page {self.page + 1}\n"
         text += (
             "\n".join(
                 f"{tag(r['num'])} · {escape(r['title'])} — {r['status'].replace('_', ' ').title()}"
                 + (
                     f" | {r['outcome'].replace('_', ' ').title()} | Yes {r['yes']} / No {r['no']}"
-                    if self.filter == "results"
+                    if self.filter in ("results", "acknowledged") and r.get("outcome")
                     else ""
                 )
+                + (" • Acknowledged" if r.get("acknowledged_at") else "")
+                + (" • Delivery error" if r.get("error") else "")
                 for r in rows[:6]
             )
             or "No matches."
@@ -629,11 +675,14 @@ class Session:
         view = Screen(
             "Results" if self.filter == "results" else "Community Suggestions", text
         )
-        view.row(
+        navigation = [
             self.btn("Results", "results")
             if self.filter != "results"
             else self.btn("All suggestions", "search")
-        )
+        ]
+        if data.get("eligible"):
+            navigation.append(self.btn("Acknowledge All Completed", "preview_dismiss"))
+        view.row(*navigation)
         menu = ui.Select(
             placeholder="Filter suggestions",
             options=[discord.SelectOption(label="All", value="all")]
@@ -687,12 +736,25 @@ class Session:
         for e in events[:6]:
             who = f"<@{e['actor']}>" if e["actor"] else "Bot"
             text += f"\n<t:{int(e['at'].timestamp())}:f> {who} • {e['action']} {escape(e['note'] or '')[:140]}"
+        if r.get("acknowledged_at"):
+            stamp = int(r["acknowledged_at"].timestamp())
+            text += f"\n**Acknowledged** by <@{r['acknowledged_by']}> <t:{stamp}:R>"
         view = Screen("Suggestion details", text)
         controls = [
             self.btn("Back", "list"),
             self.modal("Add note", "note", "Private staff note", 400),
             self.btn("Retry / repair", "retry", target=self.num),
         ]
+        if r.get("can_dismiss"):
+            controls.append(self.btn(
+                "Acknowledge & Dismiss", "dismiss", discord.ButtonStyle.success,
+                target=(r["num"], r["revision"], r["review_version"]),
+            ))
+        elif r["status"] == db.FINAL and r.get("acknowledged_at"):
+            controls.append(self.btn(
+                "Restore to Review", "restore_review",
+                target=(r["num"], r["revision"], r["review_version"]),
+            ))
         if r["status"] == "APPROVED":
             controls.append(
                 self.modal(

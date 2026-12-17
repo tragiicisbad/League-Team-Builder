@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## 70xrightt-suggestion-review-01 — Completed suggestion review acknowledgments
-- Owner and branch — @70xrightt • 70xrightt-suggestion-review-01
-- Status and last update — In progress • 2026-12-17
-- Scope — PCL-95abe4de. Suggestion review UI, storage, dashboard attention, tests and docs.
-- Handoff — Keep decisions, polls and delivery failures independent.

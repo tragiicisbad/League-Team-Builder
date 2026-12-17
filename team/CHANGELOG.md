@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 — 70xrightt-suggestion-review-01 — Dismiss completed poll reviews
+- By — @70xrightt
+- Changed — Admins and Moderators can acknowledge one or all eligible completed reviews, inspect history and restore pending reviews. Separate delivery alerts and Admin decisions remain intact.
+- Public — skip
+- Verified — 807 Python tests passed. Disposable PostgreSQL covered suggestions, dashboard routes and Dev Hour. Frontend, compilation and diff checks passed.
+- Follow-up — 70xrightt-proposed-changes-acceptance-01 for isolated Discord checks.
+
 ## 2026-12-17 - cxal-profile-network-01 - Player connections
 - By - @cxal-dev
 - Changed - Add teammate network, sortable records, role matchups and player comparisons to My season. Restrict private comparisons to verified peers from the signed-in member's games.

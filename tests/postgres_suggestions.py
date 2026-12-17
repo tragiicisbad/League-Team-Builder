@@ -27,8 +27,17 @@ def denied(f, *args):
 
 
 async def exercise():
+    # Pre-upgrade table with a real completed review before additive initialization.
+    with db.tx() as c:
+        c.execute(db.SCHEMA.split("ALTER TABLE suggestions")[0])
+        c.execute("INSERT INTO suggestion_settings(guild,config) VALUES (4,'{}')")
+        c.execute("""INSERT INTO suggestions(guild,num,display,title,status,closed,outcome,yes,no)
+            VALUES (4,1,'Member','Legacy poll','AWAITING_FINAL_DECISION',now(),'PASSED',5,2)""")
     db.init()
     db.init()
+    assert db.summary(4)["review"] == 1
+    db.change_review(4, 22, "dismiss", 1, next(ids), db.preview_reviews(4))
+    assert db.summary(4)["review"] == 0 and db.read(4, 1)["total"] == 7
     guild = Guild()
     public = guild.channels[12]
     staff = guild.channels[11]
@@ -110,6 +119,36 @@ async def exercise():
     get.return_value = raw([7, 3])
     await process(guild, 1)
     assert db.read(1, 1)["percent"] == 70
+    initial = db.read(1, 1)
+    targets = db.preview_reviews(1)
+    assert len(targets) == 1 and db.summary(1)["review"] == 1
+
+    def compete(actor):
+        try:
+            db.change_review(1, actor, "dismiss", 1, next(ids), targets)
+            return actor
+        except db.Invalid:
+            return None
+
+    results = await asyncio.gather(*(asyncio.to_thread(compete, a) for a in (21, 22)))
+    assert results.count(None) == 1
+    db.init()  # fresh connections after idempotent startup
+    dismissed = db.read(1, 1)
+    assert dismissed["acknowledged_by"] in results and dismissed["acknowledged_at"]
+    for key in initial.keys() - {"acknowledged_by", "acknowledged_at", "review_version", "can_dismiss"}:
+        assert initial[key] == dismissed[key], key
+    assert db.summary(1)["review"] == 0 and db.summary(1)[db.FINAL] == 1
+    assert not db.browse(1, "review")
+    assert db.browse(1, "acknowledged") == db.browse(1, "results")
+    assert db.browse(1, n=1)[0]["action"] == "Review acknowledged"
+    db.finish(1, 1, initial["revision"], 30, "Delivery failed")
+    assert db.summary(1)["failures"] == 1 and db.browse(1, "errors")[0]["num"] == 1
+    db.finish(1, 1, initial["revision"], 30, None)
+    restore = ((1, initial["revision"], dismissed["review_version"]),)
+    db.change_review(1, 22, "restore_review", 1, next(ids), restore)
+    assert db.summary(1)["review"] == 1 and not db.browse(1, "acknowledged")
+    denied(db.change_review, 1, 21, "dismiss", 1, next(ids), targets)
+    db.change_review(1, 21, "dismiss", 1, next(ids), db.preview_reviews(1))
     vote(1, 7, "defer", "Consider later")
     vote(1, 7, "accept", "Approved")
     vote(1, 8, "note", "Internal")
@@ -195,6 +234,37 @@ async def exercise():
     )
 
 
+def bulk_reviews():
+    db.configure(3, 9, CFG, next(ids))
+    with db.tx() as c:
+        c.execute("""INSERT INTO suggestions(guild,num,display,title,status,closed,outcome,yes,no)
+            SELECT 3,n,'Member','Poll','AWAITING_FINAL_DECISION',now(),'PASSED',4,1
+            FROM generate_series(1,7) n""")
+        c.execute("UPDATE suggestions SET yes=NULL WHERE num=3 AND guild=3")
+        c.execute("UPDATE suggestions SET error='failed' WHERE num=4 AND guild=3")
+        c.execute("UPDATE suggestions SET status='COMMUNITY_VOTING',closed=NULL WHERE num=5 AND guild=3")
+        c.execute("UPDATE suggestions SET status='PENDING_REVIEW',closed=NULL WHERE num=6 AND guild=3")
+        c.execute("UPDATE suggestions SET status='APPROVED' WHERE num=7 AND guild=3")
+    preview = db.preview_reviews(3)
+    assert [x[0] for x in preview] == [1, 2]
+    db.act(3, 1, 22, "note", 1, next(ids), "Keep this note")
+    denied(db.change_review, 3, 21, "dismiss_all", 1, next(ids), preview)
+    assert not db.browse(3, "acknowledged")
+    current = db.preview_reviews(3)
+    denied(db.change_review, 3, 22, "dismiss_all", 2, next(ids), current)
+    db.change_review(3, 22, "dismiss_all", 1, next(ids), current)
+    denied(db.change_review, 3, 21, "dismiss_all", 1, next(ids), current)
+    assert {r["num"] for r in db.browse(3, "acknowledged")} == {1, 2}
+    assert db.browse(3, n=1)[1]["note"] == "Keep this note"
+    assert {r["num"] for r in db.browse(3, "review")} == {3, 4}
+    assert db.summary(3)["failures"] == 1 and db.summary(3)["eligible"] == 0
+    assert db.summary(2)["acknowledged"] == 0
+    with db.tx() as c:
+        c.execute("UPDATE suggestions SET no=NULL WHERE guild=3 AND num=1")
+    assert db.summary(3)["review"] == 3
+    print("PASS: review races, restart, restore, stale previews, bulk exclusions and new alerts")
+
+
 if __name__ == "__main__":
     schema = "suggest_" + uuid4().hex
     with psycopg.connect(LOCAL, autocommit=True) as control:
@@ -202,5 +272,6 @@ if __name__ == "__main__":
         try:
             database.DATABASE_URL = LOCAL + f" options=-csearch_path={schema}"
             asyncio.run(exercise())
+            bulk_reviews()
         finally:
             control.execute(f"DROP SCHEMA {schema} CASCADE")
