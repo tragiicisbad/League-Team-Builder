@@ -29,7 +29,7 @@ Startup requires permission to create the additive `rating_sync_recovery` audit 
 
 ## Peak application timeout checks
 
-Open a fresh **Set Peak Rank** after any deployment. The private preview expires after five minutes of inactivity. In an isolated guild and database, start with zero ratings, Mid / Fill / avoid ADC, one staff-submitted OP.GG and Diamond III. Check Mid 2500, all four other roles 2300 and overall 2420.
+Open a fresh **Set Peak Rank** after any deployment. The private preview expires after five minutes of inactivity. In an isolated guild and database, start with zero ratings, Mid / Fill / ADC, one staff-submitted OP.GG and Diamond III. Check Mid 2500, all four other roles 2300 and overall 2420.
 
 1. Press **Apply Ratings** twice quickly. Expect a private receipt, one save, unchanged verification and no countdown.
 2. On a fresh fixture press **Apply & Verify**. Expect one save, confirmed Verified and one five-minute countdown. Missing evidence still requires a separate override confirmation.
@@ -271,7 +271,7 @@ Never send a token, resolved DSN, environment dump, private ticket URL, ticket t
 ## Acceptance tests after an approved correction
 
 1. As a guild administrator, run `!ticketpanel publish`. Expect `Signup ticket panel ready:` with a link to the configured public panel and **Create Signup Ticket**. Repeat once and verify the same panel message is refreshed, not duplicated.
-2. Run `!testsignup`. Expect a private link, or a channel-ready notice if DMs are closed. In the configured Tickets category verify a pinned **TEST MODE** message for TestPlayer, Mid primary, Bot (ADC) secondary, Jungle avoided, and fictional OP.GG evidence. A second invocation reuses the same administrator session.
+2. Run `!testsignup`. Expect a private link, or a channel-ready notice if DMs are closed. In the configured Tickets category verify a pinned **TEST MODE** message for TestPlayer, Mid primary, Bot (ADC) secondary, Jungle third, and fictional OP.GG evidence. A second invocation reuses the same administrator session.
 3. Click **Set Peak Rank → Platinum → I**. `pcl_ratings.calculate_peak_proposal()` uses a 100-point division step, with secondary minus two divisions and remaining lanes minus four, subject to the tier policies. Expect the following proposal and no official rating, role, or verification changes.
 
 | Lane | Rank | Rating |
@@ -288,7 +288,7 @@ Never send a token, resolved DSN, environment dump, private ticket URL, ticket t
 | --- | --- |
 | `!testsignup help` | Shows usage; no session created. |
 | `!testsignup fresh` | Empty signup and OP.GG checklist. Complete **Sign Up** and submit a fictional profile in both orders across separate attempts. |
-| `!testsignup fill` | Select Platinum I with Secondary Fill. Expect Mid at 1900 and all other roles, including avoided Jungle, at Platinum III (1700). Check all five modal defaults, override one lane and change the peak to regenerate suggestions. |
+| `!testsignup fill` | Select Platinum I with Secondary Fill. Expect Mid at 1900 and all other roles, including third-choice Jungle, at Platinum III (1700). Check all five modal defaults, override one lane and change the peak to regenerate suggestions. |
 | `!testsignup unranked` | Simulated lack of qualifying Solo/Duo history triggers manual ticket review. |
 | `!testsignup multiple` | Distinct fictional accounts trigger manual review. |
 | `!testsignup mid bot jungle` | Custom role arguments produce Mid, ADC and Jungle. |
