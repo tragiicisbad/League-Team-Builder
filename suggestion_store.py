@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS suggestions (
  percent numeric GENERATED ALWAYS AS (100.0*yes/nullif(yes+no,0)) STORED,
  outcome text, due timestamptz DEFAULT now(), revision bigint DEFAULT 0,
  failures integer DEFAULT 0, error text, PRIMARY KEY(guild,num));
+ALTER TABLE suggestions
+ ADD COLUMN IF NOT EXISTS acknowledged_by bigint,
+ ADD COLUMN IF NOT EXISTS acknowledged_at timestamptz,
+ ADD COLUMN IF NOT EXISTS review_version bigint NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS suggestions_review ON suggestions(guild,(delivery->>'review'));
 CREATE UNIQUE INDEX IF NOT EXISTS suggestions_poll ON suggestions(guild,(delivery->>'poll'));
 CREATE INDEX IF NOT EXISTS suggestions_due ON suggestions(due);
@@ -342,10 +346,65 @@ def close(g, n, counts=None):
         event(c, g, n, None, "poll closed", status)
 
 
+# Only passed polls still awaiting a decision generate a dismissible alert.
+# Delivery and missing-result alerts are independent of this flag.
+COMPLETE = """(closed IS NOT NULL AND outcome IS NOT DISTINCT FROM 'PASSED'
+    AND yes IS NOT NULL AND no IS NOT NULL AND yes>no AND no>=0)"""
+ELIGIBLE = f"""(num>0 AND status='{FINAL}' AND {COMPLETE} AND error IS NULL
+    AND failures=0 AND acknowledged_at IS NULL)"""
+
+
+def review_targets(c, g, lock=False):
+    rows = c.execute(
+        f"""SELECT num,revision,review_version FROM suggestions
+            WHERE guild=%s AND {ELIGIBLE} ORDER BY num""" + (" FOR UPDATE" if lock else ""),
+        (g,),
+    )
+    return tuple((r["num"], r["revision"], r["review_version"]) for r in rows)
+
+
+def preview_reviews(g):
+    with tx() as c:
+        return review_targets(c, g)
+
+
+def change_review(g, actor, action, config_revision, request, expected):
+    stale = "Reviews changed. Reopen Community Suggestions and try again."
+    with tx() as c:
+        if not expected or not c.execute(
+            "SELECT 1 FROM suggestion_settings WHERE guild=%s AND revision=%s FOR SHARE",
+            (g, config_revision),
+        ).fetchone():
+            raise Invalid(stale)
+        restore = action == "restore_review"
+        if action == "dismiss_all":
+            # Check identities and versions, not just the count on the confirmation.
+            if review_targets(c, g, lock=True) != expected:
+                raise Invalid(stale)
+        elif len(expected) != 1 or action not in ("dismiss", "restore_review"):
+            raise Invalid(stale)
+        condition = "status='AWAITING_FINAL_DECISION' AND acknowledged_at IS NOT NULL" if restore else ELIGIBLE
+        for index, (num, revision, version) in enumerate(expected):
+            # Independent revision avoids restarting delivery and rejects old buttons
+            # even after a full dismiss / restore cycle.
+            updated = c.execute(
+                f"""UPDATE suggestions SET acknowledged_by=%s,
+                    acknowledged_at=CASE WHEN %s THEN NULL ELSE clock_timestamp() END,
+                    review_version=review_version+1
+                    WHERE guild=%s AND num=%s AND revision=%s AND review_version=%s
+                    AND {condition} RETURNING num""",
+                (None if restore else actor, restore, g, num, revision, version),
+            ).fetchone()
+            if not updated:
+                raise Invalid(stale)
+            event(c, g, num, actor, "Review restored" if restore else "Review acknowledged",
+                  request=request if not index else None)
+
+
 def read(g, n=None, mid=None):
     with tx() as c:
         row = c.execute(
-            """SELECT * FROM suggestions WHERE guild=%s AND (num=%s OR
+            f"""SELECT *,{ELIGIBLE} AS can_dismiss FROM suggestions WHERE guild=%s AND (num=%s OR
             (num>0 AND (delivery->>'review'=%s OR delivery->>'poll'=%s)))""",
             (g, n, str(mid), str(mid)),
         ).fetchone()
@@ -380,12 +439,16 @@ def browse(g, status="", search="", page=0, n=None):
                 (g, n, page * 6),
             ).fetchall()
         return c.execute(
-            """SELECT num,title,status,error,closed,outcome,yes,no FROM suggestions WHERE guild=%s AND num>0
-            AND (%s='' OR status=%s OR (%s='results' AND closed IS NOT NULL) OR (%s='errors' AND error IS NOT NULL))
+            f"""SELECT num,title,status,error,closed,outcome,yes,no,acknowledged_at FROM suggestions WHERE guild=%s AND num>0
+            AND (%s='' OR status=%s OR (%s='results' AND closed IS NOT NULL) OR (%s='errors' AND error IS NOT NULL)
+                 OR (%s='acknowledged' AND acknowledged_at IS NOT NULL)
+                 OR (%s='review' AND status='{FINAL}' AND (acknowledged_at IS NULL OR NOT {COMPLETE})))
             AND (strpos(lower(display),lower(%s))>0 OR author::text=%s OR num::text=%s)
             ORDER BY CASE WHEN %s='results' THEN closed END DESC,num DESC LIMIT 7 OFFSET %s""",
             (
                 g,
+                status,
+                status,
                 status,
                 status,
                 status,
@@ -401,12 +464,19 @@ def browse(g, status="", search="", page=0, n=None):
 
 def summary(g):
     with tx() as c:
-        data = {PENDING: 0, ACTIVE: 0, FINAL: 0}
+        data = {PENDING: 0, ACTIVE: 0, FINAL: 0, "review": 0, "acknowledged": 0, "eligible": 0}
         for r in c.execute(
-            "SELECT status,count(*) AS n,count(error) AS bad FROM suggestions WHERE guild=%s GROUP BY status",
+            f"""SELECT status,count(*) AS n,count(error) AS bad,
+                count(acknowledged_at) AS acknowledged,
+                count(*) FILTER (WHERE {ELIGIBLE}) AS eligible,
+                count(*) FILTER (WHERE status='{FINAL}' AND
+                    (acknowledged_at IS NULL OR NOT {COMPLETE})) AS review
+                FROM suggestions WHERE guild=%s GROUP BY status""",
             (g,),
         ):
             data[r["status"]] = r["n"]
+            for key in ("review", "acknowledged", "eligible"):
+                data[key] += r[key]
             data["failures"] = data.get("failures", 0) + r["bad"]
         return data
 

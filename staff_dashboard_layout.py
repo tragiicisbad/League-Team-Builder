@@ -35,7 +35,7 @@ ACTIONS = {
 CATEGORIES = (
     ("Community", "failures", "Community statistics", "Community Statistics"),
     ("Suggestions", "failures", "Suggestion deliveries", "Suggestions"),
-    ("Suggestions", "AWAITING_FINAL_DECISION", "Implementation decisions", "Suggestions"),
+    ("Suggestions", "review", "Completed poll reviews", "Suggestions"),
     ("Result", "failures", "Repair match-history", "Matches"),
     ("Transition", "attention", "Season deadline or delivery", "Season Management"),
     ("Directory", "failures", "Command directory", "Command Directory"),

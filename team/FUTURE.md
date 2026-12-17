@@ -27,7 +27,7 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 #### 70xrightt-proposed-changes-acceptance-01 — Proposed Changes live checks
 - Status — Live acceptance after implementation merges
 - Goal — Verify the shared voting panel and staff Results in an isolated guild.
-- Done when — [Suggestion checks](../docs/suggestions.md) confirm private ballots, one alert per result, recovery and outcome-only Dev Hour announcements.
+- Done when — [Suggestion checks](../docs/suggestions.md) confirm private ballots, one alert per result, shared review dismissal and restoration, recovery and outcome-only Dev Hour announcements.
 
 The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the [owner acceptance record](CHANGELOG.md#owner-acceptance-2026-12-15) for signed-off features. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 

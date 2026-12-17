@@ -14,7 +14,9 @@ async def exercise():
         import bot as app
     app.riot.setup()
     import suggestion_store
+    import dev_hour_store
     suggestion_store.init()
+    dev_hour_store.init()
     native = getattr(app, "achievement_admin", None)
     if native:
         native.store.setup()

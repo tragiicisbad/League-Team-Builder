@@ -31,9 +31,19 @@ The existing private log alerts Admin and Moderator when a panel vote closes. In
 
 In **Community Suggestions** filter by status or search by number, submitter name or Discord ID. Open an item to inspect the submission, voting history, notes, results and message links. Staff can add notes and retry deliveries. Admins can confirm implementation of approved items. Internal notes remain private. Staff should restrict access to the log and database accordingly.
 
+## Completed poll reviews
+
+Open **Staff Dashboard → Community Suggestions → Filter suggestions → Review**. Open a completed poll and choose **Acknowledge & Dismiss**. Admins and Moderators share one review queue per server. The private detail and managed dashboard refresh after the change. The Review counter counts outstanding alerts, while Awaiting decision still counts every undecided pass.
+
+Only passed polls awaiting a final decision with a confirmed close, valid totals and no delivery error qualify. New and previously completed eligible polls appear automatically. Other outcomes remain in **Results**. **Acknowledged** shows dismissed records and their history. Use **Restore to Review** while the decision is pending. Only Admins can decide or confirm implementation.
+
+**Acknowledge All Completed** previews a server-wide count across filters. Confirm once. If eligibility or a selected record changes before confirmation, reopen the list and review the new count. The operation preserves results, votes, notes, delivery state and implementation decisions. New failures appear separately even for acknowledged items.
+
+Startup adds nullable `acknowledged_by` and `acknowledged_at` plus `review_version` (default zero) to `suggestions`. Each change records a staff actor and timestamp in `suggestion_events`. A rollback to the prior bot can leave the columns in place. Its old counter includes all pending decisions.
+
 ## Recovery
 
-- The dashboard tracks pending reviews, active polls and final decisions. Attention Required flags delivery failures and outstanding final decisions. System Health tracks the worker. Check **Status & setup** for the panel and worker, and **Errors** for individual failed deliveries.
+- The dashboard tracks pending reviews, active polls and final decisions. Attention Required flags delivery failures and unacknowledged completed reviews. System Health tracks the worker. Check **Status & setup** for the panel and worker, and **Errors** for individual failed deliveries.
 - PostgreSQL stores configuration and guild numbering in `suggestion_settings`, lifecycle, managed message references and results in `suggestions` (number zero manages both permanent panels), unique choices in `suggestion_votes`, and requests, actors, notes and delivery events in `suggestion_events`. Back up these tables together. Do not edit sequence numbers or clear delivery state to retry.
 - Row locks protect decisions. An autocommit session advisory lock serializes Discord delivery per item without holding a transaction across network calls. The worker records intent before sending, searches bot-authored history for interrupted sends and uses a stable nonce. It reconciles pending work on startup, retries with backoff, checks open reviews periodically and restores deleted panel and review messages. Use **Retry / repair** after correcting access. Allow time for Discord to finalize results.
 - Repair a deleted voting panel with **Publish / repair**. Stored votes and deadlines survive panel replacement. Missing, malformed or unfinalized legacy polls never count as zero. Restore access to the original poll and retry. A permanently deleted ballot remains flagged for investigation. The bot cannot recover a deleted native tally or safely start a second poll.
@@ -47,3 +57,5 @@ In **Community Suggestions** filter by status or search by number, submitter nam
 4. Approve multiple ideas. Confirm one panel, private voting, changes after restart, and a 24-hour deadline per proposal. Verify a retired panel cannot accept votes.
 5. After expiry check Yes, No, tied and empty outcomes. Verify one private log alert per proposal, staff-only Results, and outcome-only Dev Hour announcements. Test defer, approval, notes, implementation and rejection. Verify staff-only information stays private.
 6. Remove access temporarily, confirm Attention Required, restore it and retry. Delete a review and repair it. Ensure no duplicate poll or submission panel appears.
+7. As a Moderator, dismiss a passed poll. Check another staff account sees the lower Review count and the same decision backlog. Reopen Results and Acknowledged after restart, verify attribution and restore the review. Confirm the Moderator cannot decide.
+8. Preview bulk dismissal, change one target from another session and verify the stale confirmation is rejected. Repeat with a fresh count. Keep an open poll and a failed delivery visible. Confirm Attention Required disappears only when all alerts clear. Check an Admin can still decide an acknowledged poll.
