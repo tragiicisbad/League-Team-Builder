@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-role-streaks-01 - Independent role streak bonuses
+- By - @cxal-dev
+- Changed - Track five lane streaks from zero, retaining overall records and supporting rollback and season reset.
+- Public - Winning on Mid, Top and Support earns +30 on each. Win on Mid again for +35. Loss streaks also stay with the role you played.
+- Verified - 798 tests passed locally and 10,000 simulated results matched expected changes including 1,124 reversals.
+- Follow-up - Check startup migration and real cross-role results after deployment.
+
 ## 2026-12-17 - cxal-scarce-picks-01 - Captains Draft Fill counts and role locks
 - By - @cxal-dev
 - Changed - Count each eligible role once, check complete roster splits before confirming picks, and show forced roles during the draft.
