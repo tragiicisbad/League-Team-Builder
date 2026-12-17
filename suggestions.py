@@ -22,6 +22,12 @@ from suggestion_delivery import (
     review,
     submission,
     tag,
+    vote_chart,
+    make_charts,
+    files,
+    gallery,
+    reaction,
+    production,
 )
 from suggestion_store import Invalid
 
@@ -121,6 +127,7 @@ class Suggestions:
         self.bot = dashboard.bot
         self.task = None
         self.wake = asyncio.Event()
+        self.alert_lock = asyncio.Lock()
         self.registered = False
         self.health = "Starting"
         self.cache = {}
@@ -146,6 +153,9 @@ class Suggestions:
             try:
                 if not initialized:
                     await asyncio.to_thread(db.init)
+                    gid = self.app.membership_guild_id()
+                    if production(gid):
+                        await asyncio.to_thread(db.queue_board, gid)
                     initialized = True
                 g = self.app.membership_guild_id()
                 guild = self.bot.get_guild(g)
@@ -251,6 +261,7 @@ class Suggestions:
             ):
                 raise Invalid("Use the current Proposed Changes panel.")
             callback = partial(self.ballot, mid, uid)
+            charts = []
             if pick:
                 number = int(i.data["values"][0])
             if number:
@@ -269,10 +280,18 @@ class Suggestions:
                     await asyncio.to_thread(
                         db.act, g, number, uid, vote, cfg["revision"], i.id, mid=mid
                     )
+                    self.wake.set()
+                    row = await asyncio.to_thread(db.read, g, number)
                     body += (
                         f"\n**Your vote: {LABELS[vote]}**. Choose again to change it."
                     )
+                if row["status"] == db.ACTIVE:
+                    body += "\n\n**Live vote**\n" + vote_chart(row.get("live", {}))
+                if getattr(i, "app_permissions", discord.Permissions.none()).attach_files:
+                    charts = await asyncio.to_thread(make_charts, [dict(row, **row.get("live", {}))])
                 view = Screen(tag(number), body)
+                for name, _, alt in charts:
+                    view.box.add_item(gallery(name, alt))
                 view.row(
                     *[
                         button(
@@ -321,7 +340,7 @@ class Suggestions:
                         )
                     if controls:
                         view.row(*controls)
-            await i.edit_original_response(view=view, allowed_mentions=NONE)
+            await i.edit_original_response(view=view, attachments=files(charts), allowed_mentions=NONE)
         except Exception as e:  # noqa: BLE001 - private interaction boundary
             await self.error(i, e)
 
@@ -742,6 +761,14 @@ def install(dashboard):
     bot = dashboard.bot
     service = bot.suggestions = Suggestions(dashboard)
     dashboard.routes["Suggestions"] = service.dashboard_page
+    async def subscribe(payload):
+        await reaction(service, payload, True)
+
+    async def unsubscribe(payload):
+        await reaction(service, payload, False)
+
+    bot.add_listener(subscribe, "on_raw_reaction_add")
+    bot.add_listener(unsubscribe, "on_raw_reaction_remove")
     bot.add_listener(service.ready, "on_ready")
     bot.add_listener(service.ready, "on_resumed")
 

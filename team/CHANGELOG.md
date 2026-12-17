@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-proposal-alerts-01 — Live proposal results and opt-in alerts
+- By — @cxal-dev
+- Changed — Added graphical community vote charts with text fallback, a pinned board, one Verified signup announcement and reaction-based alerts for future votes.
+- Public — See live Yes and No percentages without voter names. React 🔔 on the pinned Proposed Changes board for new votes and remove it to unsubscribe.
+- Verified — 19 local suggestion tests passed. PostgreSQL 16 checks covered changed votes, staff exclusion and duplicate notification claims.
+- Follow-up — Verify production permissions, the pinned signup, notification delivery and role changes in Discord.
+
 ## 2026-12-16 — 70xrightt-pcl-crest-01 — PCL crest homepage background
 - By — @70xrightt
 - Changed — Replace the opening video and remote fallback with the eight-second PCL crest loop and matching local still. Keep the Opera canvas path and update signup guidance across the FAQ, queue and profile. Separate the ready-check label, headline and instructions. DevHub v10 deployed separately.
