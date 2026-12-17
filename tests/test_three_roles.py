@@ -199,8 +199,8 @@ class Controls(unittest.IsolatedAsyncioTestCase):
             click.data = {"values":[str(uid)]}
             await picker.children[0].callback(click)
             confirm = click.edit_original_response.await_args.kwargs["view"]
-            self.assertEqual(confirm.children[0].label, "Confirm pick")
-            await confirm.children[0].callback(click)
+            self.assertEqual(confirm.children[1].label, "Confirm")
+            await confirm.children[1].callback(click)
             if uid == 5:
                 after = {r: len(ids) for r,ids,_ in draft_roles.rows(d)}
                 self.assertEqual(after, {r:n-1 for r,n in before.items()})
@@ -246,6 +246,15 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         d.turn = 5
         self.assertNotIn("Locked", d.draft_player_line(0,{},side=0))
 
+    def test_next_team_depends_on_automatic_picks(self):
+        import draft_roles
+        d = NS(order=ORDER, teams=[[0], [1]])
+        moves = {2: [(0,0,2)], 3: [(0,0,3),(1,1,4),(2,1,5)]}
+        with unittest.mock.patch.object(draft_roles, "info", return_value=(None, moves)):
+            self.assertIsNone(draft_roles.next_team(d))
+            del moves[2]
+            self.assertEqual(draft_roles.next_team(d), "Blue")
+
     async def test_real_picker_confirmation_recovery_and_double_click(self):
         base = test_captains.CaptainsTests()
         ns = base.draft_namespace()
@@ -256,23 +265,39 @@ class Controls(unittest.IsolatedAsyncioTestCase):
         ns["captain_draft"] = d
         d.started, d.order, d.priority_captain, d.first_pick_captain = True, ORDER, 0, 0
         d.refresh_controls()
-        self.assertEqual(len(d.children),6)
+        self.assertEqual([c.label for c in d.children], ["Draft a player"])
+        panel = await d.embed()
+        self.assertNotIn("Tap a role", str(panel.to_dict()))
+        self.assertIn("picks for Blue", panel.description)
+        self.assertIn("Red next", panel.description)
         spectator = base.interaction(88)
-        await d.children[4].callback(spectator)
-        self.assertIn("Sky",spectator.followup.send.await_args.args[0])
+        await d.children[0].callback(spectator)
         self.assertTrue(spectator.followup.send.await_args.kwargs["ephemeral"])
-        await d.children[-1].callback(spectator)
         self.assertNotIn("view",spectator.followup.send.await_args.kwargs)
         for uid in [4,7,2,8,3]:
             actor = d.captains[d.order[d.turn]]
             i = base.interaction(actor)
             await d.children[-1].callback(i)
             picker = i.followup.send.await_args.kwargs["view"]
+            self.assertTrue(picker.children[1].disabled)
+            self.assertEqual(picker.children[1].label, "Confirm")
+            if uid == 4:
+                before = (d.turn, d.revision, [team[:] for team in d.teams])
+                await picker.children[1].callback(i)
+                i.data = {"values":["2"]}
+                await picker.children[0].callback(i)
+                picker = i.edit_original_response.await_args.kwargs["view"]
+                self.assertFalse(picker.children[1].disabled)
             i.data = {"values":[str(uid)]}
             await picker.children[0].callback(i)
             confirm = i.edit_original_response.await_args.kwargs["view"]
+            self.assertFalse(confirm.children[1].disabled)
+            self.assertEqual([o.value for o in confirm.children[0].options if o.default], [str(uid)])
+            if uid == 4:
+                await picker.children[1].callback(i)
+                self.assertEqual((d.turn, d.revision, d.teams), before)
             self.assertIn(uid,d.remaining_players())
-            await confirm.children[0].callback(i)
+            await confirm.children[1].callback(i)
             self.assertNotIn(uid,d.remaining_players())
             saved = draft_recovery.checkpoint(d,123,False)
             clone = ns["CaptainDraftView"](d.channel)
@@ -280,7 +305,7 @@ class Controls(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(clone.teams,d.teams)
             clone.stop()
             old = d.revision
-            await confirm.children[0].callback(i)
+            await confirm.children[1].callback(i)
             self.assertEqual(d.revision,old)
             self.assertLessEqual(len(await d.embed()),6000)
         self.assertEqual(d.turn,8)
