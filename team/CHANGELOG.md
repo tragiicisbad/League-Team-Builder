@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-daily-notes-01 - Daily Dev Hour patch notes
+- By - @cxal-dev
+- Changed - Group automatic PCL notes by Eastern date, split December 16 and 17 after delivery, and show dated panels on the website.
+- Public - skip
+- Verified - Tested winter and summer midnight, delayed sends, real changelog migration, repeat processing, quiet days, long days and website ordering locally.
+- Follow-up - Check both dated posts after the production worker runs.
+
 ## 2026-12-17 - cxal-three-roles-01 - Three-role preferences in Open Queue and Captains
 - By - @cxal-dev
 - Changed - Added private registration, weighted Elo, role coverage checks, queue priority, optional emergency Fill, paired picks, locked assignments and updated profiles. Existing two-role profiles retain their Elo until the third choice is saved.
