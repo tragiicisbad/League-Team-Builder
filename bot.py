@@ -2615,12 +2615,17 @@ class CaptainDraftView(pcl_ui.View):
                 if player.get("emergency_fill"):
                     suffix += " · Fill"
         if side is not None:
-            for role, assigned in self.assignments[side].items():
-                if assigned == uid:
-                    suffix += f" - {role_display_name(role)}"
-                    if role in self.fixed_roles(side):
-                        suffix += " (locked)"
-                    break
+            assigned = next((r for r, player_id in self.assignments[side].items() if player_id == uid), None)
+            if assigned:
+                if assigned in self.fixed_roles(side):
+                    suffix += f" — **Locked {role_display_name(assigned)}**"
+                else:
+                    suffix += f" - {role_display_name(assigned)}"
+            elif self.started and self.turn < len(self.order) and self.guaranteed():
+                import draft_roles
+                locked = draft_roles.locked_lane(self, side, uid)
+                if locked:
+                    suffix += f" — **Locked {role_display_name(locked)}**"
         # Budget each row in the compact layout to fit ten maximum-length links.
         limit = max(2, min(96, 550 - 2 * len(bold) - len(suffix))) if compact else 96
         return f"{bold}{self.draft_embed_name(name, limit)}{bold}{suffix}"

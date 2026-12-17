@@ -6,7 +6,8 @@ TEAMS = ("Blue", "Red")
 
 
 def info(d):
-    key = tuple(map(tuple, d.teams)), tuple(d.order)
+    key = (tuple(map(tuple, d.teams)), tuple(d.order),
+           tuple((u, rules.preferences(p), bool(p.get("emergency_fill"))) for u, p in d.roster.items()))
     if getattr(d, "_role_key", None) != key:
         d._options = rules.draft_options(d.roster, d.teams, d.order)
         d._role_key = key
@@ -15,6 +16,17 @@ def info(d):
 
 def label(d, uid, limit=22):
     return d.draft_embed_name(d.roster[uid]["name"], limit)
+
+
+def locked_lane(d, side, uid):
+    """Check the player, not just current teammates. Undrafted players can still join."""
+    only = None
+    for role in rules.allowed(d.roster[uid]):
+        if d.can_assign(side, role, uid):
+            if only is not None:
+                return None
+            only = role
+    return only
 
 
 def unique(d, side, selected):
@@ -38,11 +50,28 @@ def unique(d, side, selected):
     return fixed
 
 
+def needs_partner(d, role, uid, picks, ids):
+    """A split caused only by roster size is not a role pair."""
+    side = picks[0][1]
+    opponent = 1 - side
+    if not any(team == opponent and u in ids for _, team, u in picks[1:]):
+        return False
+    teams = [list(t) for t in d.teams]
+    teams[side].append(uid)
+    for drafted in teams[opponent]:
+        locks = [{}, {}]
+        locks[opponent][role] = drafted
+        if rules.possible(d.roster, teams, locks):
+            return False
+    return True
+
+
 def rows(d):
     lanes, moves = info(d)
     for role, ids in lanes.items():
-        paired = len(ids) == 2 and all(any(u == ids[1-i] and team != moves[uid][0][1]
-                     for _, team, u in moves.get(uid, ())) for i, uid in enumerate(ids))
+        available = [uid for uid in ids if uid in moves]
+        paired = len(ids) == 2 and bool(available) and all(
+            needs_partner(d, role, uid, moves[uid], ids) for uid in available)
         yield role, ids, paired
 
 
@@ -55,7 +84,7 @@ def chart(d):
     bars = ["  ·  ".join(lines)]
     if pairs:
         bars += ["**Paired picks**", *pairs, "Pick one and the opponent spends their next pick on the other."]
-    bars.append("Tap a role for a private list. Players may count in multiple roles.")
+    bars.append("Fill counts once in every role until picked. Tap a role to see who’s left.")
     return "\n".join(bars)
 
 

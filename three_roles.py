@@ -74,41 +74,54 @@ def slots(order, teams):
 
 
 def draft_options(roster, teams, order):
+    """Count each undrafted player once per allowed role. Validate team splits separately."""
     left = slots(order, teams)
-    moves, lanes = {}, {r: [] for r in ROLES}
+    lanes = {r: [] for r in ROLES}
     if not left:
-        return lanes, moves
+        return lanes, {}
     side = order[left[0]]
+    opponent = 1 - side
     free = [u for u in roster if all(u not in t for t in teams)]
     for uid in free:
-        for t in (0, 1):
-            trial = [list(team) for team in teams]
-            trial[t].append(uid)
-            if not possible(roster, trial):
-                continue
-            for r in allowed(roster[uid]):
-                locks = [{}, {}]
-                locks[t][r] = uid
-                if uid not in lanes[r] and possible(roster, trial, locks):
-                    lanes[r].append(uid)
-            if t != side:
-                continue
-            # Spend each forced player's next scheduled slot, even across a double turn.
-            pending = left[1:]
-            picks = [(left[0], side, uid)]
-            for other in free:
-                if other == uid:
-                    continue
-                for dest in (1-side, side):
-                    test = [team.copy() for team in trial]
-                    test[1-dest].append(other)
-                    if not possible(roster, test):
-                        n = next(n for n in pending if order[n] == dest)
-                        pending.remove(n)
-                        picks.append((n, dest, other))
-                        break
-            moves[uid] = sorted(picks)
+        for role in allowed(roster[uid]):
+            lanes[role].append(uid)
+
+    # Every choice represents a set of complete, legal roster splits. Intersecting
+    # those splits also finds mandatory picks caused by overlapping preferences.
+    splits = []
+    for group in combinations(free, 5 - len(teams[side])):
+        own = set(group)
+        trial = [list(team) for team in teams]
+        trial[side].extend(group)
+        trial[opponent].extend(u for u in free if u not in own)
+        if possible(roster, trial):
+            splits.append(own)
+
+    moves = {}
+    for uid in free:
+        options = [group for group in splits if uid in group]
+        if options:
+            moves[uid] = forced_picks(order, left, side, uid, free, options)
     return lanes, moves
+
+
+def forced_picks(order, left, side, uid, free, options):
+    """Reserve a player's next slot only when all legal splits agree on their side."""
+    pending = left[1:]
+    picks = [(left[0], side, uid)]
+    for other in free:
+        if other == uid:
+            continue
+        if all(other in group for group in options):
+            dest = side
+        elif all(other not in group for group in options):
+            dest = 1 - side
+        else:
+            continue
+        n = next(n for n in pending if order[n] == dest)
+        pending.remove(n)
+        picks.append((n, dest, other))
+    return sorted(picks)
 
 
 def pair_edges(players, cap):
