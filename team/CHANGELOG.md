@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 — cxal-captain-pairing-01 — Captain auction matchups
+- By — @cxal-dev · PCL-87b7d95b · Claim #187
+- Changed — Use the saved lobby order for winning bidders ranked second and ninth. Excusing the required opponent releases the bid and replaces both captains. Both remain draftable.
+- Public — If you win the captain auction at #2 in your lobby, you face #1. At #9, you face #10. Other winners still face the closest eligible PCL rating. With no bids, the two lowest eligible players captain.
+- Verified — 768 Python tests, frontend regression and 11,000 simulated selections passed. Live Discord draft verification pending.
+- Follow-up — cxal-auction-acceptance-01.
+
 ## 2026-12-16 — cxal-coin-predictions-01 — PCL Coins and match predictions
 - By — @cxal-dev · PCL-87b7d95b · Claim #180
 - Changed — Show settled captain wallet balances on current standings and profiles. Reserve predictions independently and settle within the result transaction.
