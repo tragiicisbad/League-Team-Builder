@@ -114,6 +114,7 @@ def _player(entry, viewer, role, changes, preferences, profiles, ranks):
         "rank": "Captain" if role == "Captains" else rank_for_rating(entry.rating), "role": role,
         "wins": entry.wins, "losses": entry.losses, "games": entry.games,
         "rate": float(entry.rate) * 100, "season_change": changes.get(entry.uid),
+        **({"coins": entry.coins} if getattr(entry, "coins", None) is not None else {}),
         "is_me": entry.uid == viewer,
         "profile_url": f"/players/{entry.token}" if shared else None,
         "opgg_url": profiles.get(entry.uid),

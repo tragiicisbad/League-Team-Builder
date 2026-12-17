@@ -10,6 +10,8 @@ def render(row):
     captain = ""
     if stats:
         captain = f"<h2>Captain Stats</h2><div>Captain MMR<b>{stats['rating']:,}</b></div>"
+        if "coins" in stats:
+            captain += f"<div>PCL Coins<b>{stats['coins']:,}</b></div>"
         if stats["games"]:
             streak = stats["streak"]
             run = f"{abs(streak)}{'W' if streak > 0 else 'L'}" if streak else "—"

@@ -168,6 +168,8 @@ class ProfileCard(ui.LayoutView):
         captain = p.get("captain")
         captain_section = "### Captain Stats\n"
         if captain:
+            if "coins" in captain:
+                captain_section += f"🪙 **{captain['coins']:,} PCL Coins**\n"
             captain_section += f"Captain MMR **{captain['rating']:,}**"
             if captain["games"]:
                 captain_section += (

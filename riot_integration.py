@@ -44,7 +44,12 @@ def shared_player(key, scope):
             WHERE p.public_history AND p.pcl_profile_key=%s AND {SEASONAL_PLAYER}
         """, (key, *scope)).fetchone()
         if row:
-            return (*row[:-1], current(conn)[row[-1]].stats())
+            from coin_pools import public
+            stats = current(conn)[row[-1]].stats()
+            coins = public(conn)
+            if coins is not None:
+                stats["coins"] = coins.get(row[-1], 0)
+            return (*row[:-1], stats)
 
 
 def setup():

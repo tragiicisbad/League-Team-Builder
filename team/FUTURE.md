@@ -258,3 +258,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Verify the animated homepage in desktop Opera GX with Video Popout and Video Skip enabled.
 - Done when — Hover the top edge and click Home and Leaderboard repeatedly at wide and narrow widths. Confirm no video toolbar covers the links, motion resumes after navigation and reduced motion shows still artwork.
 - Notes — Headless checks cover Opera GX playback and link clicks. Browser chrome needs a desktop check after deployment.
+
+#### cxal-coin-predictions-acceptance-01 — Validate PCL Coin predictions
+- Status — Planned · PCL-87b7d95b
+- Goal — Verify the new guild wallet views and matched predictions in staging.
+- Done when — Follow docs/coin-predictions.md with two simultaneous games, a rematch, restart, reversal and rejected picks.
+- Notes — Preserve disabled legacy betting and the independent captain auction.

@@ -382,6 +382,11 @@ const league = (() => {
       }
       info.append(name);
       if (p.is_me) info.append(make('small','You'));
+      if (period !== '1' && Number.isSafeInteger(p.coins)) {
+        const coins = make('small', '🪙 ' + number(p.coins));
+        coins.title = 'PCL Coins';
+        info.append(coins);
+      }
       person.append(info);
       const badge = make('td',role === 'Captains' ? signed(p.rating - 1000) : p.rank,'tier-name');
       const wl = make('td');

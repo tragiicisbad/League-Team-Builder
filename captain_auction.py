@@ -37,6 +37,8 @@ def setup(connect):
             earned SMALLINT NOT NULL CHECK (earned IN (2,4,5,8)),
             spent BIGINT NOT NULL CHECK (spent=0 OR (spent>=20 AND spent%2=0)),
             PRIMARY KEY (guild,game,player))""")
+        import coin_pools
+        coin_pools.setup(db)
         # Upgrade the original generated constraint once. Existing ledger rows stay intact.
         if hasattr(db, "info"):  # PostgreSQL catalog migration for existing ledgers
             db.execute("""DO $$ BEGIN
@@ -50,8 +52,8 @@ def setup(connect):
 
 
 def balance(db, guild, player):
-    return int(db.execute("SELECT COALESCE(SUM(earned-spent),0) FROM pcl_captain_coins "
-                          "WHERE guild=%s AND player=%s", (guild, player)).fetchone()[0])
+    from coin_pools import available
+    return available(db, guild, player)
 
 
 def wallet(guild, player):

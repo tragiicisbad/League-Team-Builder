@@ -43,6 +43,7 @@ class Entry:
     losses: int
     token: str | None = None
     role: str | None = None
+    coins: int | None = None
 
     @property
     def games(self):
@@ -97,6 +98,18 @@ def captain_rows(scope, filters):
 
 
 def read_rows(scope, filters):
+    import captain_auction
+    if not captain_auction.enabled():
+        return _read_rows(scope, filters)
+    from dataclasses import replace
+    from coin_pools import public
+    rows = _read_rows(scope, filters)
+    with connect() as conn:
+        coins = public(conn, scope[0])
+    return [replace(row, coins=coins.get(row.uid, 0)) for row in rows]
+
+
+def _read_rows(scope, filters):
     if filters.board == "Captains":
         return captain_rows(scope, filters)
     # Only identifiers from this closed set enter SQL. The staff query is separate.
@@ -169,6 +182,8 @@ def lines_for(page, offset, labels):
         record = f"{row.wins}W {row.losses}L · {float(row.rate):.0%}"
         if row.role:
             record += f" · {row.games} {'game' if row.games == 1 else 'games'}"
+        if row.coins is not None:
+            record += f" · 🪙 {row.coins:,}"
         lines.append(f"{medal} **{name}** · **{row.rating}**{labels.get(row.uid, ' — N/A')} · {record}")
     return lines
 

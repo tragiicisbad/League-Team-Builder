@@ -147,9 +147,18 @@ class ParallelCoins(unittest.IsolatedAsyncioTestCase):
         db = sqlite3.connect(":memory:", check_same_thread=False, factory=SQLiteConnection)
         self.addCleanup(db.close)
         auction.setup(lambda: nullcontext(db))
+        import asyncio
+        from unittest.mock import AsyncMock, Mock
+        ns.update(asyncio=asyncio, prediction_service=Mock(refresh=AsyncMock()))
+        for post in (111, 211):
+            db.execute("INSERT INTO pcl_pools(guild,post,channel,deadline,number) VALUES (%s,%s,1,1,1)",
+                       (fixture.ctx.guild.id, post))
+            db.execute("INSERT INTO pcl_picks(post,player,side,stake) VALUES (%s,1,'blue',1),(%s,2,'red',1000)",
+                       (post, post))
+
         def record(sql, args=()):
-            if "INSERT INTO pcl_captain_coins" in sql:
-                db.execute(sql, args)
+            if any(table in sql for table in ("pcl_captain_coins", "pcl_pools", "pcl_picks")):
+                return db.execute(sql, args)
         fixture.conn.execute.side_effect = record
         with patch.object(auction, "enabled", return_value=True):
             for n in order:
@@ -160,6 +169,8 @@ class ParallelCoins(unittest.IsolatedAsyncioTestCase):
         rows = db.execute("SELECT game,player,spent,earned FROM pcl_captain_coins "
                           "WHERE spent>0 ORDER BY game").fetchall()
         self.assertEqual(rows, [(111,100,20,8), (211,205,34,5)])
+        self.assertEqual(db.execute("SELECT post,delta FROM pcl_picks ORDER BY post,player").fetchall(),
+                         [(111, 2), (111, -2), (211, 2), (211, -2)])
         self.assertEqual(db.execute("SELECT count(*) FROM pcl_captain_coins").fetchone()[0],20)
 
     async def test_first_then_second(self):

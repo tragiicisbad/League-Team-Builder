@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-16 — cxal-coin-predictions-01 — PCL Coins and match predictions
+- By — @cxal-dev · PCL-87b7d95b · Claim #180
+- Changed — Show settled captain wallet balances on current standings and profiles. Reserve predictions independently and settle within the result transaction.
+- Public — Back your team with 1 coin or go All In within two minutes. Spectators can pick either side. Up to 3× your matched coins come back on a win. Unmatched coins return automatically.
+- Verified — 747 offline tests, frontend regression, syntax checks and reference build. No production wallet operations.
+- Follow-up — cxal-coin-predictions-acceptance-01.
 ## 2026-12-16 — cxal-proposal-alerts-01 — Live proposal results and opt-in alerts
 - By — @cxal-dev
 - Changed — Added graphical community vote charts with text fallback, a pinned board, one Verified signup announcement and reaction-based alerts for future votes.
