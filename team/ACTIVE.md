@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
-
-## cxal-scarce-picks-01 - Protect scarce role picks in flexible drafts
-- Owner and branch - @cxal-dev / cxal-dev/cxal-scarce-picks-01
-- Status and last update - In progress / 2026-12-17
-- Scope - Recheck last two listed players per role with Fill, paired picks, chart and regression tests.
-- Handoff - Preserve role feasibility, confirmation, recovery and snake order.

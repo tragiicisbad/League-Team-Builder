@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-scarce-picks-01 - Captains Draft Fill counts and role locks
+- By - @cxal-dev
+- Changed - Count each eligible role once, check complete roster splits before confirming picks, and show forced roles during the draft.
+- Public - Drafting a Fill player lowers all five role counts by one. A player's role shows as locked as soon as every valid lineup puts them there.
+- Verified - 793 local tests passed. Checked 136,723 pick actions against independent lineup enumeration and 2,207 lock decisions. Desktop and mobile previews reviewed.
+- Follow-up - Verify the Fill countdown and forced labels in a live draft.
+
 ## 2026-12-17 - cxal-daily-notes-01 - Daily Dev Hour patch notes
 - By - @cxal-dev
 - Changed - Group automatic PCL notes by Eastern date, split December 16 and 17 after delivery, and show dated panels on the website.
