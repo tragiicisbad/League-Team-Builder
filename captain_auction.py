@@ -102,11 +102,28 @@ def offer(a, uid, amount, funds, now):
     return previous
 
 
+def required_opponent(order, winner):
+    """Read the original ten-player order, lowest PCL rating first, ties already drawn."""
+    if len(order) == 10:
+        if winner == order[-2]:  # #2 faces #1
+            return order[-1]
+        if winner == order[1]:   # #9 faces #10
+            return order[0]
+    return None
+
+
 def pair(d):
     winner, _ = leader(d.auction)
+    required = required_opponent(d.eligibility_order, winner)
+    if required is not None and required in d.excused:
+        # Release the bid rather than charging for a different matchup.
+        # Both players stay in the draft pool, ineligible only as captains.
+        d.excused.add(winner)
     eligible = [u for u in d.eligibility_order if u not in d.excused]
     if winner is None or winner in d.excused:
         d.captains = eligible[:2]
+    elif required is not None:
+        d.captains = [winner, required]
     else:
         def gap(u):
             return abs(d.roster[u]["rating"] - d.roster[winner]["rating"])
@@ -146,7 +163,8 @@ def panel(d):
     minimum = price+2 if price else 20
     embed = discord.Embed(title="Captain auction", color=0xF7CB72,
         description=f"{high}\nNext bid **{minimum}+** in steps of 2  •  Ends <t:{math.ceil(a['end'])}:R>\n"
-                    "The winner faces the closest eligible PCL rating. No bids? The two lowest captain.")
+                    "By lobby PCL rating, a winning #2 faces #1 and a winning #9 faces #10. "
+                    "Other winners face the closest eligible rating. No bids? The two lowest captain.")
     if price:
         embed.add_field(name="Recent bids", value="\n".join(
             f"<@{u}>  ·  {v}" for u,v in reversed(a["bids"])))

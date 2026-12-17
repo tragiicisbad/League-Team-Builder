@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## cxal-captain-pairing-01 — Captain auction lobby pairings
-- Owner and branch — @cxal-dev · cxal-dev/cxal-captain-pairing-01
-- Status and last update — In progress · 2026-12-17
-- Scope — PCL-87b7d95b. Match winning bidders ranked #2 with #1 and #9 with #10 by lobby PCL rating. Update captain_auction.py, bot.py draft and launcher text, auction tests, docs and team notes.
-- Handoff — Keep no-bid selection, unrelated bidders and wallet settlement unchanged. Verify staff replacements and recovery.
-
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16

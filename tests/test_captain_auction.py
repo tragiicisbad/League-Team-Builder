@@ -65,6 +65,64 @@ class Auction(unittest.IsolatedAsyncioTestCase):
             choose.assert_called_once_with([4,6])
         self.assertEqual(d.captains, [5,6])
 
+    async def test_second_and_ninth_winners_face_the_end_of_the_lobby(self):
+        # In both cases the forbidden opponent is only one point away.
+        for winner, opponent, inside in ((8, 9, 7), (1, 0, 2)):
+            with self.subTest(winner=winner):
+                d = await self.draft()
+                d.auction = auction.begin()
+                d.roster[inside]["rating"] = d.roster[winner]["rating"] + (inside - winner)
+                auction.offer(d.auction, inside, 20, 20, self.now)
+                auction.offer(d.auction, winner, 22, 22, self.now)
+                with patch.object(auction.time, "time", return_value=d.auction["end"]):
+                    await auction.close_at_deadline(d)
+                self.assertEqual(d.captains, [winner, opponent])
+                self.assertEqual(d.teams, [[winner], [opponent]])
+                self.assertNotIn("Closest eligible", (await d.embed()).description)
+
+    async def test_fixed_opponent_excused_releases_bid_and_keeps_both_draftable(self):
+        for winner, opponent, fallback in ((8, 9, [0, 1]), (1, 0, [2, 3])):
+            with self.subTest(winner=winner):
+                d = await self.draft()
+                d.auction = auction.begin()
+                auction.offer(d.auction, winner, 20, 20, self.now)
+                with patch.object(auction.time, "time", return_value=d.auction["end"]):
+                    await auction.close_at_deadline(d)
+                await d.children[1].callback(self.fixture.interaction(99))
+                self.assertEqual(d.excused, {winner, opponent})
+                self.assertEqual(d.captains, fallback)
+                self.assertTrue({winner, opponent}.issubset(d.remaining_players()))
+                self.assertIn("released", (await d.embed()).description)
+                saved = json.loads(json.dumps(draft_recovery.checkpoint(d, 123, False)))
+                self.assertTrue(draft_recovery.restore(d, saved, 123, False, self.ns["ROLES"]))
+                self.assertEqual(d.captains, fallback)
+
+    async def test_tied_lobby_uses_saved_order_after_restart(self):
+        d = await self.draft()
+        for player in d.roster.values():
+            player["rating"] = 1500
+        d.eligibility_order = [4, 7, 6, 9, 2, 8, 1, 0, 5, 3]
+        d.captains = [4, 7]
+        d.teams = [[4], [7]]
+        auction.offer(d.auction, 5, 20, 20, self.now)
+        saved = json.loads(json.dumps(draft_recovery.checkpoint(d, 123, False)))
+        d.eligibility_order = list(range(10))
+        with patch.object(auction, "enabled", return_value=True):
+            self.assertTrue(draft_recovery.restore(d, saved, 123, False, self.ns["ROLES"]))
+        with patch.object(auction.random, "choice", side_effect=AssertionError("rerolled tie")):
+            auction.pair(d)
+        self.assertEqual(d.captains, [5, 3])
+
+    async def test_other_winners_still_get_closest_rating(self):
+        d = await self.draft()
+        for winner in (0, 2, 3, 4, 5, 6, 7, 9):
+            with self.subTest(winner=winner):
+                d.auction = auction.begin()
+                auction.offer(d.auction, winner, 20, 20, self.now)
+                auction.pair(d)
+                self.assertEqual(d.captains[0], winner)
+                self.assertEqual(abs(d.captains[1] - winner), 1)
+
     async def test_empty_and_isolation(self):
         d = await self.draft()
         other = auction.begin()
