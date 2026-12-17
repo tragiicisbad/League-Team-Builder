@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-16
 - Scope — Private DevHub Site, isolated GitHub ingestion, sync health, tests and team/devhub docs. No bot changes.
 - Handoff — PR #131 follow-up. Owner setup and three independent sessions required for live acceptance.
+
+## cxal-proposal-alerts-01 — Proposal charts and opt-in alerts
+- Owner and branch — @cxal-dev • cxal-dev/cxal-proposal-alerts-01
+- Status and last update — In progress • 2026-12-16
+- Scope — Suggestion delivery, store, voting UI, tests and docs.
+- Handoff — Verify charts and one-time announcement on rollout.
