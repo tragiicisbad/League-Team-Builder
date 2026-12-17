@@ -11,6 +11,15 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-three-roles-01 - Three-role preferences in Open Queue and Captains
+- By - @cxal-dev
+- Changed - Added private registration, weighted Elo, role coverage checks, queue priority, optional emergency Fill, paired picks, locked assignments and updated profiles. Existing two-role profiles retain their Elo until the third choice is saved.
+- Public - Save three roles in order. All three count toward Elo (50%, 40%, 10%). Your first two get priority and the third is a backup. Choose Fill to allow all five.
+- Public - Open Queue checks lane matchups. When a lobby needs help, volunteer for one game to earn 20 coins for playing outside your choices.
+- Public - Captains can track available roles during the draft. Paired picks protect scarce roles and required assignments lock automatically.
+- Verified - 786 automated tests passed locally, plus all 120 ordered preference combinations, desktop and mobile previews, and website profile script syntax. Live Discord, PostgreSQL and Railway acceptance pending.
+- Follow-up - Confirm registration, draft recovery, rank links and one-game volunteer payouts after deployment.
+
 ## 2026-12-17 — cxal-chuds-01 — Emerald and Below Discord role
 - By — @cxal-dev
 - Changed — Production membership sync manages a permission-free Chuds role. Queue checks and rank roles are unchanged.
