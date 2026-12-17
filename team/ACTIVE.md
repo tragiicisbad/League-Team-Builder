@@ -23,9 +23,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
-
-## cxal-chuds-01 — Emerald and Below Discord role
-- Owner and branch — @cxal-dev • cxal-dev/cxal-chuds-01
-- Status and last update — In progress • 2026-12-17
-- Scope — Membership monitor, automatic Chuds role sync, tests.
-- Handoff — Check managed role after rollout. Queue rules stay unchanged.

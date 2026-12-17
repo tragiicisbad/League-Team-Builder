@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 — cxal-chuds-01 — Emerald and Below Discord role
+- By — @cxal-dev
+- Changed — Production membership sync manages a permission-free Chuds role. Queue checks and rank roles are unchanged.
+- Public — Verified players below Diamond IV in PCL automatically receive the Chuds role for Emerald and Below.
+- Verified — Five role tests and five membership tests passed locally.
+- Follow-up — Confirm the role and assignments in Discord.
+
 ## 2026-12-17 — cxal-captain-pairing-01 — Captain auction matchups
 - By — @cxal-dev · PCL-87b7d95b · Claim #187
 - Changed — Use the saved lobby order for winning bidders ranked second and ninth. Excusing the required opponent releases the bid and replaces both captains. Both remain draftable.
