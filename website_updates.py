@@ -1,5 +1,6 @@
 """Public, read-only projection of delivered Season 2 Dev Hour panels."""
 import asyncio
+from datetime import date
 import re
 
 import psycopg
@@ -10,6 +11,7 @@ from dev_hour_store import FIRST_RECAP, PATCH_LABELS, SEASON_START
 
 
 _HEADING = re.compile(r"## (PCL Season 2 · Patch Notes v([1-9][0-9]{0,5}))")
+_DAILY = re.compile(r"## (PCL Season 2 · Patch Notes · (\d{4}-\d\d-\d\d)(?: · Part ([1-9]\d{0,4}))?)")
 _SECTIONS = {
     f"**{label}**": label.split(" ", 1)[1]
     for label in (*PATCH_LABELS, *re.findall(r"(?m)^\*\*(.+)\*\*$", SEASON_START))
@@ -22,8 +24,16 @@ _UNSAFE = re.compile(
 def _panel(body):
     heading, _, rest = body.partition("\n")
     match = _HEADING.fullmatch(heading)
-    if not match:
-        return None
+    if match:
+        order = (0, int(match[2]), 0)
+    else:
+        match = _DAILY.fullmatch(heading)
+        if not match:
+            return None
+        try:
+            order = (1, date.fromisoformat(match[2]).toordinal(), -int(match[3] or 1))
+        except ValueError:
+            return None
     sections = []
     for block in rest.split("\n\n"):
         label, _, bullets = block.strip().partition("\n")
@@ -40,7 +50,7 @@ def _panel(body):
         if items:
             sections.append({"title": _SECTIONS[label], "items": items})
     if sections:
-        return int(match[2]), {"title": match[1], "sections": sections}
+        return order, {"title": match[1], "sections": sections}
     return None
 
 

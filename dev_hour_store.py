@@ -421,6 +421,108 @@ def consolidate(c, guild, s, notes):
     return True
 
 
+# Public Season 2 posts use the Eastern calendar, independent of staff draft scheduling.
+SPLIT_KEYS = ("cxal-chuds-01", "cxal-three-roles-01")
+
+
+def daily_heading(day, part=1):
+    suffix = f" · Part {part}" if part > 1 else ""
+    return f"## PCL Season 2 · Patch Notes · {day}{suffix}"
+
+
+def dated_pages(day, changes, part=1, body=None):
+    body = body or daily_heading(day, part)
+    for change_line in changes:
+        candidate = append_change(body, change_line)
+        if len(candidate.encode("utf-16-le")) > PATCH_BYTES:
+            yield part, body
+            part += 1
+            candidate = append_change(daily_heading(day, part), change_line)
+        body = candidate
+    yield part, body
+
+
+def settled(row):
+    return row["message"] and not any(row[k] for k in ("due", "error", "credit_body", "merge_sources"))
+
+
+def queue_edit(c, guild, key, body):
+    c.execute("""UPDATE dev_hour_posts SET credit_body=%s,due=now()
+                 WHERE guild=%s AND key=%s""", (body, guild, key))
+
+
+def split_december(c, guild, s, notes):
+    """Publish the four confirmed Dec 17 bullets before trimming the original message."""
+    old = c.execute("""SELECT * FROM dev_hour_posts WHERE guild=%s AND channel=%s
+        AND status='automatic' AND split_part(body,chr(10),1)=%s FOR UPDATE""",
+        (guild, s["channel"], season_heading(2))).fetchone()
+    if not old:
+        s["daily_started"] = True
+        s["revision"] += 1
+        return
+    if not settled(old):
+        return
+    changes = [item for key in SPLIT_KEYS for item in notes[key]]
+    bullets = {"• " + clean(text) for _, text in changes}
+    lines = old["body"].splitlines()
+    if len(bullets) != 4 or any(lines.count(b) != 1 for b in bullets):
+        logging.warning("Dev Hour split held: unexpected December notes")
+        return
+    key = "digest-day-2026-12-17-1"
+    replacement = next(dated_pages("2026-12-17", changes))[1]
+    target = c.execute("SELECT * FROM dev_hour_posts WHERE guild=%s AND key=%s FOR UPDATE",
+                       (guild, key)).fetchone()
+    if not target:
+        enqueue(c, guild, dict(s, role=None), key, replacement, "automatic")
+        return
+    if not (settled(target) and target["channel"] == s["channel"] and target["status"] == "automatic"
+            and target["body"] == replacement and target["message"] != old["message"]):
+        return
+    trimmed = "\n".join([daily_heading("2026-12-16")] + [line for line in lines[1:] if line not in bullets])
+    queue_edit(c, guild, old["key"], trimmed)
+    s["posted_releases"] = sorted(set(s.get("posted_releases", ())).union(SPLIT_KEYS))
+    s["daily_started"] = True
+    s["revision"] += 1
+
+
+def daily_release(c, guild, s, notes, now):
+    if not s.get("daily_started"):
+        split_december(c, guild, s, dict(notes))
+        if not s.get("daily_started"):
+            return
+    seen = set(s.get("posted_releases", ()))
+    unseen = [(key, lines) for key, lines in notes if key not in seen]
+    if not unseen:
+        return
+    pending = s.setdefault("pending_days", {})
+    today = now.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    for key, _ in unseen:
+        if key not in pending:
+            pending[key] = today
+            s["revision"] += 1
+    day = min(pending[key] for key, _ in unseen)
+    batch = [(key, items) for key, items in unseen if pending[key] == day]
+    prefix = f"digest-day-{day}-"
+    rows = c.execute("""SELECT * FROM dev_hour_posts WHERE guild=%s AND channel=%s
+        AND status='automatic' AND key LIKE %s FOR UPDATE""", (guild, s["channel"], prefix + "%")).fetchall()
+    if any(not settled(row) for row in rows):
+        return
+    last = max(rows, key=lambda row: int(row["key"].removeprefix(prefix)), default=None)
+    number = int(last["key"].removeprefix(prefix)) if last else 1
+    changes = (item for _, items in batch for item in items)
+    for part, body in dated_pages(day, changes, number, last["body"] if last else None):
+        if last and part == number:
+            if body != last["body"]:
+                queue_edit(c, guild, last["key"], body)
+        else:
+            enqueue(c, guild, s if part == 1 else dict(s, role=None), prefix + str(part), body, "automatic")
+    for key, _ in batch:
+        seen.add(key)
+        pending.pop(key)
+    s["posted_releases"] = sorted(seen)
+    s["revision"] += 1
+
+
 def rolling_release(c, guild, s, notes):
     if not notes or not s["active"]:
         return
@@ -512,7 +614,11 @@ def state(g, action="read", revision=None, actor=None, args=()):
             else:
                 queue_credits(c, g, s, notes)
                 start_season(c, g, s, notes)
-                rolling_release(c, g, s, notes)
+                if ((g, s["channel"]) == FIRST_RECAP[:2] and notes
+                        and (s.get("daily_started") or set(SPLIT_KEYS).issubset(dict(notes)))):
+                    daily_release(c, g, s, notes, now)
+                else:
+                    rolling_release(c, g, s, notes)
         if action not in ("read", "tick"):
             if revision != s["revision"]:
                 raise Denied("This preview changed. Refresh before continuing.")
