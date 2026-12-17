@@ -19,7 +19,7 @@ def columns(embed, totals, blue, red):
     while start < len(rows):
         end = len(rows)
         while end > start:
-            pair = ["\n\n".join(row[i] for row in rows[start:end]) for i in range(2)]
+            pair = ["\n".join(row[i] for row in rows[start:end]) for i in range(2)]
             if all(len(value.encode("utf-16-le")) <= 2048 for value in pair):
                 break
             end -= 1

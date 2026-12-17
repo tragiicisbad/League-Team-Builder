@@ -35,7 +35,7 @@ def stamp(value):
 
 def preferences(player, emoji=lambda _: ""):
     lines = []
-    for name in ("Primary", "Secondary", "Avoided"):
+    for name in ("Primary", "Secondary", "Third"):
         role = player.get(name.lower() + "_role") or "Unavailable"
         lines.append(f"{name} — {emoji(role)} {'Bot' if role == 'ADC' else role}")
     return "\n".join(lines)
@@ -204,14 +204,14 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
         rank, title = case.key, "Rank reassessment completed"
         reason = "Confirmed current ratings"
     elif action == "roles":
-        primary, secondary, avoid = roles
+        primary, secondary, third = roles
         if (primary not in (*ROLES, "Fill") or secondary not in (*ROLES, "Fill")
-                or avoid not in (*ROLES, "None") or len(set(roles)) != 3):
-            raise TicketError("Choose distinct valid roles. Avoid can be None.")
-        if tuple(roles) == tuple(case.context[0][key] for key in ("primary_role", "secondary_role", "avoided_role")):
+                or third not in (*ROLES, "Fill") or len(set(roles)) != 3):
+            raise TicketError("Choose distinct valid roles. Fill allows all five.")
+        if tuple(roles) == tuple(case.context[0].get(key) for key in ("primary_role", "secondary_role", "third_role")):
             raise TicketError("These preferences are already saved.")
-        player = dict(case.context[0], primary_role=primary, secondary_role=secondary)
-        db.execute("""UPDATE players SET primary_role=%s,secondary_role=%s,avoided_role=%s,rating=%s
+        player = dict(case.context[0], primary_role=primary, secondary_role=secondary, third_role=third)
+        db.execute("""UPDATE players SET primary_role=%s,secondary_role=%s,third_role=%s,avoided_role='None',rating=%s
             WHERE discord_id=%s""", (*roles, overall(player, player["role_ratings"]), r.discord_id))
         checked = rank = None
         title, reason = "Return preferences updated", " / ".join(roles)
@@ -234,8 +234,8 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
     saved = state.current(db, r.guild_id, r.discord_id)
     changes = {"Previous": f"{r.status} · {r.moderation}", "Updated": f"{status} · {moderation}"}
     if action == "roles":
-        changes["Previous roles"] = " / ".join(str(case.context[0][key]) for key in
-                                             ("primary_role", "secondary_role", "avoided_role"))
+        changes["Previous roles"] = " / ".join(str(case.context[0].get(key)) for key in
+                                             ("primary_role", "secondary_role", "third_role"))
         changes["New roles"] = " / ".join(roles)
         changes["Overall"] = f"{player['rating']} → {overall(player, player['role_ratings'])}"
     state.log(db, saved, title, actor, reason, changes=changes)
@@ -424,15 +424,13 @@ class Decline(Decision, title="Confirm decline"):
 class Preferences(Decision, title="Roles • Reassess Rank for account changes"):
     primary = discord.ui.TextInput(label="Primary")
     secondary = discord.ui.TextInput(label="Secondary")
-    avoided = discord.ui.TextInput(label="Avoided or None")
+    third = discord.ui.TextInput(label="Third role or Fill")
 
     def __init__(self, controls):
         super().__init__(controls)
-        for field, key in zip(self.children, ("primary_role", "secondary_role", "avoided_role")):
-            field.default = controls.case.context[0][key] or "None"
+        for field, key in zip(self.children, ("primary_role", "secondary_role", "third_role")):
+            field.default = controls.case.context[0].get(key) or ""
 
     async def on_submit(self, interaction):
         roles = [normalized_preference(field.value) for field in self.children]
-        if self.avoided.value.strip().lower() == "none":
-            roles[2] = "None"
         await self.controls.run(interaction, "roles", roles=roles)

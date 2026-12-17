@@ -40,7 +40,7 @@ def bind(bot):
                 continue
             condition = {"linkriot": "riot", "ticketpanel": "tickets"}.get(name.lstrip("/"), "")
             impact = examples.pop() if access == PRIVATE else ""
-            if name in {"edit", "setrank", "setrating", "setrolerating", "setavoidrole",
+            if name in {"edit", "setrank", "setrating", "setrolerating",
                         "setopgg", "removeopgg", "pendingopgg", "bulkopgg", "missingopgg"}:
                 description += " Self-management requires Admin or Discord Administrator."
             ref = Reference(category, access, description, tuple(examples), condition, impact)
@@ -74,7 +74,7 @@ titles|Season leaders or a player's titles.||@player
 halloffame|Past title winners.
 """)
     group("bot", "Account Management", PLAYER, """
-changeroles|Change preferred roles.
+changeroles|Rank three roles. Fill allows all five.
 /linkriot|Link your NA account outside tournament games.|Example#NA1 [share history]
 /sharehistory|Share or hide your PCL profile and history.|false
 """)
@@ -102,7 +102,6 @@ edit|Open the player editor.|@player
 setrank|Apply a rank to a registered player.|@player Gold II
 setrating|Set overall rating.|@player 2100
 setrolerating|Set a lane rating.|@player Mid 2100
-setavoidrole|Set avoided role or use clear.|@player Top|@player clear
 """)
     group("bot", "Roles & Standings", STAFF, """
 syncrankroles|Reconcile saved player ranks with Discord roles.

@@ -100,6 +100,7 @@ def setup_database():
 
     cursor.execute("""
     ALTER TABLE players
+    ADD COLUMN IF NOT EXISTS third_role TEXT,
     ADD COLUMN IF NOT EXISTS avoided_role TEXT DEFAULT 'None'
     """)
 
@@ -331,10 +332,15 @@ def calculate_overall_from_selected_roles(player):
     fill_rating = round(sum(ratings.values()) / len(ratings))
     selected = [fill_rating if role == "Fill" else ratings[role]
                 for role in (player["primary_role"], player["secondary_role"])]
-    return round(sum(selected) / len(selected))
+    third = player.get("third_role")
+    if not third:
+        # Keep the existing two-role Elo until registration is complete.
+        return round(sum(selected) / len(selected))
+    backup = fill_rating if third == "Fill" else ratings[third]
+    return round((5 * selected[0] + 4 * selected[1] + backup) / 10)
 
 
-def save_player(discord_id, name, rank, rating, primary_role, secondary_role, avoided_role="None"):
+def save_player(discord_id, name, rank, rating, primary_role, secondary_role, avoided_role="None", *, third_role=None):
     """Save signup preferences and overall rating atomically, returning (created, overall)."""
     role_ratings = make_role_ratings(rating, primary_role, secondary_role)
     roles = ("Top", "Jungle", "Mid", "ADC", "Support")
@@ -371,8 +377,12 @@ def save_player(discord_id, name, rank, rating, primary_role, secondary_role, av
             role_ratings = dict(zip(roles, saved_ratings))
 
         overall = calculate_overall_from_selected_roles({
-            "role_ratings": role_ratings, "primary_role": primary_role, "secondary_role": secondary_role
+            "role_ratings": role_ratings, "primary_role": primary_role, "secondary_role": secondary_role,
+            "third_role": third_role,
         })
+        if third_role is not None:
+            cursor.execute("UPDATE players SET third_role = %s, avoided_role = 'None' WHERE discord_id = %s",
+                           (third_role, discord_id))
         cursor.execute("UPDATE players SET rating = %s WHERE discord_id = %s", (overall, discord_id))
     return created, overall
 
@@ -399,6 +409,7 @@ def row_to_player(row):
         "primary_role": row[9],
         "secondary_role": row[10],
         "avoided_role": row[11] or "None",
+        "third_role": row[17] if len(row) > 17 else None,
         "wins": row[12],
         "losses": row[13],
         "streak": row[14] if len(row) > 14 and row[14] is not None else 0,
@@ -414,7 +425,7 @@ def get_player(discord_id, *, transaction=None):
     cursor.execute("""
     SELECT discord_id, name, rank, rating,
            top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
-           primary_role, secondary_role, avoided_role, wins, losses, streak, season_rating_change, coins
+           primary_role, secondary_role, avoided_role, wins, losses, streak, season_rating_change, coins, third_role
     FROM players
     WHERE discord_id = %s
     """, (discord_id,))

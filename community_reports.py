@@ -430,7 +430,7 @@ def build(data, cfg, page=0, days=0, sid="", option="", now=None, names=None):
             )
     elif page == 5:
         if len(players) >= minimum:
-            for i, label in enumerate(("Primary", "Secondary", "Avoided"), 3):
+            for i, label in enumerate(("Primary", "Secondary", "Third"), 3):
                 dist = Counter(normalized_preference(p[i]) or "None" for p in players)
                 roles = {k: dist[k] for k in ROLES}
                 add(
@@ -454,7 +454,7 @@ def build(data, cfg, page=0, days=0, sid="", option="", now=None, names=None):
                 f"{sum(outcomes.values())} recorded choices",
                 " • ".join(
                     f"{k} {pct(outcomes[k], sum(outcomes.values()))}"
-                    for k in ["Primary", "Secondary", "Fill", "Off-role"]
+                    for k in ["Primary", "Secondary", "Third", "Fill", "Off-role"]
                 ),
             )
     elif page == 6:

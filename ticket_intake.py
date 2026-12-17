@@ -148,7 +148,7 @@ def mark_source(conn, ticket, message_id, *, deleted):
 def intake_display(ticket, player):
     with connect() as conn:
         ensure_intake(conn, ticket.id)
-        preferences = json.dumps([player.get(role) for role in ("primary_role", "secondary_role", "avoided_role")]) if player else None
+        preferences = json.dumps([player.get(role) for role in ("primary_role", "secondary_role", "third_role")]) if player else None
         conn.execute("""UPDATE ticket_intake SET preferences = %s, revision = revision + 1
                         WHERE ticket_id = %s AND preferences IS DISTINCT FROM %s""",
                      (preferences, ticket.id, preferences))

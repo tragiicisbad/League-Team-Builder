@@ -193,23 +193,10 @@ BASE_RATING_CHANGE = 30
 MIN_RATING_CHANGE = 30
 MAX_RATING_CHANGE = 50
 MIN_LEADERBOARD_GAMES = 5
-HIGH_RATING_FORCE_FILL_THRESHOLD = 2600
 MAX_LANE_RATING_DIFF = 400
-LANE_OVER_CAP_MULTIPLIER = 30
-LANE_TOTAL_DIFF_MULTIPLIER = 1
-ROLE_PENALTY_MULTIPLIER = 2
-TEAM_RATING_DIFF_MULTIPLIER = 1
 EDIT_RATING_MIN = 0
 EDIT_RATING_MAX = 4800
 EDIT_RATING_STEP = 200
-AVOIDED_ROLE_PENALTY = 8000
-SECONDARY_ROLE_PENALTY = 50
-FILL_PREFERENCE_ROLE_PENALTY = 125
-OFF_ROLE_PENALTY = 900
-FLEX_SECONDARY_ROLE_PENALTY = 25
-FLEX_FILL_PREFERENCE_ROLE_PENALTY = 75
-FLEX_OFF_ROLE_PENALTY = 450
-
 QUEUE_ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support", "Fill"]
 QUEUE_ROLE_BY_SELECTION = {
     "Top": "Top",
@@ -288,6 +275,12 @@ def rank_emoji(rank):
 
 
 def role_emoji(role):
+    if role == "Fill":
+        client = globals().get("bot")
+        guild = client.get_guild(1515283503657259108) if client else None
+        for emoji in getattr(guild, "emojis", ()):
+            if emoji.name.lower() in {"fill", "autofill", "role_fill", "fill_role"} and emoji.is_usable():
+                return str(emoji)
     return ROLE_EMOJIS.get(role, "")
 
 
@@ -617,7 +610,7 @@ def build_edit_ratings_embed(member, player):
         value=(
             f"Primary: {role_emoji(player['primary_role'])} **{role_display_name(player['primary_role'])}**\n"
             f"Secondary: {role_emoji(player['secondary_role'])} **{role_display_name(player['secondary_role'])}**\n"
-            f"Avoid: **{avoid_role_display(player.get('avoided_role', 'None'))}**"
+            f"Third: **{player.get('third_role') or 'Choose at JOIN'}**"
         ),
         inline=False
     )
@@ -649,7 +642,7 @@ def update_player_avoided_role_manual(discord_id, avoided_role, *, transaction=N
     return rows_changed > 0
 
 
-def update_player_role_preferences_manual(discord_id, primary_role, secondary_role, avoided_role, *, transaction=None):
+def update_player_role_preferences_manual(discord_id, primary_role, secondary_role, third_role, *, transaction=None):
     """
     Updates only role preferences.
     Does NOT reset rank, overall rating, role ratings, wins, losses, or match history.
@@ -661,9 +654,10 @@ def update_player_role_preferences_manual(discord_id, primary_role, secondary_ro
         UPDATE players
         SET primary_role = %s,
             secondary_role = %s,
-            avoided_role = %s
+            third_role = %s,
+            avoided_role = 'None'
         WHERE discord_id = %s
-    """, (primary_role, secondary_role, avoided_role, discord_id))
+    """, (primary_role, secondary_role, third_role, discord_id))
 
     rows_changed = cursor.rowcount
     if transaction is None:
@@ -777,12 +771,12 @@ def convert_all_players_to_new_rating_scale():
     cursor = conn.cursor()
 
     cursor.execute("""
-        SELECT discord_id, top_rating, jungle_rating, mid_rating, adc_rating, support_rating, primary_role, secondary_role
+        SELECT discord_id, top_rating, jungle_rating, mid_rating, adc_rating, support_rating, primary_role, secondary_role, third_role
         FROM players
     """)
     players = cursor.fetchall()
 
-    for discord_id, top, jungle, mid, adc, support, primary_role, secondary_role in players:
+    for discord_id, top, jungle, mid, adc, support, primary_role, secondary_role, third_role in players:
         new_role_ratings = {
             "Top": convert_old_rating_to_new_scale(top),
             "Jungle": convert_old_rating_to_new_scale(jungle),
@@ -791,12 +785,9 @@ def convert_all_players_to_new_rating_scale():
             "Support": convert_old_rating_to_new_scale(support)
         }
 
-        def selected_rating(role):
-            if role == "Fill":
-                return round(sum(new_role_ratings.values()) / len(new_role_ratings))
-            return new_role_ratings[role]
-
-        new_rating = round((selected_rating(primary_role) + selected_rating(secondary_role)) / 2)
+        new_rating = calculate_overall_from_selected_roles(dict(
+            role_ratings=new_role_ratings, primary_role=primary_role,
+            secondary_role=secondary_role, third_role=third_role))
         new_rank = rank_for_rating(new_rating)
 
         cursor.execute("""
@@ -957,7 +948,7 @@ def find_player_for_removal(raw_target):
     cursor.execute("""
         SELECT discord_id, name, rank, rating,
                top_rating, jungle_rating, mid_rating, adc_rating, support_rating,
-               primary_role, secondary_role, avoided_role, wins, losses, streak, season_rating_change, coins
+               primary_role, secondary_role, avoided_role, wins, losses, streak, season_rating_change, coins, third_role
         FROM players
         WHERE LOWER(name) = LOWER(%s)
     """, (target,))
@@ -983,6 +974,7 @@ def find_player_for_removal(raw_target):
         "primary_role": row[9],
         "secondary_role": row[10],
         "avoided_role": row[11] or "None",
+        "third_role": row[17] if len(row) > 17 else None,
         "wins": row[12],
         "losses": row[13],
         "streak": row[14] if row[14] is not None else 0,
@@ -1001,7 +993,9 @@ def refresh_player_in_queues(discord_id):
     if not player:
         return
 
-    adjusted_player = apply_high_rating_fill_rule(player)
+    if (globals().get("queue_locked") or globals().get("ready_check") or globals().get("captain_draft")) and discord_id in player_queue:
+        return
+    adjusted_player = queue_profile(player)
     if active_queue_type == "mayram":
         adjusted_player = dict(adjusted_player, **mayram_ratings.get_rating(discord_id))
 
@@ -1110,114 +1104,25 @@ def matchmaking_rating(player):
         return player.get("rating", 0)
 
 
-def apply_high_rating_fill_rule(player):
-    """
-    Queue-only rule:
-    If a player's overall rating is 2600+, their secondary queue role is treated as Fill.
-
-    This does not overwrite the saved signup preference in the database.
-    It only changes how they appear in queue and how matchmaking assigns roles.
-    """
-    adjusted_player = player.copy()
-    adjusted_player["role_ratings"] = player["role_ratings"].copy()
-
-    if matchmaking_rating(player) >= HIGH_RATING_FORCE_FILL_THRESHOLD:
-        adjusted_player["community_secondary"] = player.get("secondary_role")
-        adjusted_player["secondary_role"] = "Fill"
-        adjusted_player["forced_fill_secondary"] = True
-    else:
-        adjusted_player["forced_fill_secondary"] = False
-
-    return adjusted_player
-
-
-def get_top_two_players(players):
-    """
-    Returns the two highest-rated players in the queue.
-    """
-    sorted_players = sorted(
-        players,
-        key=lambda player: matchmaking_rating(player),
-        reverse=True
-    )
-
-    if len(sorted_players) < 2:
-        return None, None
-
-    return sorted_players[0], sorted_players[1]
-
-
-def shared_top_two_role(highest_player, second_highest_player):
-    """
-    Chooses the role the top two players should directly face each other on.
-
-    Priority:
-    1. A shared preferred role if possible.
-    2. The second-highest player's preferred role, so the highest-rated player is
-       the one more likely to be filled into that matchup.
-    3. Any non-avoided role for both players.
-    4. Top as a final fallback.
-    """
-    if highest_player is None or second_highest_player is None:
-        return None
-
-    preferred_highest = [
-        highest_player.get("primary_role"),
-        highest_player.get("secondary_role")
-    ]
-
-    preferred_second = [
-        second_highest_player.get("primary_role"),
-        second_highest_player.get("secondary_role")
-    ]
-
-    for role in preferred_highest:
-        if role in ROLES and role in preferred_second:
-            return role
-
-    # If there is no shared preferred role, use the second-highest player's
-    # preferred role. This makes the highest-rated player fill into the direct
-    # matchup instead of forcing the second-highest off-role.
-    for role in preferred_second:
-        if role in ROLES:
-            return role
-
-    highest_avoid = highest_player.get("avoided_role", "None")
-    second_avoid = second_highest_player.get("avoided_role", "None")
-
-    for role in ROLES:
-        if role != highest_avoid and role != second_avoid:
-            return role
-
-    return "Top"
+def queue_profile(player):
+    return dict(player, rating=matchmaking_rating(player), avoided_role="None")
 
 
 def clean_player_line(player, solo=""):
     name = discord.utils.escape_markdown(" ".join(str(player["name"]).split())[:40])
     if active_queue_type == "mayram":
         return f"🔥 **{name}** — **{player['rating']} Mayrams MMR**"
-    """
-    Compact queue line to prevent Discord embeds from cutting off around 7-8 players.
-    Format:
-    RankEmoji Name — Primary/Secondary — Rating — Avoid
-    """
-    avoided_role = player.get("avoided_role", "None")
-
-    avoid_text = ""
-    if avoided_role != "None":
-        avoid_text = f" • Avoid {role_emoji(avoided_role)}"
-
+    third = player.get("third_role")
+    third_text = "/" + role_emoji(third) if third else " · Choose third"
+    if player.get("emergency_fill"):
+        third_text += " · Volunteer"
     current_overall = calculate_overall_from_selected_roles(player)
     current_rank = rank_for_rating(current_overall)
 
-    forced_fill_text = ""
-    if player.get("forced_fill_secondary"):
-        forced_fill_text = " • 2600+ Fill"
-
     return (
         f"{rank_emoji(current_rank)} **{name}** — "
-        f"{role_emoji(player['primary_role'])}/{role_emoji(player['secondary_role'])} — "
-        f"**{current_overall}**{solo}{avoid_text}{forced_fill_text}"
+        f"{role_emoji(player['primary_role'])}/{role_emoji(player['secondary_role'])}{third_text} — "
+        f"**{current_overall}**{solo}"
     )
 
 
@@ -1228,13 +1133,12 @@ def clean_waitlist_line(index, player):
 def clean_assigned_line(player, solo=""):
     role = player["assigned_role"]
     rating = role_rating(player, role)
-    warning = " ⚠️ avoided" if player.get("avoided_role") == role else ""
-    external = solo.removeprefix(" — ") or "N/A"
-    return (
-        f"{role_emoji(role)} **{role}**{warning}\n"
-        f"{match_ready.player_label(player)}\n"
-        f"{rank_emoji(rank_for_rating(rating))} **{rating:,}** • {external}"
-    )
+    from three_roles import bonus
+    warning = " · Emergency Fill +20" if bonus(player) else ""
+    external = solo.removeprefix(" — ").removeprefix(" - ")
+    link = f" — {external}" if external and external != "N/A" else ""
+    return (f"{role_emoji(role)} **{role}** · {match_ready.player_label(player)} · "
+            f"{rank_emoji(rank_for_rating(rating))} **{rating:,}**{link}{warning}")
 
 
 def find_player_by_swap_arg(arg, *, other=None):
@@ -1322,7 +1226,7 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None, 
             name="Balance Statistics",
             value=(
                 f"Team Difference **{abs(totals[0] - totals[1]):,}** • Lane Difference **{int(lane_diff):,}**\n"
-                f"Largest Gap **{int(largest):,} / {MAX_LANE_RATING_DIFF:,}** • "
+                f"Largest Gap **{int(largest):,} / {teams[0][0].get('lane_cap', MAX_LANE_RATING_DIFF):,}** • "
                 f"Over-Cap Lanes **{', '.join(over_cap) or 'None'}**"
             ),
             inline=False,
@@ -1571,8 +1475,7 @@ def prepare_queue_player(user_id, player, member):
     First 10 players go into the active queue.
     Any player after 10 automatically goes to the waitlist.
 
-    Players with 2600+ overall rating are treated as Fill for their secondary role
-    while they are in queue.
+    Role choices remain locked for a ready check and its match.
     """
     if globals().get("other_game") and queue_commands.in_game(other_game, user_id):
         raise ValueError(queue_commands.ACTIVE_GAME_NOTICE)
@@ -1583,7 +1486,10 @@ def prepare_queue_player(user_id, player, member):
     reason = penalties.restriction(user_id) or queue_eligibility(player)
     if reason:
         raise ValueError(reason)
-    player = apply_high_rating_fill_rule(player)
+    import three_roles
+    if active_queue_type != "mayram" and not three_roles.registered(player):
+        raise ValueError("Select three different roles in your profile or press JOIN in Discord.")
+    player = queue_profile(player)
     if active_queue_type == "mayram":
         player = dict(player, **mayram_ratings.get_rating(user_id))
 
@@ -1651,6 +1557,9 @@ def build_queue_embed(ranks=None):
     embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game #{globals().get('game_number', 1)}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
+    if coverage_blocked():
+        embed.description += ("\n**Waiting for a valid lineup** · Everyone keeps priority. "
+                              "More players can join, or volunteer with Emergency Fill for +20 coins.")
     roster = []
     for n, (uid, player) in enumerate(player_queue.items(), 1):
         solo = ranks.get(uid, " — N/A") if ranks is not None else ""
@@ -1667,7 +1576,7 @@ def build_queue_embed(ranks=None):
     if len(waiting) > len(lines):
         lines.append(f"+ {len(waiting)-len(lines)} more in order")
     embed.add_field(name=f"Waitlist · {len(waiting)}", value="\n".join(lines) or "No players waiting.")
-    embed.set_footer(text="Select JOIN on the signup post. At ten, everyone confirms within five minutes. "
+    embed.set_footer(text="Select JOIN on the signup post. Once ten fit, everyone confirms within five minutes. "
                           "Confirmed players keep priority after a timeout. Activity resets the one-hour idle timer.")
     return embed
 
@@ -1699,7 +1608,8 @@ def fill_queue_with_test_players():
         if uid in player_queue or uid in waitlist_queue:
             continue
 
-        player_queue[uid] = dict(player, discord_id=uid, test_player=True)
+        third = next(r for r in ROLES if r not in (player["primary_role"], player["secondary_role"]))
+        player_queue[uid] = dict(player, discord_id=uid, test_player=True, third_role=third)
         added += 1
 
     if added:
@@ -1963,11 +1873,21 @@ async def queue_control_error(i, error):
         logging.warning("Queue control response expired")
 
 
+blocked_signup = None
+
+
+def coverage_blocked():
+    return (not ready_check and not queue_locked and not captain_draft and blocked_signup is not None
+            and blocked_signup == signup_sync.version())
+
+
 class QueueTeamsView(discord.ui.View):
     primary_row = True
 
-    def __init__(self):
+    def __init__(self, *, volunteer=False):
         super().__init__(timeout=None)
+        if not volunteer:
+            self.remove_item(self.volunteer)
 
     async def interaction_check(self, interaction):
         if (queue_snapshot_restored and interaction.message.id == queue_message_id
@@ -1990,6 +1910,12 @@ class QueueTeamsView(discord.ui.View):
             if join:
                 mode = active_queue_type
                 player = await asyncio.to_thread(get_player, uid)
+                import three_roles, role_prompts
+                if player and mode != "mayram" and not three_roles.registered(player):
+                    if player["primary_role"] == player["secondary_role"]:
+                        return await i.followup.send("Use /changeroles to select three different roles.", ephemeral=True)
+                    prompt = role_prompts.ThirdRole(signup_sync.app, uid, player)
+                    return await i.followup.send(prompt.prompt(), view=prompt, ephemeral=True)
                 if player:
                     player = await asyncio.to_thread(prepare_queue_player, uid, player, i.user)
                 if mode != active_queue_type or not bot.is_ready() or i.message.id != queue_message_id or i.channel_id != queue_channel_id:
@@ -2031,6 +1957,18 @@ class QueueTeamsView(discord.ui.View):
     async def leave(self, i, button):
         await self.change(i, False)
 
+    @discord.ui.button(label="Emergency Fill", custom_id="pcl:queue:volunteer", row=0)
+    async def volunteer(self, i, button):
+        import role_prompts, three_roles
+        player = player_queue.get(i.user.id)
+        if not coverage_blocked() or not player or len(three_roles.allowed(player)) != 3:
+            return await i.response.send_message("Available to registered players when a full queue cannot start.", ephemeral=True)
+        await i.response.send_message(
+            "**Volunteer for this game?**\nAllow all five roles for this queue only. "
+            "Earn 20 coins if you play outside your three roles and the result is recorded. "
+            "You can decline without losing your place.",
+            ephemeral=True, view=role_prompts.Volunteer(signup_sync.app, i.user.id))
+
     @discord.ui.button(label="Generate Teams", style=discord.ButtonStyle.success, custom_id="queue_generate_teams", row=1)
     async def generate_teams(self, interaction: discord.Interaction, button: discord.ui.Button):
         await run_command_from_button(interaction, "teams")
@@ -2068,6 +2006,9 @@ def captain_eligibility_order(ratings):
 
 def captain_player_line(uid, player):
     label = player["name"] if player.get("test_player") else f"<@{uid}>"
+    if player.get("third_role"):
+        label += " " + " / ".join(role_emoji(player[k]) for k in ("primary_role", "secondary_role", "third_role"))
+        return label
     return f"{label} {role_emoji(player.get('primary_role', 'Fill'))} / {role_emoji(player.get('secondary_role', 'Fill'))}"
 
 
@@ -2097,17 +2038,28 @@ class CaptainRoleView(pcl_ui.View):
     def embed(self):
         draft, side = self.draft, self.side
         embed = discord.Embed(title=f"{'Blue' if side == 0 else 'Red'} Team - Assign Roles", color=QUEUE_THEMES['captains'][1])
-        embed.description = "\n".join(f"{role_display_name(role)}: " + (captain_player_line(draft.assignments[side][role],draft.roster[draft.assignments[side][role]]) if role in draft.assignments[side] else "Not assigned") for role in ROLES)
-        embed.set_footer(text="Emojis: primary / secondary. Confirm your team on the shared draft message when finished.")
+        lines = []
+        fixed = draft.fixed_roles(side)
+        for role in ROLES:
+            uid = draft.assignments[side].get(role)
+            player = (captain_player_line(uid, draft.roster[uid]) if uid is not None else "Choose below")
+            suffix = " · **Locked**" if role in fixed else ""
+            lines.append(f"{role_display_name(role)} · {player}{suffix}")
+        embed.description = "\n".join(lines)
+        embed.set_footer(text="Locked roles have only one valid player. Confirm your team on the shared draft.")
         return embed
 
     def refresh_controls(self):
         self.clear_items()
         draft, side = self.draft, self.side
+        fixed = draft.fixed_roles(side)
         for index,role in enumerate(ROLES):
+            if role in fixed:
+                continue
             select = discord.ui.Select(placeholder=f"Assign {role_display_name(role)}",
                                        options=[draft.draft_player_option(uid, show_preferences=True)
-                                                for uid in draft.teams[side]], row=index)
+                                                for uid in draft.teams[side] if draft.can_assign(side, role, uid)], row=index)
+            select.lane = role
             for option in select.options:
                 option.default = draft.assignments[side].get(role) == int(option.value)
             async def assign(interaction, role=role):
@@ -2118,10 +2070,18 @@ class CaptainRoleView(pcl_ui.View):
                 if uid not in draft.teams[side]:
                     await interaction.followup.send("Choose a player on your own team.",ephemeral=True)
                     return
+                if not draft.can_assign(side, role, uid):
+                    return await interaction.followup.send("That assignment cannot complete the lineup.", ephemeral=True)
                 if draft.assignments[side].get(role) == uid:
                     return await interaction.followup.send("Already assigned. Reopen Assign Roles to refresh.", ephemeral=True)
                 draft.assignments[side] = {r:p for r,p in draft.assignments[side].items() if p != uid}
                 draft.assignments[side][role] = uid
+                if draft.guaranteed():
+                    import three_roles
+                    if not three_roles.possible(draft.roster, draft.teams, draft.assignments):
+                        # Keep the new assignment and release incompatible earlier choices.
+                        draft.assignments[side] = {role: uid}
+                draft.complete_forced(side)
                 draft.confirmed[side] = False
                 await draft.publish(interaction, "Captains: assign roles, then each confirm your team below.",
                                     private=self)
@@ -2158,6 +2118,31 @@ class CaptainDraftView(pcl_ui.View):
         self.interrupted = False
         self.editors = {}
         self.role_controls = ()
+
+    def guaranteed(self):
+        return any("third_role" in p for p in self.roster.values())
+
+    def can_assign(self, side, role, uid):
+        import three_roles
+        locks = [{}, {}]
+        locks[side][role] = uid
+        return not self.guaranteed() or three_roles.possible(self.roster, self.teams, locks)
+
+    def fixed_roles(self, side):
+        if not self.guaranteed() or len(self.teams[side]) != 5:
+            return {}
+        import draft_roles
+        return draft_roles.unique(self, side, {})
+
+    def complete_forced(self, side):
+        if self.guaranteed() and len(self.teams[side]) == 5:
+            import draft_roles
+            self.assignments[side].update(draft_roles.unique(self, side, self.assignments[side]))
+
+    def chart_attachment(self):
+        if self.guaranteed() and self.started and self.turn < len(self.order):
+            import draft_roles
+            return draft_roles.attachment(self)
 
     def auction_current(self):
         return captain_draft is self and not queue_locked and set(player_queue) == set(self.roster)
@@ -2284,7 +2269,7 @@ class CaptainDraftView(pcl_ui.View):
             button.disabled = self.confirmed[side] or len(self.assignments[side]) != 5
             button.label = ("Blue", "Red")[side] + (": Confirmed" if self.confirmed[side] else ": Confirm Team")
 
-    async def publish(self, interaction, content, *, private=None):
+    async def publish(self, interaction, content, *, private=None, public=False):
         embed = await self.embed()
         if captain_draft is not self or self.is_finished() or queue_locked or set(player_queue) != set(self.roster):
             raise RuntimeError("Draft superseded")
@@ -2299,7 +2284,7 @@ class CaptainDraftView(pcl_ui.View):
                 self.refresh_controls()
             payload = pcl_ui.card(split=True, content=content, embed=embed, view=self, edit=True,
                                   allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
-            if private is None:
+            if private is None and not public:
                 await interaction.edit_original_response(**payload)
             else:
                 await self.message.edit(**payload)
@@ -2310,7 +2295,8 @@ class CaptainDraftView(pcl_ui.View):
             # The public assignment is committed. A private refresh failure
             # must never roll it back or let a stale menu change it silently.
             try:
-                for role, select in zip(ROLES, private.children):
+                for select in private.children:
+                    role = select.lane
                     for option in select.options:
                         option.default = self.assignments[private.side].get(role) == int(option.value)
                 await interaction.edit_original_response(**pcl_ui.card(private.embed(), private, edit=True))
@@ -2390,6 +2376,12 @@ class CaptainDraftView(pcl_ui.View):
             player = self.roster[uid]
             primary = role_display_name(player.get("primary_role", "Fill"))
             secondary = role_display_name(player.get("secondary_role", "Fill"))
+            if self.guaranteed():
+                third = role_display_name(player["third_role"])
+                description += f" · {primary} / {secondary} / {third}"
+                if player.get("emergency_fill"):
+                    description += " · Volunteer"
+                return discord.SelectOption(label=name[:100], value=str(uid), description=description[:100], emoji=emoji)
             avoided = role_display_name(player.get("avoided_role") or "None")
             description += f" • Primary: {primary} | Secondary: {secondary} | Avoid: {avoided}"
         return discord.SelectOption(label=name[:100], value=str(uid), description=description[:100], emoji=emoji)
@@ -2410,7 +2402,11 @@ class CaptainDraftView(pcl_ui.View):
         if self.started and self.turn == len(self.order) and not remaining:
             self.role_controls = []
             for side in (0,1):
+                self.complete_forced(side)
                 button = discord.ui.Button(label=f"{'Blue' if side == 0 else 'Red'} Captain: Assign Roles",style=discord.ButtonStyle.primary if side == 0 else discord.ButtonStyle.danger,row=0)
+                if len(self.fixed_roles(side)) == 5:
+                    button.disabled = True
+                    button.label = ("Blue", "Red")[side] + ": All roles locked"
                 async def open_roles(interaction, side=side):
                     if interaction.user.id != self.captains[side] and not (queue_test_mode and is_admin_member(interaction.user)):
                         await interaction.followup.send("Only this team's captain can open its role menu.",ephemeral=True); return
@@ -2453,6 +2449,9 @@ class CaptainDraftView(pcl_ui.View):
         elif not self.started:
             self.add_setup_controls()
         elif remaining and self.turn < len(self.order):
+            if self.guaranteed():
+                import draft_roles
+                return draft_roles.controls(self, lambda member: queue_test_mode and is_admin_member(member))
             turn = self.turn
             options = [self.draft_player_option(uid) for uid in remaining]
             labels = [option.label for option in options]
@@ -2593,7 +2592,11 @@ class CaptainDraftView(pcl_ui.View):
             logging.warning("Could not load approved Captains Draft OP.GG links", exc_info=True)
             profiles = {}
         embed = self.render_draft_embed(profiles)
-        return embed if len(embed) <= 6000 else self.render_draft_embed(profiles, compact=True)
+        if len(embed) > 6000:
+            embed = self.render_draft_embed(profiles, compact=True)
+            if len(embed) > 6000:
+                embed = self.render_draft_embed({}, compact=True)
+        return embed
 
     def draft_player_line(self, uid, profiles, *, side=None, compact=False):
         name, rank, _ = self.available_player_display(uid)
@@ -2607,10 +2610,16 @@ class CaptainDraftView(pcl_ui.View):
             # Keep preferences visible even when long profile links force compact rows.
             display = role_display_name if compact else role_emoji
             suffix += f" ({display(player.get('primary_role', 'Fill'))} / {display(player.get('secondary_role', 'Fill'))})"
+            if player.get("third_role"):
+                suffix = suffix[:-1] + f" / {display(player['third_role'])})"
+                if player.get("emergency_fill"):
+                    suffix += " · Fill"
         if side is not None:
             for role, assigned in self.assignments[side].items():
                 if assigned == uid:
                     suffix += f" - {role_display_name(role)}"
+                    if role in self.fixed_roles(side):
+                        suffix += " (locked)"
                     break
         # Budget each row in the compact layout to fit ten maximum-length links.
         limit = max(2, min(96, 550 - 2 * len(bold) - len(suffix))) if compact else 96
@@ -2693,8 +2702,11 @@ class CaptainDraftView(pcl_ui.View):
                 self.draft_player_line(replacement, profiles) if replacement is not None else
                 "No eligible replacements remain."
             ))
+        if self.started and self.turn < len(self.order) and self.guaranteed():
+            import draft_roles
+            embed.add_field(name="Available by role", value=draft_roles.chart(self), inline=False)
         footer = "Both captains must confirm before the match starts."
-        embed.set_footer(text=footer if compact else f"PCL rank • Solo/Duo (OP.GG) • Primary / secondary • Assigned role. {footer}")
+        embed.set_footer(text=footer if compact else f"PCL rank • Solo/Duo (OP.GG) • Primary / secondary / third • Assigned role. {footer}")
         return embed
 
     async def on_timeout(self):
@@ -2717,6 +2729,10 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
             or len(player_queue) != MAX_QUEUE_SIZE):
         return
     if not queue_test_mode and (confirmed_ids is None or set(player_queue) != confirmed_ids):
+        return
+    import three_roles
+    if any("third_role" in p for p in player_queue.values()) and not three_roles.possible(player_queue):
+        await channel.send("Waiting for two complete teams. Check your three roles on the queue panel.")
         return
     draft = CaptainDraftView(channel)
     captain_draft = draft
@@ -3399,6 +3415,9 @@ async def start_ready_check(channel):
     channel = bot.get_channel(queue_channel_id)
     if not channel or not bot.is_ready() or (riot.enabled() and riot.pending_game()):
         return
+    global blocked_signup
+    if blocked_signup is not None and blocked_signup == signup_sync.version():
+        return
     roster, panel, mode = tuple(player_queue.items()), queue_message_id, active_queue_type
     invalid = await asyncio.to_thread(lambda: [uid for uid, p in roster if not promotion_eligible(uid, p)])
     if (ready_check or queue_locked or queue_test_mode or captain_draft or panel != queue_message_id
@@ -3410,6 +3429,33 @@ async def start_ready_check(channel):
         refill_active_queue_from_waitlist()
         await update_queue_message()
         return
+    if active_queue_type != "mayram":
+        import three_roles
+        version = signup_sync.version()
+        pool = {**player_queue, **waitlist_queue}
+        selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
+        if (version != signup_sync.version() or ready_check or captain_draft or queue_locked
+                or not bot.is_ready()):
+            return
+        if not selected:
+            blocked_signup = version
+            signup_sync.verified = None
+            await signup_sync.sync()
+            return
+        blocked_signup = None
+        if selected != tuple(player_queue):
+            player_queue.clear()
+            player_queue.update((uid, pool[uid]) for uid in selected)
+            waitlist_queue.clear()
+            for uid, p in pool.items():
+                if uid not in player_queue:
+                    waiting = dict(p)
+                    waiting.pop("emergency_fill", None)
+                    waitlist_queue[uid] = waiting
+            if not await signup_sync.sync() or tuple(player_queue) != selected:
+                return
+            # Recheck promoted players before any ready timer starts.
+            return await start_ready_check(channel)
     check = dict(id=uuid4().hex, channel=channel.id, guild=channel.guild.id, mode=active_queue_type, panel=queue_message_id,
                  game_number=globals().get("game_number", 1),
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
@@ -3947,7 +3993,7 @@ class BettingView(pcl_ui.View):
 signup_locks = WeakValueDictionary()
 
 
-async def save_signup_preferences(member, primary, secondary, avoided, *, can_continue=None):
+async def save_signup_preferences(member, primary, secondary, third, *, can_continue=None, expected=None):
     # Serialize signup writes and their Discord side effects for this player.
     lock = signup_locks.setdefault(member.id, asyncio.Lock())
     async with lock:
@@ -3956,9 +4002,16 @@ async def save_signup_preferences(member, primary, secondary, avoided, *, can_co
             return None
         if awaiting_return(member.id, member):
             return None
+        import three_roles
+        if expected is not None:
+            existing = get_player(member.id)
+            if not existing or three_roles.preferences(existing) != expected:
+                return None
+        if not three_roles.registered(dict(zip(three_roles.KEYS, (primary, secondary, third)))):
+            raise ValueError("Choose three different roles.")
         created, overall = save_player(
             member.id, member.display_name, "Iron IV", RANK_RATINGS["Iron IV"],
-            primary, secondary, avoided,
+            primary, secondary, third_role=third,
         )
         if created and getattr(member, "guild", None):
             import staff_audit
@@ -3981,6 +4034,16 @@ class SignupView(pcl_ui.View):
         self.test_check = test_check
         self.signup_data = dict(initial or {})
         self.save_lock = asyncio.Lock()
+        self.refresh_choices()
+
+    def refresh_choices(self):
+        for menu, key in zip(self.children, ("primary_role", "secondary_role", "third_role")):
+            for option in menu.options:
+                option.default = self.signup_data.get(key) == option.value
+                if option.value == "Fill":
+                    option.emoji = role_option("Fill", "All roles").emoji
+        self.save_choices.disabled = len({self.signup_data.get(k) for k in
+            ("primary_role", "secondary_role", "third_role")} - {None}) != 3
 
     async def interaction_check(self, interaction):
         if interaction.user.id != self.player_id:
@@ -4001,7 +4064,11 @@ class SignupView(pcl_ui.View):
 
         primary_role = data["primary_role"]
         secondary_role = data["secondary_role"]
-        avoided_role = data.get("avoided_role", "None")
+        third_role = data.get("third_role")
+        if not third_role:
+            return await interaction.response.send_message("Choose your third role or Fill to finish.", ephemeral=True)
+        if third_role in (primary_role, secondary_role):
+            return await interaction.response.send_message("Choose three different roles.", ephemeral=True)
         if primary_role == secondary_role:
             await interaction.response.send_message(
                 "Your primary and secondary role cannot be the same. Please choose a different secondary role.",
@@ -4012,11 +4079,11 @@ class SignupView(pcl_ui.View):
         async with self.save_lock:
             await interaction.response.defer(thinking=True, ephemeral=True)
             if self.test_save is not None:
-                await self.test_save(interaction, primary_role, secondary_role, avoided_role)
+                await self.test_save(interaction, primary_role, secondary_role, third_role)
                 return
             try:
                 result = await save_signup_preferences(
-                    interaction.user, primary_role, secondary_role, avoided_role, can_continue=self.can_continue
+                    interaction.user, primary_role, secondary_role, third_role, can_continue=self.can_continue
                 )
                 if result is None:
                     await interaction.followup.send("This ticket signup menu is no longer active.", ephemeral=True)
@@ -4029,7 +4096,7 @@ class SignupView(pcl_ui.View):
 
         summary = "Signup complete. Your queue roles were saved." if created else "Queue roles updated."
         details = (
-            "Staff will set your ratings. Players with 2600+ overall rating have their secondary queue role treated as Fill."
+            "Staff will set your ratings."
             if created else f"Overall Rating: **{overall}** ({rank_emoji(rank_for_rating(overall))} **{rank_for_rating(overall)}**)"
         )
         queue_role_text = (
@@ -4040,204 +4107,43 @@ class SignupView(pcl_ui.View):
             f"{summary}\n\n"
             f"Primary: {role_emoji(primary_role)} **{role_display_name(primary_role)}**\n"
             f"Secondary: {role_emoji(secondary_role)} **{role_display_name(secondary_role)}**\n"
-            f"Avoid: **{avoid_role_display(avoided_role)}**\n\n"
+            f"Third: **{role_display_name(third_role)}**\n\n"
             f"{details}\n{queue_role_text}",
             ephemeral=True,
         )
 
-    @discord.ui.select(
-        placeholder="Select your primary queue role",
-        options=[
-            role_option("Top", "Primary solo lane"),
-            role_option("Jungle", "Primary jungle"),
-            role_option("Mid", "Primary mid lane"),
-            role_option("ADC", "Primary bot lane"),
-            role_option("Support", "Primary support"),
-            role_option("Fill", "Comfortable filling")
-        ]
-    )
-    async def primary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.signup_data["primary_role"] = select.values[0]
+    async def choose(self, i, key, value):
+        for other in ("primary_role", "secondary_role", "third_role"):
+            if other != key and self.signup_data.get(other) == value:
+                self.signup_data[other] = self.signup_data.get(key)
+                break
+        self.signup_data[key] = value
+        self.refresh_choices()
+        await i.response.edit_message(view=self)
 
-        if self.signup_data.get("secondary_role") == select.values[0]:
-            await interaction.response.send_message(
-                "Primary role saved, but it matches your secondary role. Please choose a different secondary role.",
-                ephemeral=True
-            )
-            return
+    @discord.ui.select(row=0, placeholder="1 · Primary role",
+                       options=[role_option(r, "Primary") for r in (*ROLES, "Fill")])
+    async def primary_select(self, i, select):
+        await self.choose(i, "primary_role", select.values[0])
 
-        await self.try_save_signup(
-            interaction,
-            "Primary role saved. Choose your secondary role to finish signup."
-        )
+    @discord.ui.select(row=1, placeholder="2 · Secondary role",
+                       options=[role_option(r, "Secondary") for r in (*ROLES, "Fill")])
+    async def secondary_select(self, i, select):
+        await self.choose(i, "secondary_role", select.values[0])
 
-    @discord.ui.select(
-        placeholder="Select your secondary queue role",
-        options=[
-            role_option("Top", "Secondary solo lane"),
-            role_option("Jungle", "Secondary jungle"),
-            role_option("Mid", "Secondary mid lane"),
-            role_option("ADC", "Secondary bot lane"),
-            role_option("Support", "Secondary support"),
-            role_option("Fill", "Can fill if needed")
-        ]
-    )
-    async def secondary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.signup_data["secondary_role"] = select.values[0]
+    @discord.ui.select(row=2, placeholder="3 · Backup role",
+                       options=[role_option(r, "Backup") for r in (*ROLES, "Fill")])
+    async def third_select(self, i, select):
+        await self.choose(i, "third_role", select.values[0])
 
-        if self.signup_data.get("primary_role") == select.values[0]:
-            await interaction.response.send_message(
-                "Your secondary role cannot be the same as your primary role. Please choose a different secondary role.",
-                ephemeral=True
-            )
-            return
-
-        await self.try_save_signup(
-            interaction,
-            "Secondary role saved. Choose your primary role to finish signup."
-        )
-
-    @discord.ui.select(
-        placeholder="Select a role to avoid",
-        options=[
-            discord.SelectOption(label="None", emoji="✅", description="I do not want to avoid any role"),
-            role_option("Top", "Avoid top if possible"),
-            role_option("Jungle", "Avoid jungle if possible"),
-            role_option("Mid", "Avoid mid if possible"),
-            role_option("ADC", "Avoid bot if possible"),
-            role_option("Support", "Avoid support if possible")
-        ]
-    )
-    async def avoided_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.signup_data["avoided_role"] = select.values[0]
-
-        await self.try_save_signup(
-            interaction,
-            "Avoided role saved. Choose your primary and secondary roles to finish signup."
-        )
+    @discord.ui.button(label="Save roles", row=3, style=discord.ButtonStyle.success)
+    async def save_choices(self, i, button):
+        await self.try_save_signup(i, "Choose three different roles.")
 
 
-class RoleChangeView(pcl_ui.View):
+class RoleChangeView(SignupView):
     def __init__(self, player):
-        super().__init__(timeout=300)
-        self.player = player
-        self.role_data = {
-            "primary_role": player["primary_role"],
-            "secondary_role": player["secondary_role"],
-            "avoided_role": player.get("avoided_role", "None")
-        }
-
-    async def save_if_valid(self, interaction: discord.Interaction):
-        primary_role = self.role_data["primary_role"]
-        secondary_role = self.role_data["secondary_role"]
-        avoided_role = self.role_data.get("avoided_role", "None")
-
-        if primary_role == secondary_role:
-            await interaction.response.send_message(
-                "Your primary and secondary role cannot be the same. Please choose a different role.",
-                ephemeral=True
-            )
-            return
-
-        updated = update_player_role_preferences_manual(
-            discord_id=interaction.user.id,
-            primary_role=primary_role,
-            secondary_role=secondary_role,
-            avoided_role=avoided_role
-        )
-
-        if not updated:
-            await interaction.response.send_message(
-                "Could not update your roles. Make sure you have signed up first.",
-                ephemeral=True
-            )
-            return
-
-        new_overall = update_overall_rating_from_selected_roles(interaction.user.id)
-        await sync_member_rank_role(interaction.user, new_overall)
-        queue_role_synced = await sync_member_primary_queue_role(interaction.user, primary_role)
-
-        refresh_player_in_queues(interaction.user.id)
-        await update_queue_message()
-
-        queue_role_text = (
-            f"\nPrimary Discord Role: **{QUEUE_ROLE_BY_SELECTION[primary_role]}**"
-            if queue_role_synced
-            else "\nPrimary Discord Role: could not be updated. Ask staff to check my role permissions."
-        )
-
-        await interaction.response.send_message(
-            (
-                "Role preferences updated without resetting your role ratings or match history.\n\n"
-                f"Primary: {role_emoji(primary_role)} **{role_display_name(primary_role)}**\n"
-                f"Secondary: {role_emoji(secondary_role)} **{role_display_name(secondary_role)}**\n"
-                f"Avoid: **{avoid_role_display(avoided_role)}**\n"
-                f"New Overall Rating: **{new_overall}** "
-                f"({rank_emoji(rank_for_rating(new_overall))} **{rank_for_rating(new_overall)}**)"
-                f"{queue_role_text}"
-            ),
-            ephemeral=True
-        )
-
-    @discord.ui.select(
-        placeholder="Change your primary role",
-        options=[
-            role_option("Top", "Primary solo lane"),
-            role_option("Jungle", "Primary jungle"),
-            role_option("Mid", "Primary mid lane"),
-            role_option("ADC", "Primary bot lane"),
-            role_option("Support", "Primary support"),
-            role_option("Fill", "Comfortable filling")
-        ]
-    )
-    async def primary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        if interaction.user.id != self.player["discord_id"]:
-            await interaction.response.send_message("This role menu is not for you.", ephemeral=True)
-            return
-
-        self.role_data["primary_role"] = select.values[0]
-
-        await self.save_if_valid(interaction)
-
-    @discord.ui.select(
-        placeholder="Change your secondary role",
-        options=[
-            role_option("Top", "Secondary solo lane"),
-            role_option("Jungle", "Secondary jungle"),
-            role_option("Mid", "Secondary mid lane"),
-            role_option("ADC", "Secondary bot lane"),
-            role_option("Support", "Secondary support"),
-            role_option("Fill", "Can fill if needed")
-        ]
-    )
-    async def secondary_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        if interaction.user.id != self.player["discord_id"]:
-            await interaction.response.send_message("This role menu is not for you.", ephemeral=True)
-            return
-
-        self.role_data["secondary_role"] = select.values[0]
-
-        await self.save_if_valid(interaction)
-
-    @discord.ui.select(
-        placeholder="Change your avoided role",
-        options=[
-            discord.SelectOption(label="None", emoji="✅", description="I do not want to avoid any role"),
-            role_option("Top", "Avoid top if possible"),
-            role_option("Jungle", "Avoid jungle if possible"),
-            role_option("Mid", "Avoid mid if possible"),
-            role_option("ADC", "Avoid bot if possible"),
-            role_option("Support", "Avoid support if possible")
-        ]
-    )
-    async def avoided_select(self, interaction: discord.Interaction, select: discord.ui.Select):
-        if interaction.user.id != self.player["discord_id"]:
-            await interaction.response.send_message("This role menu is not for you.", ephemeral=True)
-            return
-
-        self.role_data["avoided_role"] = select.values[0]
-
-        await self.save_if_valid(interaction)
+        super().__init__(player["discord_id"], initial={k: player.get(k) for k in ("primary_role", "secondary_role", "third_role")})
 
 
 # Discord event handlers and player-facing profile/signup commands.
@@ -4260,7 +4166,7 @@ async def on_ready():
     start_membership_monitor()
     opgg_submission_service.start()
     if not persistent_views_registered:
-        bot.add_view(QueueTeamsView())
+        bot.add_view(QueueTeamsView(volunteer=True))
         bot.add_view(ReadyControls())
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
@@ -4655,6 +4561,11 @@ async def restore_queue_snapshot():
             for uid in list(roster):
                 if not queue_test_mode and not promotion_eligible(uid, roster[uid]):
                     del roster[uid]
+                elif (not queue_test_mode and active_queue_type != "mayram"
+                      and not state.get("draft") and "third_role" not in roster[uid]):
+                    current = get_player(uid)
+                    if current:
+                        roster[uid] = queue_profile(current)
         last_blue_team = state.get("blue", [])
         last_red_team = state.get("red", [])
         last_teams_channel_id = state.get("teams_channel")
@@ -4955,7 +4866,7 @@ async def website_join_queue(discord_id):
     raise web.HTTPConflict(text="Your position changed. Refresh the queue.")
 
 
-async def website_sync_roles(discord_id, primary, secondary, avoided="None"):
+async def website_sync_roles(discord_id, primary, secondary, third=None):
     from aiohttp import web
     guild = bot.get_guild(1515283503657259108)
     if guild is None or not bot.is_ready():
@@ -4970,9 +4881,9 @@ async def website_sync_roles(discord_id, primary, secondary, avoided="None"):
             raise web.HTTPServiceUnavailable(text="Discord is unavailable.")
     primary = "ADC" if primary == "Bot" else primary
     secondary = "ADC" if secondary == "Bot" else secondary
-    avoided = "ADC" if avoided == "Bot" else avoided
+    third = "ADC" if third == "Bot" else third
     try:
-        result = await save_signup_preferences(member, primary, secondary, avoided)
+        result = await save_signup_preferences(member, primary, secondary, third)
         if result is None:
             raise web.HTTPConflict(text="Use Sign Up in Discord for returning player review.")
         created, _, synced = result
@@ -5116,7 +5027,7 @@ async def open_signup(interaction, player_id, can_continue=None, *, test_save=No
     embed = discord.Embed(
         title="League 5v5 Queue Role Signup",
         description=(
-            "Select your primary role, secondary role, and optional avoided role below.\n\n"
+            "Choose three different roles in preference order.\n\n"
             "Staff will set your rank and ratings."
         ),
         color=COLOR_SUCCESS
@@ -5138,9 +5049,9 @@ async def open_signup(interaction, player_id, can_continue=None, *, test_save=No
     embed.add_field(
         name="How It Works",
         value=(
-            "Primary and secondary roles decide what you prefer to queue as.\n"
-            "Avoided role tells the bot what to avoid assigning you if possible.\n"
-            "Your ratings are handled by staff, not self-selected. Players with 2600+ overall rating have their secondary queue role treated as Fill."
+            "We strongly prioritize your first two roles.\n"
+            "Your third role is a backup. Selecting Fill allows all five roles.\n"
+            "All three roles count toward your Elo (50% / 40% / 10%)."
         ),
         inline=False
     )
@@ -5191,8 +5102,8 @@ async def changeroles(ctx):
     embed = discord.Embed(
         title="Change Role Preferences",
         description=(
-            "Update your primary, secondary, or avoided role.\n\n"
-            "**This will not reset your rank, rating, role ratings, wins, losses, or match history.**"
+            "Reorder your roles, then save. Fill allows every lane.\n\n"
+            "**All three roles count toward your Elo (50% / 40% / 10%). Lane ratings and history are preserved.**"
         ),
         color=COLOR_PROFILE
     )
@@ -5202,7 +5113,7 @@ async def changeroles(ctx):
         value=(
             f"Primary: {role_emoji(player['primary_role'])} **{role_display_name(player['primary_role'])}**\n"
             f"Secondary: {role_emoji(player['secondary_role'])} **{role_display_name(player['secondary_role'])}**\n"
-            f"Avoid: **{avoid_role_display(player.get('avoided_role', 'None'))}**"
+            f"Third: **{player.get('third_role') or 'Choose at JOIN'}**"
         ),
         inline=False
     )
@@ -5480,89 +5391,6 @@ def clear_completed_game_players():
         player_queue.pop(discord_id, None)
 
 
-def role_penalty(player, assigned_role, flexible_player_id=None):
-    """
-    Scores how painful it is to put one player on one role.
-    Lower is better. Secondary and Fill are playable compromises, while
-    true off-role assignments are expensive enough that lane balance has
-    to meaningfully improve before the bot fills someone.
-    """
-    primary = player["primary_role"]
-    secondary = player["secondary_role"]
-    avoided_role = player.get("avoided_role", "None")
-
-    # Avoided roles are still strongly discouraged.
-    if avoided_role == assigned_role:
-        return AVOIDED_ROLE_PENALTY
-
-    # The highest-rated player in the lobby is treated as more flexible.
-    # They are still best on preferred roles, but the bot can move them more easily
-    # if that keeps lane matchups fair.
-    if flexible_player_id is not None and player["discord_id"] == flexible_player_id:
-        if primary == assigned_role:
-            return 0
-
-        if secondary == assigned_role:
-            return FLEX_SECONDARY_ROLE_PENALTY
-
-        if primary == "Fill" or secondary == "Fill":
-            return FLEX_FILL_PREFERENCE_ROLE_PENALTY
-
-        return FLEX_OFF_ROLE_PENALTY
-
-    if primary == assigned_role:
-        return 0
-
-    if secondary == assigned_role:
-        return SECONDARY_ROLE_PENALTY
-
-    if primary == "Fill" or secondary == "Fill":
-        return FILL_PREFERENCE_ROLE_PENALTY
-
-    return OFF_ROLE_PENALTY
-
-
-def best_role_assignment(team, flexible_player_id=None, forced_roles=None):
-    """
-    Finds the lowest-penalty role layout for a fixed 5-player team.
-    It tries every assignment of the five League roles to those five players.
-    """
-    best_assignment = None
-    best_penalty = None
-    forced_roles = forced_roles or {}
-
-    for perm in itertools.permutations(team, 5):
-        assigned = []
-        total_penalty = 0
-        invalid_assignment = False
-
-        for index, player in enumerate(perm):
-            assigned_role = ROLES[index]
-
-            forced_role = forced_roles.get(player["discord_id"])
-
-            if forced_role is not None and assigned_role != forced_role:
-                invalid_assignment = True
-                break
-
-            penalty = role_penalty(player, assigned_role, flexible_player_id=flexible_player_id)
-
-            assigned_player = player.copy()
-            assigned_player["assigned_role"] = assigned_role
-            assigned.append(assigned_player)
-
-            total_penalty += penalty
-
-        if invalid_assignment:
-            continue
-
-        if best_penalty is None or total_penalty < best_penalty:
-            best_penalty = total_penalty
-            best_assignment = assigned
-
-    return best_assignment, best_penalty
-
-
 def lane_balance_stats(blue_assigned, red_assigned):
     """
     Measures how fair each same-role lane matchup is after roles are assigned.
@@ -5572,6 +5400,7 @@ def lane_balance_stats(blue_assigned, red_assigned):
     over_cap_total = 0
     over_cap_roles = []
 
+    cap = blue_assigned[0].get("lane_cap", MAX_LANE_RATING_DIFF)
     for role in ROLES:
         blue_player = next(p for p in blue_assigned if p["assigned_role"] == role)
         red_player = next(p for p in red_assigned if p["assigned_role"] == role)
@@ -5581,205 +5410,17 @@ def lane_balance_stats(blue_assigned, red_assigned):
         lane_diff += diff
         max_lane_diff = max(max_lane_diff, diff)
 
-        if diff > MAX_LANE_RATING_DIFF:
-            over_by = diff - MAX_LANE_RATING_DIFF
+        if diff > cap:
+            over_by = diff - cap
             over_cap_total += over_by
             over_cap_roles.append(f"{role}: {diff}")
 
     return lane_diff, max_lane_diff, over_cap_total, over_cap_roles
 
 
-def matchmaking_score(rating_diff, lane_diff, over_cap_total, role_penalty_total):
-    """
-    Combines team rating, lane rating, over-cap lane gaps, and role fit into one score.
-    The lowest score wins.
-    """
-    return (
-        rating_diff * TEAM_RATING_DIFF_MULTIPLIER
-        + lane_diff * LANE_TOTAL_DIFF_MULTIPLIER
-        + over_cap_total * LANE_OVER_CAP_MULTIPLIER
-        + role_penalty_total * ROLE_PENALTY_MULTIPLIER
-    )
-
-
-def assigned_team_score(blue_assigned, red_assigned, flexible_player_id=None):
-    blue_total = sum(role_rating(p, p["assigned_role"]) for p in blue_assigned)
-    red_total = sum(role_rating(p, p["assigned_role"]) for p in red_assigned)
-    rating_diff = abs(blue_total - red_total)
-
-    lane_diff, max_lane_diff, over_cap_total, over_cap_roles = lane_balance_stats(
-        blue_assigned,
-        red_assigned
-    )
-
-    role_penalty_total = sum(
-        role_penalty(p, p["assigned_role"], flexible_player_id=flexible_player_id)
-        for p in blue_assigned + red_assigned
-    )
-
-    score = matchmaking_score(
-        rating_diff=rating_diff,
-        lane_diff=lane_diff,
-        over_cap_total=over_cap_total,
-        role_penalty_total=role_penalty_total
-    )
-
-    return score, rating_diff, lane_diff, role_penalty_total
-
-
-def top_two_split_across_teams(blue_assigned, red_assigned, highest_id=None, second_highest_id=None):
-    if highest_id is None or second_highest_id is None:
-        return True
-
-    blue_ids = {player["discord_id"] for player in blue_assigned}
-    highest_on_blue = highest_id in blue_ids
-    second_on_blue = second_highest_id in blue_ids
-
-    return highest_on_blue != second_on_blue
-
-
-def improve_with_same_role_cross_team_swaps(blue_assigned, red_assigned, highest_id=None, second_highest_id=None):
-    """
-    Final polish pass for obvious same-role swaps across teams.
-    This catches cases where both players can stay on the same assigned role
-    but trading teams creates a much better total team rating.
-    """
-    improved = True
-    best_score, best_rating_diff, best_lane_diff, best_role_penalty = assigned_team_score(
-        blue_assigned,
-        red_assigned,
-        flexible_player_id=highest_id
-    )
-
-    while improved:
-        improved = False
-
-        for blue_index, blue_player in enumerate(blue_assigned):
-            for red_index, red_player in enumerate(red_assigned):
-                if blue_player["assigned_role"] != red_player["assigned_role"]:
-                    continue
-
-                candidate_blue = [player.copy() for player in blue_assigned]
-                candidate_red = [player.copy() for player in red_assigned]
-                candidate_blue[blue_index], candidate_red[red_index] = (
-                    candidate_red[red_index],
-                    candidate_blue[blue_index]
-                )
-
-                if not top_two_split_across_teams(candidate_blue, candidate_red, highest_id, second_highest_id):
-                    continue
-
-                score, rating_diff, lane_diff, role_penalty_total = assigned_team_score(
-                    candidate_blue,
-                    candidate_red,
-                    flexible_player_id=highest_id
-                )
-
-                if score < best_score:
-                    blue_assigned = candidate_blue
-                    red_assigned = candidate_red
-                    best_score = score
-                    best_rating_diff = rating_diff
-                    best_lane_diff = lane_diff
-                    best_role_penalty = role_penalty_total
-                    improved = True
-                    break
-
-            if improved:
-                break
-
-    return blue_assigned, red_assigned, best_rating_diff, best_lane_diff, best_role_penalty
-
-
 def find_balanced_teams(players):
-    """
-    Searches all 5v5 splits and keeps the lowest-scoring result.
-    The two highest-rated players are forced onto opposite teams.
-    """
-    best_blue = None
-    best_red = None
-    best_score = None
-    best_rating_diff = None
-    best_lane_diff = None
-    best_role_penalty = None
-
-    highest_player, second_highest_player = get_top_two_players(players)
-
-    highest_id = highest_player["discord_id"] if highest_player else None
-    second_highest_id = second_highest_player["discord_id"] if second_highest_player else None
-    top_two_shared_role = shared_top_two_role(highest_player, second_highest_player)
-
-    forced_roles = {}
-
-    if highest_id is not None and second_highest_id is not None and top_two_shared_role is not None:
-        forced_roles = {
-            highest_id: top_two_shared_role,
-            second_highest_id: top_two_shared_role
-        }
-
-    for blue_group in itertools.combinations(players, 5):
-        blue_ids = {player["discord_id"] for player in blue_group}
-
-        # Force the two highest-rated players to be on opposite teams.
-        if highest_id is not None and second_highest_id is not None:
-            highest_on_blue = highest_id in blue_ids
-            second_on_blue = second_highest_id in blue_ids
-
-            if highest_on_blue == second_on_blue:
-                continue
-
-        red_group = [p for p in players if p not in blue_group]
-
-        blue_assigned, blue_penalty = best_role_assignment(
-            list(blue_group),
-            flexible_player_id=highest_id,
-            forced_roles=forced_roles
-        )
-        red_assigned, red_penalty = best_role_assignment(
-            red_group,
-            flexible_player_id=highest_id,
-            forced_roles=forced_roles
-        )
-
-        if blue_assigned is None or red_assigned is None:
-            continue
-
-        blue_total = sum(role_rating(p, p["assigned_role"]) for p in blue_assigned)
-        red_total = sum(role_rating(p, p["assigned_role"]) for p in red_assigned)
-
-        rating_diff = abs(blue_total - red_total)
-
-        lane_diff, max_lane_diff, over_cap_total, over_cap_roles = lane_balance_stats(
-            blue_assigned,
-            red_assigned
-        )
-
-        total_role_penalty = blue_penalty + red_penalty
-
-        score = matchmaking_score(
-            rating_diff=rating_diff,
-            lane_diff=lane_diff,
-            over_cap_total=over_cap_total,
-            role_penalty_total=total_role_penalty
-        )
-
-        if best_score is None or score < best_score:
-            best_score = score
-            best_blue = blue_assigned
-            best_red = red_assigned
-            best_rating_diff = rating_diff
-            best_lane_diff = lane_diff
-            best_role_penalty = total_role_penalty
-
-    if best_blue is not None and best_red is not None:
-        best_blue, best_red, best_rating_diff, best_lane_diff, best_role_penalty = improve_with_same_role_cross_team_swaps(
-            best_blue,
-            best_red,
-            highest_id=highest_id,
-            second_highest_id=second_highest_id
-        )
-
-    return best_blue, best_red, best_rating_diff, best_lane_diff, best_role_penalty
+    from three_roles import balance
+    return balance(players)
 
 
 async def player_editor(ctx, member):
@@ -5815,7 +5456,7 @@ def apply_player_edit(guild, actor, uid, event_id, action, update, *values, reca
         staff_audit.edited(db, guild.id, actor.id, uid, event_id, action, before, after, reason)
         if actor.id == uid:
             changes = self_mgmt.audit(actor.id, uid)
-            for key in ("rating", "rank", "primary_role", "secondary_role", "avoided_role", "role_ratings"):
+            for key in ("rating", "rank", "primary_role", "secondary_role", "third_role", "role_ratings"):
                 if before.get(key) != after.get(key):
                     changes[key.replace("_", " ").title()] = f"{before.get(key)} → {after.get(key)}"
             record_event(db, event_key, guild.id, action, changes)
@@ -5985,55 +5626,6 @@ async def setrolerating(ctx, member: discord.Member, role: str, rating: int):
             f"Overall rating is now **{new_overall}** "
             f"({rank_emoji(rank_for_rating(new_overall))} **{rank_for_rating(new_overall)}**)."
         ),
-        COLOR_SUCCESS
-    )
-
-
-@bot.command()
-async def setavoidrole(ctx, member: discord.Member, *, role: str):
-    actor = await player_editor(ctx, member)
-    if not actor:
-        return
-
-    player = get_player(member.id)
-
-    if not player:
-        await send_embed(
-            ctx,
-            "Player Not Found",
-            f"{member.display_name} has not signed up yet. They need to use `/signup` first.",
-            COLOR_ERROR
-        )
-        return
-
-    if role.lower() in ["none", "clear", "remove"]:
-        normalized_role = "None"
-    else:
-        normalized_role = normalize_role(role)
-
-    if not normalized_role:
-        await send_embed(
-            ctx,
-            "Invalid Role",
-            f"Valid avoided roles are: {valid_role_names(include_none=True)}",
-            COLOR_ERROR
-        )
-        return
-
-    updated = apply_player_edit(ctx.guild, actor, member.id, ctx.message.id, "Avoided role updated",
-                                update_player_avoided_role_manual, normalized_role)
-
-    if not updated:
-        await send_embed(ctx, "Update Failed", "Could not update that player's avoided role.", COLOR_ERROR)
-        return
-
-    refresh_player_in_queues(member.id)
-    await update_queue_message()
-
-    await send_embed(
-        ctx,
-        "Avoided Role Updated",
-        f"**{member.display_name}** will now avoid: **{avoid_role_display(normalized_role)}**.",
         COLOR_SUCCESS
     )
 
@@ -6868,6 +6460,11 @@ async def generate_teams(ctx, drafted=None):
         if drafted is not captain_draft or set(player_queue) != set(drafted.roster):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
+        import three_roles
+        if (not all(len(x) == 5 for x in drafted.assignments)
+                or not three_roles.possible(player_queue, drafted.teams, drafted.assignments)):
+            await ctx.send("The selected roles cannot complete both teams. Review assignments.")
+            return False
         best_blue, best_red = [[dict(player_queue[assignment[role]],assigned_role=role) for role in ROLES] for assignment in drafted.assignments]
         # Copy the final captains onto match rosters only, after all replacements.
         for team, captain in zip((best_blue, best_red), drafted.captains):
@@ -6885,7 +6482,12 @@ async def generate_teams(ctx, drafted=None):
         best_blue = [dict(p) for i,p in enumerate(players) if i in indices]
         best_red = [dict(p) for i,p in enumerate(players) if i not in indices]
     else:
-        best_blue, best_red, rating_diff, lane_diff, role_penalty_total = find_balanced_teams(players)
+        plan = await asyncio.to_thread(find_balanced_teams, players)
+        if not plan or players != list(player_queue.values()) or (not queue_test_mode and
+                (not ready_check or not ready_check.get("passed") or not check_current(ready_check))):
+            await ctx.send("Waiting for ten compatible players within the 500 MMR lane limit.")
+            return False
+        best_blue, best_red, rating_diff, lane_diff, role_penalty_total = plan
 
     tournament_code = None
     if riot.enabled() and not queue_test_mode and active_queue_type != "mayram":
@@ -7037,6 +6639,21 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match
 
     player_one_old_role = player_one["assigned_role"]
     player_two_old_role = player_two["assigned_role"]
+
+    import three_roles
+    if any("third_role" in p and r not in three_roles.allowed(p)
+           for p, r in ((player_one, player_two_old_role), (player_two, player_one_old_role))):
+        return await ctx.send("Swap blocked. Both players must be eligible for their new roles.")
+    if player_one.get("lane_cap"):
+        trial = [[dict(p) for p in team] for team in ((other["blue"], other["red"]) if other else (last_blue_team, last_red_team))]
+        for team in trial:
+            for n, p in enumerate(team):
+                if p["discord_id"] == player_one["discord_id"]:
+                    team[n] = dict(player_two, assigned_role=player_one_old_role)
+                elif p["discord_id"] == player_two["discord_id"]:
+                    team[n] = dict(player_one, assigned_role=player_two_old_role)
+        if lane_balance_stats(*trial)[1] > player_one["lane_cap"]:
+            return await ctx.send("Swap blocked by the lane MMR limit.")
 
     await refund_active_betting("Teams were adjusted.", other=other)
 
@@ -7329,7 +6946,7 @@ async def apply_result(ctx, winner: str, *, other=None):
                         conn, ctx.guild.id, teams_id, winner, saved_match_id)
             import community_store
             community_store.game(conn, ctx.guild.id, saved_match_id, mode, winner,
-                                 lobby_players, blue_rating, red_rating, MAX_LANE_RATING_DIFF)
+                                 lobby_players, blue_rating, red_rating, blue[0].get("lane_cap", MAX_LANE_RATING_DIFF))
             observations = wrapped_store.before_result(conn, lobby_players)
             for team, won in ((winning_team, True), (losing_team, False)):
                 for player in team:

@@ -178,13 +178,16 @@ def lineup(app, d, members):
         ):
             raise ValueError("Eligibility changed")
         player = dict(
-            app.apply_high_rating_fill_rule(player),
+            app.queue_profile(player),
             series_id=d["series"],
             series_label=score(d, True),
         )
         if d["mode"] == "mayram":
             player.update(app.mayram_ratings.get_rating(uid))
         else:
+            from three_roles import allowed
+            if role not in allowed(player, False):
+                raise ValueError("This rematch would require a new role selection.")
             player["assigned_role"] = role
         if d["mode"] == "captains":
             player["draft_captain"] = cap
