@@ -31,7 +31,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         inv = catalog.discover(bot, tickets=True, riot=True)
         self.assertFalse(inv.unknown)
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
-        self.assertEqual(inv.total, 107)
+        self.assertEqual(inv.total, 106)
         expected = {key: [] for key in inv.entries}
         for prefix, commands_ in (("!", bot.walk_commands()), ("/", bot.tree.walk_commands())):
             for cmd in commands_:
@@ -41,7 +41,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 21, 1), ("staff", 60, 3), ("restricted", 16, 1)):
+        for key, published, panels in (("player", 21, 1), ("staff", 59, 3), ("restricted", 16, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)

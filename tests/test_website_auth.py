@@ -60,12 +60,12 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         auth = WebsiteAuth(sync_roles=sync)
         auth.origin = "https://pcl.example"
         req = SimpleNamespace(headers={"Origin":auth.origin}, json=AsyncMock(return_value={
-            "name":"Existing", "primary":"Bot", "secondary":"Support", "discord_id":"999"}))
+            "name":"Existing", "primary":"Bot", "secondary":"Support", "third":"Jungle", "discord_id":"999"}))
         with patch.object(auth, "current", return_value=("42", "{}", "{}")), patch("website_auth.get_player", return_value={"name":"Existing"}), patch("website_auth.connect") as db:
             response = await auth.save(req)
             self.assertEqual(response.status, 200)
             db.assert_called_once()
-        sync.assert_awaited_once_with(42, "Bot", "Support", "None")
+        sync.assert_awaited_once_with(42, "Bot", "Support", "Jungle")
 
     async def test_invalid_roles_do_not_sync(self):
         sync = AsyncMock()
@@ -83,7 +83,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         auth = WebsiteAuth(sync_roles=sync)
         auth.origin = "https://pcl.example"
         req = SimpleNamespace(headers={"Origin":auth.origin},json=AsyncMock(return_value={
-            "name":"New player","primary":"Mid","secondary":"Top","avoided":"Bot"}))
+            "name":"New player","primary":"Mid","secondary":"Top","third":"Bot"}))
         with patch.object(auth,"current",return_value=("42","{}","{}")), patch("website_auth.get_player",return_value=None), patch("website_auth.connect"):
             response = await auth.save(req)
         self.assertEqual(response.status,200)

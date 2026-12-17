@@ -59,11 +59,12 @@ class QueueRanks(IsolatedAsyncioTestCase):
                      discord=SimpleNamespace(utils=SimpleNamespace(escape_markdown=str)))
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "bot.py", "exec"), scope)
         player = dict(discord_id=1, name="Example", primary_role="Mid", secondary_role="Bot",
-                      avoided_role="Top", assigned_role="Mid", rating=1705)
+                      third_role="Jungle", avoided_role="Top", assigned_role="Mid", rating=1705)
         before = player.copy()
         suffix = f" — [Gold III]({URL})"
-        self.assertIn(f"**1705**{suffix} • Avoid Top", scope["clean_player_line"](player, suffix))
-        self.assertIn(f"**1,935** • [Gold III]({URL})", scope["clean_assigned_line"](player, suffix))
+        self.assertIn(f"Mid/Bot/Jungle — **1705**{suffix}", scope["clean_player_line"](player, suffix))
+        self.assertNotIn("Avoid", scope["clean_player_line"](player, suffix))
+        self.assertIn(f"**1,935** — [Gold III]({URL})", scope["clean_assigned_line"](player, suffix))
         scope["active_queue_type"] = "mayram"
         self.assertNotIn(URL, scope["clean_player_line"](player, suffix))
         self.assertEqual(player, before)

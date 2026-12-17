@@ -746,7 +746,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         ns = dict(
             queue_locked=False,
             active_queue_type="open",
-            player_queue=players,
+            asyncio=asyncio, player_queue=players,
             MAX_QUEUE_SIZE=10,
             queue_test_mode=False,
             ready_check={"passed": True},
@@ -769,7 +769,10 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         load_bot(ns, "generate_teams", "record_tournament_result", "resolve_tournament_result")
         await ns["generate_teams"](ctx)
         self.assertEqual(ns["voice_game"], dict(f.q["voice"], game_number=1))
+        for p in players.values():
+            p.update(primary_role="Mid", secondary_role="Top", third_role="Fill")
         caps = NS(
+            teams=[list(range(101, 106)), list(range(106, 111))],
             captains=[101, 106],
             confirmed=[True, True],
             roster=players,

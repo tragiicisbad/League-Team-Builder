@@ -23,7 +23,8 @@ WAIT = (101, 34, 12)
 
 
 def roster(ids):
-    return {uid: {"discord_id": uid} for uid in ids}
+    return {uid: {"discord_id": uid, "primary_role":"Top", "secondary_role":"Mid", "third_role":"Fill",
+                  "role_ratings":dict.fromkeys(("Top","Jungle","Mid","ADC","Support"),1500)} for uid in ids}
 
 
 class Ordering(unittest.TestCase):
@@ -77,7 +78,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.message.components = [NS(to_dict=lambda: self.message.edit.await_args.kwargs["view"].to_components()[0])]
         self.channel = NS(id=8, guild=NS(id=1), send=AsyncMock(return_value=self.message),
                           fetch_message=AsyncMock(return_value=self.message))
-        self.ns = dict(globals(), penalties=Mock(), player_queue=roster(ORDER), waitlist_queue=roster(WAIT),
+        self.ns = dict(globals(), signup_sync=NS(version=lambda: 1), blocked_signup=None, penalties=Mock(), player_queue=roster(ORDER), waitlist_queue=roster(WAIT),
                        ready_check=None, queue_locked=False, queue_test_mode=False,
                        active_queue_type="open", ready_retry=0, queue_message_id=44, queue_channel_id=8,
                        queue_expiration_timestamp=lambda: None, captain_draft=None, time=NS(time=self.clock),
@@ -308,8 +309,8 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         from aiohttp import web
         member = NS(id=77, send=AsyncMock())
         self.ns.update(awaiting_return=lambda *_: False,
-                       queue_eligibility=lambda _: None, apply_high_rating_fill_rule=lambda p: p)
-        self.ns["get_player"] = lambda uid: {"discord_id": uid}
+                       queue_eligibility=lambda _: None, queue_profile=lambda p: p)
+        self.ns["get_player"] = lambda uid: roster([uid])[uid]
         self.ns["bot"].get_guild = lambda uid: NS(get_member=lambda uid: member)
         self.ns["penalties"].restriction.return_value = "Private restriction"
         with self.assertRaises(web.HTTPForbidden):
@@ -334,11 +335,11 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         for uid in ORDER[:-1]:
             await self.ns["confirm_ready"](check, uid)
         self.ns.update(awaiting_return=lambda *_: False, queue_eligibility=lambda _: None,
-                       apply_high_rating_fill_rule=lambda p: p)
+                       queue_profile=lambda p: p)
         self.ns["penalties"].restriction.return_value = None
         async def fetch(uid):
             if uid == 50:
-                self.ns["add_to_queue_or_waitlist"](200, {"discord_id": 200})
+                self.ns["add_to_queue_or_waitlist"](200, roster([200])[200])
             return self.message
         self.channel.fetch_message.side_effect = fetch
         await self.expire(check)

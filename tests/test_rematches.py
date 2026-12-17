@@ -141,7 +141,7 @@ class Rematch(unittest.IsolatedAsyncioTestCase):
             penalties=NS(restriction=lambda _: None),
             queue_eligibility=Mock(return_value=None),
             awaiting_return=lambda *_: False,
-            apply_high_rating_fill_rule=lambda p: p,
+            queue_profile=lambda p: dict(p, primary_role="ADC", secondary_role="Top", third_role="Fill"),
         )
         blue, red = ui.lineup(app, d, members)
         self.assertEqual(
