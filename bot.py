@@ -2669,7 +2669,19 @@ class CaptainDraftView(pcl_ui.View):
             winner = self.priority_captain
             winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
             description = f"Draw winner: {winner_name} ({self.draft_label(winner)})."
-            if self.started:
+            if self.started and self.guaranteed():
+                if self.turn < len(self.order):
+                    import draft_roles
+                    upcoming = draft_roles.next_team(self)
+                    side = self.order[self.turn]
+                    team = ("Blue", "Red")[side]
+                    captain = self.draft_embed_name(self.roster[self.captains[side]]["name"], 24)
+                    description = f"**{captain} picks for {team}** · Pick {self.turn + 1}/{len(self.order)}"
+                    if upcoming:
+                        description += f" · {upcoming} next"
+                else:
+                    description = "Both captains must confirm their lineups."
+            elif self.started:
                 order = " → ".join(("Blue", "Red")[side] for side in self.order)
                 description += f"\n**Pick order:** {order}"
                 if self.turn < len(self.order):
@@ -2687,7 +2699,10 @@ class CaptainDraftView(pcl_ui.View):
                                 value=self.draft_player_line(captain, profiles, side=side))
                 continue
             label = ("Blue", "Red")[side]
-            title = f"{label} Team" + ("" if compact else f" — {name}")
+            if self.guaranteed():
+                title = f"{label} Team · {len(self.teams[side])}/5"
+            else:
+                title = f"{label} Team" + ("" if compact else f" — {name}")
             if self.confirmed[side]:
                 title += " - Confirmed"
             elif self.turn == len(self.order) and len(self.teams[side]) == 5:
@@ -2711,6 +2726,10 @@ class CaptainDraftView(pcl_ui.View):
             import draft_roles
             embed.add_field(name="Available by role", value=draft_roles.chart(self), inline=False)
         footer = "Both captains must confirm before the match starts."
+        if self.started and self.guaranteed():
+            if not compact and self.turn < len(self.order):
+                embed.set_footer(text="PCL rank · Solo/Duo rank · Roles in preference order")
+            return embed
         embed.set_footer(text=footer if compact else f"PCL rank • Solo/Duo (OP.GG) • Primary / secondary / third • Assigned role. {footer}")
         return embed
 

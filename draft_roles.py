@@ -83,8 +83,11 @@ def chart(d):
             pairs.append(f"**{role}** · " + " / ".join(label(d, uid, 15) for uid in ids))
     bars = ["  ·  ".join(lines)]
     if pairs:
-        bars += ["**Paired picks**", *pairs, "Pick one and the opponent spends their next pick on the other."]
-    bars.append("Fill counts once in every role until picked. Tap a role to see who’s left.")
+        bars += ["**Paired picks** · Each team gets one player from the pair.", *pairs]
+    elif any(len(rules.allowed(d.roster[u])) == 5 for u in d.remaining_players()):
+        bars.append("Fill counts in all five roles.")
+    else:
+        bars.append("Players can cover multiple roles.")
     return "\n".join(bars)
 
 
@@ -96,21 +99,21 @@ def attachment(d):
         return None
     try:
         root = Path(__file__).parent / "assets" / "wrapped"
-        font = ImageFont.truetype(str(root / "DejaVuSans-Bold.ttf"), 27)
-        small = ImageFont.truetype(str(root / "DejaVuSans-Bold.ttf"), 20)
-        image = Image.new("RGB", (1000, 350), "#1c1d23")
+        face = str(root / "DejaVuSans-Bold.ttf")
+        number = ImageFont.truetype(face, 48)
+        title = ImageFont.truetype(face, 28)
+        image = Image.new("RGB", (1000, 148), "#1c1d23")
         draw = ImageDraw.Draw(image)
         for i, (role, ids, paired) in enumerate(rows(d)):
-            y = 47 + i*64
+            x = 100 + i * 200
             tint = "#ffca7a" if paired else "#67d8c2"
-            draw.text((30,y), role, "#ededf3", font, anchor="lm")
-            draw.rounded_rectangle((192,y-10,774,y+10), 10, "#353740")
-            if ids:
-                draw.rounded_rectangle((192,y-10,192+round(len(ids)*582/8),y+10),10,tint)
-            draw.text((817,y), str(len(ids)), tint if ids else "#9899a5", font, anchor="mm")
             if paired:
-                draw.rounded_rectangle((857,y-20,976,y+20),10,"#473824")
-                draw.text((916,y), "PAIRED", tint, small, anchor="mm")
+                draw.rounded_rectangle((x-94,6,x+94,142), 14, "#392f23")
+            draw.text((x,34), role, tint if paired else "#e1e1e7", title, anchor="mm")
+            draw.text((x,84), str(len(ids)), tint if ids else "#9899a5", number, anchor="mm")
+            draw.rounded_rectangle((x-76,122,x+76,130), 4, "#393b43")
+            if ids:
+                draw.rounded_rectangle((x-76,122,x-76+19*len(ids),130), 4, tint)
         stream = BytesIO()
         image.save(stream, format="PNG")
         stream.seek(0)
@@ -119,18 +122,18 @@ def attachment(d):
         return None
 
 
-def controls(d, admin):
-    lanes, moves = info(d)
-    for role, ids in lanes.items():
-        button = discord.ui.Button(label=role, row=0, disabled=not ids)
+def next_team(d):
+    """Only advertise a next turn if every selectable pick leads to the same team."""
+    left = rules.slots(d.order, d.teams)
+    upcoming = set()
+    for picks in info(d)[1].values():
+        taken = {n for n, _, _ in picks}
+        upcoming.add(next((TEAMS[d.order[n]] for n in left if n not in taken), None))
+    return upcoming.pop() if len(upcoming) == 1 else None
 
-        async def show(i, role=role, ids=ids):
-            lines = [f"**{role} · {len(ids)} available**"]
-            for u in ids:
-                opt = d.draft_player_option(u, show_preferences=True)
-                lines.append(f"**{label(d,u)}** · {opt.description}")
-            await i.followup.send("\n".join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
-        d.bind(d, button, show)
+
+def controls(d, admin):
+    _, moves = info(d)
 
     async def open_picker(i):
         side = d.order[d.turn]
@@ -142,41 +145,38 @@ def controls(d, admin):
             return (click.user.id == actor and turn == d.turn and not d.completed
                     and (actor == d.captains[side] or admin(click.user)))
 
-        def private():
-            view = discord.ui.View(timeout=150)
-            view.side = "pick"
-            return view
+        title = f"**{TEAMS[side]} team · Pick {turn + 1}/{len(d.order)}**"
 
-        menu = private()
-        options = []
-        for uid, picks in moves.items():
-            opt = d.draft_player_option(uid, show_preferences=True)
-            if len(picks) > 1:
-                _, t, other = picks[1]
-                opt.description = (opt.description + f" · {TEAMS[t]} gets {label(d, other, 18)}")[:100]
-            options.append(opt)
-        select = discord.ui.Select(placeholder="Draft a player", options=options)
+        def picker(selected=None):
+            menu = discord.ui.View(timeout=150)
+            menu.side = "pick"
+            options = []
+            for uid, picks in moves.items():
+                opt = d.draft_player_option(uid, show_preferences=True)
+                if len(picks) == 2:
+                    _, t, other = picks[1]
+                    opt.description = (opt.description + f" · {TEAMS[t]} gets {label(d, other, 18)}")[:100]
+                elif len(picks) > 2:
+                    opt.description = (opt.description + f" · +{len(picks)-1} automatic picks")[:100]
+                opt.default = uid == selected
+                options.append(opt)
+            select = discord.ui.Select(placeholder="Choose a player", options=options, row=0)
 
-        async def choose(click):
-            uid = int(click.data["values"][0])
-            if not current(click) or uid not in moves:
-                return await click.followup.send("Reopen the current draft.", ephemeral=True)
-            picks = moves[uid]
-            confirm = private()
-            caption = {1: "Confirm pick", 2: "Confirm both picks"}.get(len(picks), "Confirm all picks")
-            summary = [f"**{caption}?**"]
-            for n, t, u in picks:
-                summary.append(f"#{n+1} · **{TEAMS[t]}** · {label(d,u)}" + (" · automatic" if u != uid else ""))
-            remaining = [n for n in rules.slots(d.order, d.teams) if n not in {x[0] for x in picks}]
-            if remaining:
-                summary.append(f"{TEAMS[d.order[remaining[0]]]} picks next at #{remaining[0]+1}.")
+            picks = moves.get(selected, ())
+            summary = [f"**{TEAMS[t]}** gets {label(d, u)}" + (" automatically" if u != selected else "")
+                       for _, t, u in picks]
 
-            async def back(event):
-                await event.edit_original_response(content="**Draft a player**", view=menu)
-                confirm.stop()
+            async def choose(click):
+                uid = int(click.data["values"][0])
+                if not current(click) or uid not in moves:
+                    return await click.followup.send("Reopen the current draft.", ephemeral=True)
+                # Replace controls in place so a late confirmation cannot commit a different selection.
+                content, updated = picker(uid)
+                await click.edit_original_response(content=content, view=updated)
+                menu.stop()
 
             async def commit(event):
-                if not current(event) or info(d)[1].get(uid) != picks:
+                if selected is None or not current(event) or info(d)[1].get(selected) != picks:
                     return await event.followup.send("Reopen the current draft.", ephemeral=True)
                 for _, t, u in picks:
                     d.teams[t].append(u)
@@ -186,16 +186,16 @@ def controls(d, admin):
                     for t in (0, 1):
                         d.complete_forced(t)
                 text = d.pick_prompt() if left else "Teams drafted. Review the locked roles and confirm your lineup."
-                await d.publish(event, "\n".join(summary[1:1+len(picks)])+"\n"+text, public=True)
+                await d.publish(event, "\n".join(summary)+"\n"+text, public=True)
                 menu.stop()
-                confirm.stop()
                 await event.edit_original_response(content="Picks saved.", view=None)
 
-            d.bind(confirm, discord.ui.Button(label=caption, style=discord.ButtonStyle.success), commit)
-            d.bind(confirm, discord.ui.Button(label="Go back"), back)
-            await click.edit_original_response(content="\n".join(summary), view=confirm)
+            d.bind(menu, select, choose)
+            d.bind(menu, discord.ui.Button(label="Confirm", row=1, style=discord.ButtonStyle.success,
+                                           disabled=selected is None), commit)
+            return "\n".join([title, *summary]), menu
 
-        d.bind(menu, select, choose)
-        await i.followup.send("**Draft a player**", view=menu, ephemeral=True)
+        content, menu = picker()
+        await i.followup.send(content, view=menu, ephemeral=True)
 
-    d.bind(d, discord.ui.Button(label="Draft a player", row=1, style=discord.ButtonStyle.primary), open_picker)
+    d.bind(d, discord.ui.Button(label="Draft a player", row=0, style=discord.ButtonStyle.primary), open_picker)
