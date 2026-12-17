@@ -213,7 +213,7 @@ class MySeasonTests(IsolatedAsyncioTestCase):
             INSERT INTO pcl_return_reviews VALUES (1, 14, true, 'pending');
         """)
         db.executemany("INSERT INTO players(discord_id,name,public_history,pcl_profile_key) VALUES (?,?,?,?)",
-                       [(uid, f"P{uid}", uid != 13, "a" * 32 if uid <= 17 else None)
+                       [(uid, f"P{uid}", uid != 13, f"{uid:032x}" if uid <= 17 else None)
                         for uid in range(11, 21)])
 
         class Adapter:
@@ -303,10 +303,67 @@ class MySeasonTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(data["roles"]), 5)
         self.assertEqual(data["roles"][3], dict(role="ADC", wins=1, losses=1, rating=1875, games=2))
         self.assertIsNone(data["roles"][1]["rating"])
-        self.assertEqual(data["pairs"]["ADC"]["teammates"], [dict(name="P12", wins=1, games=2)])
-        self.assertEqual(data["pairs"]["ADC"]["opponents"], [dict(name="P16", wins=1, games=2)])
-        self.assertEqual([r["name"] for r in data["pairs"]["Overall"]["opponents"]], ["P16", "P17"])
+        self.assertEqual(data["pairs"]["ADC"]["teammates"], [dict(name="P12", profile=0, wins=1, games=2),
+                                                           dict(name="P13", profile=1, wins=1, games=2)])
+        self.assertEqual(data["pairs"]["ADC"]["opponents"], [dict(name="P16", profile=2, wins=1, games=2)])
+        self.assertEqual([r["name"] for r in data["pairs"]["Overall"]["opponents"]], ["P16", "P17", "P18", "P19", "P20"])
         self.assertNotIn("a" * 32, json.dumps(data))
+
+    async def test_more_than_five_teammates_and_duplicate_names(self):
+        self.db.execute("DELETE FROM pcl_membership")
+        self.db.execute("DELETE FROM pcl_return_reviews")
+        for uid in range(12,21):
+            self.db.execute("UPDATE players SET name='Twin', public_history=true, pcl_profile_key=? WHERE discord_id=?",
+                            (f"{uid:032x}", uid))
+        self.game(1, "2026-01-09 08:04", "red")
+        self.game(2, "2026-01-10 08:04", "blue", ids=[11,16,17,18,19,12,13,14,15,20])
+        data = await self.request()
+        friends = data["pairs"]["Overall"]["teammates"]
+        self.assertEqual(len(friends), 8)
+        self.assertEqual(len({data["profiles"][r["profile"]]["url"] for r in friends}), 8)
+        self.assertEqual(sum(r["wins"] for r in friends), 4)
+        self.assertEqual(len(data["pairs"]["ADC"]["opponents"]), 2)
+
+    async def test_three_results_without_public_sharing_still_show_member_records(self):
+        self.db.execute("UPDATE players SET public_history=false")
+        for n in range(1, 4):
+            self.game(n, "2026-01-09 08:04", "red" if n == 1 else "blue")
+        data = await self.request()
+        self.assertEqual(len(data["matches"]), 3)
+        self.assertTrue(all(p["url"] is None for p in data["profiles"]))
+        self.assertNotIn("/players/", json.dumps(data))
+        self.assertNotIn(f"{12:032x}", json.dumps(data))
+        lane = data["pairs"]["ADC"]
+        self.assertEqual((lane["games"], lane["wins"], lane["lane_games"]), (3, 2, 3))
+        self.assertEqual([r["name"] for r in lane["teammates"]], ["P12", "P13"])
+        self.assertEqual(lane["opponents"], [dict(name="P16", profile=2, wins=2, games=3)])
+
+    async def test_unrelated_private_members_and_unverified_peers_are_hidden(self):
+        self.db.execute("UPDATE players SET public_history=false")
+        self.assertEqual((await self.request())["profiles"], [])
+        self.game(1, "2026-01-09 08:04", "blue")
+        self.scope.side_effect = [(1, 1, list(range(11, 21))), (1, 1, [11, 13, 14, 15])]
+        data = await self.request()
+        self.assertEqual(data["profiles"], [{"name": "P13", "url": None}])
+        self.assertEqual(data["pairs"]["Overall"]["opponents"], [])
+        self.assertNotIn("P12", json.dumps(data))
+
+    async def test_shared_directory_and_verified_lane_matchups(self):
+        self.game(1, "2026-01-09 08:04", "blue")
+        self.game(2, "2026-01-10 08:04", "red", roles=False)
+        data = await self.request()
+        self.assertEqual([p["name"] for p in data["profiles"]], ["P12", "P13", "P16", "P17", "P18", "P19", "P20"])
+        lane = data["pairs"]["ADC"]
+        self.assertEqual(lane["lane_games"], 1)
+        self.assertEqual(lane["opponents"][0]["wins"], 1)
+        self.assertEqual(data["profiles"][lane["opponents"][0]["profile"]]["url"], f"/players/{16:032x}")
+        self.assertEqual(data["pairs"]["Overall"]["games"], 2)
+        self.db.execute("UPDATE players SET public_history=false WHERE discord_id=16")
+        updated = await self.request()
+        self.assertEqual(updated["pairs"], data["pairs"])
+        self.assertIn({"name": "P16", "url": None}, updated["profiles"])
+        self.assertNotIn(f"{16:032x}", json.dumps(updated))
+        self.assertEqual(updated["pairs"]["ADC"]["lane_games"], 1)
 
     async def test_unassigned_and_undated_games_and_revoked_peers(self):
         self.game(7, "2026-12-11 01:02", "blue", roles=False)
@@ -317,6 +374,8 @@ class MySeasonTests(IsolatedAsyncioTestCase):
         self.assertEqual(data["matches"], [dict(day="2026-12-11", side="blue", role=None, won=True)])
         self.assertEqual(data["roles"][3]["games"], 1)
         self.assertEqual(data["pairs"]["Overall"]["opponents"], [])
+        self.assertEqual(data["pairs"]["Overall"]["games"], 2)
+        self.assertEqual(data["pairs"]["Overall"]["wins"], 1)
 
     async def test_no_target_selection_session_loss_and_return_review(self):
         await self.request(400, discord_id="12")
