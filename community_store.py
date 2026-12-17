@@ -295,7 +295,9 @@ def game(db, g, match, mode, winner, roster, blue, red, limit):
             else "Secondary"
             if b == lane
             else "Fill"
-            if b == "Fill"
+            if b == "Fill" or p.get("third_role") == "Fill" or p.get("emergency_fill") and lane != role(p.get("third_role"))
+            else "Third"
+            if lane == role(p.get("third_role"))
             else "Off-role"
             if b
             else None
@@ -373,7 +375,7 @@ def load(g, members):
         ]
         players = db.execute(
             f"""SELECT p.discord_id,p.rating,p.season_rating_change,p.primary_role,p.secondary_role,
-             p.avoided_role,m.rating, coalesce((to_jsonb(p)->>'public_history')::boolean,false)
+             p.third_role,m.rating, coalesce((to_jsonb(p)->>'public_history')::boolean,false)
              AND to_jsonb(p)->>'pcl_profile_key' IS NOT NULL
              FROM players p LEFT JOIN mayram_players m USING(discord_id)
              WHERE {database.SEASONAL_PLAYER}""",

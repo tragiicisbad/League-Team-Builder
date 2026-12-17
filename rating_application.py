@@ -96,7 +96,7 @@ def snapshot(conn, target, ticket, *, editor):
     if conflicts:
         reasons += ("Resolve the conflicting account association before approval.",)
     row = conn.execute("""SELECT primary_role, secondary_role, avoided_role, rating,
-        top_rating, jungle_rating, mid_rating, adc_rating, support_rating, xmin::text
+        top_rating, jungle_rating, mid_rating, adc_rating, support_rating, xmin::text, third_role
         FROM players WHERE discord_id = %s FOR UPDATE""", (target,)).fetchone()
     if not row:
         raise TicketError("The player must complete signup first.")
@@ -104,7 +104,7 @@ def snapshot(conn, target, ticket, *, editor):
                             (target,)).fetchone()
     approved = parse_profile(approved[0]) if approved else None
     player = dict(primary_role=row[0], secondary_role=row[1], avoided_role=row[2], rating=row[3],
-                  role_ratings=dict(zip(ROLES, row[4:9])), version=row[9], discord_id=target,
+                  role_ratings=dict(zip(ROLES, row[4:9])), version=row[9], third_role=row[10] if len(row)>10 else None, discord_id=target,
                   approved=approved.url if approved and approved.name else None, needs_evidence=bool(ticket and not verified),
                   completed=bool(verified and not editor), verified_by=verified, conflicts=conflicts)
     if ticket:

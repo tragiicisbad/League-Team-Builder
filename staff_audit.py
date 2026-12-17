@@ -23,7 +23,7 @@ EDITS = {
     "Role preferences updated": (
         "primary_role",
         "secondary_role",
-        "avoided_role",
+        "third_role",
         "rating",
     ),
     "Avoided role updated": ("avoided_role",),
@@ -291,7 +291,7 @@ def restore(app, db, uid, action, before, after):
             uid,
             before["primary_role"],
             before["secondary_role"],
-            before["avoided_role"],
+            before.get("third_role"),
             transaction=db,
         )
         app.update_overall_rating_from_selected_roles(uid, transaction=db)

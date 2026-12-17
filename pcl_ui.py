@@ -121,7 +121,7 @@ class View(Integrated, ui.View):
             pending.stop()
 
 
-def layout(embed=None, controller=None, content=None, marker=None, actions=None, split=False):
+def layout(embed=None, controller=None, content=None, marker=None, actions=None, split=False, chart=False):
     """Build a render-only tree. Never install a second listener for stable IDs."""
     view = ui.LayoutView(timeout=None)
     root, header = identity(marker)
@@ -163,6 +163,11 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
                 view.add_item(box)
                 team_box = False
             display = ui.TextDisplay(f"**{title}**\n{field.value}" if title != "\u200b" else field.value)
+            if chart and title == "Available by role":
+                counts, _, notes = field.value.partition("\n")
+                box.add_item(ui.TextDisplay(f"**{title}**"))
+                box.add_item(ui.MediaGallery().add_item(media="attachment://roles.png", description=counts))
+                display = ui.TextDisplay(notes)
             target = getattr(controller, "field_actions", {}).get(title)
             accessory = next(((row, button) for row in controls for button in row.children
                               if target and button.custom_id == target and not button.disabled), None)
@@ -205,13 +210,19 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
 
 def card(embed=None, view=None, content=None, *, marker=None, actions=None, split=False,
          edit=False, allowed_mentions=NONE):
-    spec = dict(embed=embed, content=content, marker=marker, actions=actions, split=split)
+    chart = getattr(view, "chart_attachment", None)
+    file = chart() if callable(chart) and embed and any(f.name == "Available by role" for f in embed.fields) else None
+    spec = dict(embed=embed, content=content, marker=marker, actions=actions, split=split, chart=bool(file))
     if isinstance(view, Integrated) and not view.is_persistent():
         view._presentation = spec
         rendered = view
     else:
         rendered = layout(**spec, controller=view)
     payload = dict(view=rendered, allowed_mentions=allowed_mentions)
+    if file:
+        payload["attachments" if edit else "files"] = [file]
+    elif edit and callable(chart):
+        payload["attachments"] = []
     if edit:
         payload.update(content=None, embed=None)
     return payload

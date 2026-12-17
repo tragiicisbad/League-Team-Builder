@@ -57,7 +57,7 @@ class DraftRanks(IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=[row], type_ignores=[]), "bot.py", "exec"), scope)
         draft = SimpleNamespace(available_player_display=lambda uid: ("Example", "Gold III", "badge"),
                                 draft_embed_name=lambda name, limit: name[:limit],
-                                captains=[1], solo_ranks={URL: "Platinum IV"},
+                                captains=[1], fixed_roles=lambda side: {}, solo_ranks={URL: "Platinum IV"},
                                 roster={1: dict(primary_role="Bot", secondary_role="Mid"),
                                         2: dict(primary_role="Mid", secondary_role="ADC"),
                                         3: {}},

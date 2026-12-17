@@ -85,7 +85,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         await self.app.QueueLauncherView().start_selected(interaction, mode)
 
     def roster(self, ids):
-        return {uid: dict(discord_id=uid, name=f"Player{uid}", primary_role="Top", secondary_role="Mid",
+        return {uid: dict(discord_id=uid, name=f"Player{uid}", primary_role="Top", secondary_role="Mid", third_role="Fill",
                           rating=1500, role_ratings=dict.fromkeys(self.app.ROLES, 1500)) for uid in ids}
 
     async def play(self, start, *, testing=False):
@@ -155,6 +155,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         draft = app.captain_draft = app.CaptainDraftView(self.channel)
         draft.captains = [10, 15]
         draft.assignments = [dict(zip(app.ROLES, range(start, start + 5))) for start in draft.captains]
+        draft.teams = [list(t.values()) for t in draft.assignments]
         draft.confirmed = [True, False]
         await self.launch()
         self.assertIs(app.captain_draft, draft)

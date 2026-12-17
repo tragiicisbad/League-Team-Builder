@@ -34,7 +34,7 @@ OPTIONS = {
     1: {"daily": "Daily chart", "weekdays": "Weekday", "hours": "Peak hours"},
     2: {"tiers": "Rank tiers", "divisions": "Divisions"},
     4: {"all": "All formations", "balanced": "Balanced", "draft": "Captains Draft"},
-    5: {"primary": "Primary", "secondary": "Secondary", "avoided": "Avoided"},
+    5: {"primary": "Primary", "secondary": "Secondary", "third": "Third"},
 }
 ADMIN = {
     "edit",

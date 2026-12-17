@@ -150,7 +150,7 @@ class WebsiteAuth:
                 payload["preferences"] = {
                     "name": player["name"], "primary": "Bot" if player["primary_role"] == "ADC" else player["primary_role"],
                     "secondary": "Bot" if player["secondary_role"] == "ADC" else player["secondary_role"],
-                    "avoided": "Bot" if player.get("avoided_role") == "ADC" else player.get("avoided_role", "None")
+                    "third": "Bot" if player.get("third_role") == "ADC" else player.get("third_role", "None")
                 }
                 from captain_standings import profile as captain_profile
                 payload["player"] = {key: player[key] for key in ("rank", "rating", "wins", "losses")}
@@ -171,19 +171,19 @@ class WebsiteAuth:
             body = await req.json()
             name = body.get("name", "").strip()
             primary, secondary = body.get("primary"), body.get("secondary")
-            avoided = body.get("avoided", "None")
-            if avoided not in {"None", "Top", "Jungle", "Mid", "Bot", "Support"}:
+            third = body.get("third", "None")
+            if third not in ROLES or third in (primary, secondary):
                 raise ValueError()
             if not name or len(name) > 40 or primary not in ROLES or secondary not in ROLES or primary == secondary:
                 raise ValueError()
         except (ValueError, AttributeError, TypeError):
-            raise web.HTTPBadRequest(text="Enter a name and two different roles.")
+            raise web.HTTPBadRequest(text="Enter a name and three different roles.")
         if self.sync_roles is None:
             raise web.HTTPServiceUnavailable(text="Discord signup syncing is unavailable.")
-        role_synced = await self.sync_roles(int(row[0]), primary, secondary, avoided)
+        role_synced = await self.sync_roles(int(row[0]), primary, secondary, third)
         with connect() as conn:
             conn.execute("UPDATE website_profiles SET preferences=%s WHERE discord_id=%s",
-                         (json.dumps({"name": name, "primary": primary, "secondary": secondary, "avoided": avoided}), row[0]))
+                         (json.dumps({"name": name, "primary": primary, "secondary": secondary, "third": third}), row[0]))
         return web.json_response({"saved": True, "discord_role_synced": role_synced},
                                  headers={"Cache-Control": "no-store"})
 

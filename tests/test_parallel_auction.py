@@ -51,6 +51,7 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
         remaining = d.remaining_players()
         d.assignments = [dict(zip(app.ROLES, [cap]+remaining[i*4:i*4+4]))
                          for i,cap in enumerate(d.captains)]
+        d.teams = [list(team.values()) for team in d.assignments]
         d.confirmed = [True, True]
         await app.generate_teams(self.sim.guild.context(self.sim.channel), drafted=d)
         d.completed = True

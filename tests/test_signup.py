@@ -23,7 +23,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         names = {'SignupView', 'SignupButton', 'open_signup', 'signup', 'save_signup_preferences'}
         nodes = [node for node in tree.body if getattr(node, 'name', None) in names]
         next(node for node in nodes if node.name == 'signup').decorator_list = []
-        self.namespace = {"pcl_ui":pcl_ui,
+        self.namespace = {"pcl_ui":pcl_ui, "ROLES": ["Top","Jungle","Mid","ADC","Support"],
             'discord': discord, 'asyncio': asyncio, 'psycopg': psycopg,
             'bot': SimpleNamespace(dispatch=Mock()),
             'awaiting_return': lambda uid, member=None: False, 'signup_locks': WeakValueDictionary(), 'RANK_RATINGS': {'Iron IV': 0},
@@ -40,7 +40,7 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
 
     def interaction(self, uid):
         return SimpleNamespace(user=SimpleNamespace(id=uid, display_name=f'Player {uid}'),
-                               response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
+                               response=SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock(), defer=AsyncMock()),
                                followup=SimpleNamespace(send=AsyncMock()))
 
     async def select(self, view, menu_index, value, interaction):
@@ -51,10 +51,11 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ticket_verification_while_signup_defers_prevents_write(self):
         current = Mock(side_effect=[True, False])
-        view = self.namespace['SignupView'](42, current, initial={'primary_role': 'Top'})
+        view = self.namespace['SignupView'](42, current, initial={'primary_role': 'Top', 'third_role': 'Support'})
         self.addCleanup(view.stop)
         click = self.interaction(42)
         await self.select(view, 1, 'Mid', click)
+        await view.save_choices.callback(click)
         self.namespace['save_player'].assert_not_called()
         self.assertIn('no longer active', click.followup.send.await_args.args[0])
 
@@ -87,18 +88,20 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         view = button_message['view']
         self.addCleanup(view.stop)
         self.addCleanup(slash_message['view'].stop)
-        self.assertEqual([item.placeholder for item in slash_message['view'].children],
-                         [item.placeholder for item in view.children])
+        self.assertEqual([getattr(item,"placeholder",None) for item in slash_message['view'].children],
+                         [getattr(item,"placeholder",None) for item in view.children])
 
         await self.select(view, 0, 'Top', self.interaction(43))
         self.assertEqual(view.signup_data, {})
         await self.select(view, 0, 'Top', self.interaction(42))
-        await self.select(view, 1, 'Top', self.interaction(42))
+        await self.select(view, 1, 'Mid', self.interaction(42))
         self.namespace['save_player'].assert_not_called()
         await self.select(view, 2, 'Jungle', self.interaction(42))
         owner = self.interaction(42)
         await self.select(view, 1, 'ADC', owner)
-        self.namespace['save_player'].assert_called_once_with(42, 'Player 42', 'Iron IV', 0, 'Top', 'ADC', 'Jungle')
+        self.namespace['save_player'].assert_not_called()
+        await view.save_choices.callback(owner)
+        self.namespace['save_player'].assert_called_once_with(42, 'Player 42', 'Iron IV', 0, 'Top', 'ADC', third_role='Jungle')
         self.assertIn('Signup complete', owner.followup.send.call_args.args[0])
         self.namespace['bot'].dispatch.assert_called_once_with('signup_saved', 42)
 
@@ -114,6 +117,8 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.select(view, 2, "Jungle", self.interaction(42))
         final = self.interaction(42)
         await self.select(view, 1, "ADC", final)
+        save.assert_not_awaited()
+        await view.save_choices.callback(final)
         save.assert_awaited_once_with(final, "Mid", "ADC", "Jungle")
         self.namespace["save_player"].assert_not_called()
         self.namespace["sync_member_rank_role"].assert_not_awaited()
@@ -137,9 +142,9 @@ class SignupInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.namespace['sync_member_primary_queue_role'].side_effect = sync_primary
         member = self.interaction(42).user
         save = self.namespace['save_signup_preferences']
-        first = asyncio.create_task(save(member, 'Top', 'ADC', 'None'))
+        first = asyncio.create_task(save(member, 'Top', 'ADC', 'Support'))
         await first_sync.wait()
-        second = asyncio.create_task(save(member, 'Mid', 'ADC', 'None'))
+        second = asyncio.create_task(save(member, 'Mid', 'ADC', 'Support'))
         await asyncio.sleep(0)
         calls_before_release = self.namespace['save_player'].call_count
         finish_sync.set()
@@ -208,3 +213,13 @@ class SignupStorageTests(unittest.TestCase):
                                  (42, 'Player', 'Gold II', 1650, 1800, 1600, 1750, 1400, 1200,
                                   'Fill', 'Mid', 'Jungle', 2, 8, 3, 200, 75))
                 self.assertEqual(conn.execute('SELECT * FROM mayram_players').fetchall(), [(42, 'Player', 1350)])
+                conn.execute("ALTER TABLE players ADD COLUMN third_role TEXT")
+            with patch("database.connect", connect):
+                self.assertIsNone(database.get_player(42)["third_role"])
+                self.assertEqual(database.save_player(42, "Other", "Iron IV", 0, "Mid", "ADC",
+                                                      third_role="Jungle"), (False, 1595))
+                player = database.get_player(42)
+                self.assertEqual(player["avoided_role"], "None")
+                self.assertEqual(player["third_role"], "Jungle")
+                self.assertEqual(player["role_ratings"]["Jungle"], 1600)
+                self.assertEqual((player["wins"], player["losses"], player["coins"]), (8,3,75))

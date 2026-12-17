@@ -59,8 +59,14 @@ def restore(draft, data, panel, test, roles):
                 return False
         elif order or turn or (first is not None and first != priority):
             return False
+        guaranteed = any("third_role" in p for p in draft.roster.values())
+        if guaranteed:
+            import three_roles
+            left = three_roles.slots(order, teams)
+            if turn != (left[0] if left else len(order)) or not three_roles.possible(draft.roster, teams, assignments):
+                return False
         for side, team in enumerate(teams):
-            if len(team) != int(bool(caps)) + order[:turn].count(side):
+            if not guaranteed and len(team) != int(bool(caps)) + order[:turn].count(side):
                 return False
             lanes = assignments[side]
             if (not isinstance(lanes, dict) or not set(lanes).issubset(roles)

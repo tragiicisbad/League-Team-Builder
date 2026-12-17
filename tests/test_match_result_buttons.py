@@ -146,6 +146,7 @@ class ResultButtonTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_restore_excludes_pending_returns_before_queue_unlock(self):
         ns = self.setup_mayram()
+        ns["get_player"] = lambda uid: None
         ns["promotion_eligible"] = lambda uid, _: uid not in (1, 3)
         state = dict(
             queue_type="open",

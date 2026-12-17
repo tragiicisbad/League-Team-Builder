@@ -8,6 +8,7 @@ def overall(player, ratings):
     return calculate_overall_from_selected_roles({
         "primary_role": normalized_preference(player.get("primary_role")),
         "secondary_role": normalized_preference(player.get("secondary_role")),
+        "third_role": player.get("third_role"),
         "role_ratings": ratings,
     })
 

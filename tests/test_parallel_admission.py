@@ -30,7 +30,7 @@ BOT = admission_functions()
 
 
 def player(uid):
-    return {"discord_id": uid, "name": f"Test {uid}", "rating": 1000}
+    return {"discord_id": uid, "name": f"Test {uid}", "rating": 1000, "primary_role":"Top", "secondary_role":"Mid", "third_role":"Fill"}
 
 
 class ParallelAdmission(unittest.IsolatedAsyncioTestCase):
@@ -48,7 +48,7 @@ class ParallelAdmission(unittest.IsolatedAsyncioTestCase):
             queue_test_mode=False, queue_locked=False, player_queue={}, waitlist_queue={},
             active_queue_type="open", MAX_QUEUE_SIZE=10, get_player=player,
             awaiting_return=lambda *_: False, queued_return=lambda _: False,
-            apply_high_rating_fill_rule=lambda p: p, queue_eligibility=lambda _: None,
+            queue_profile=lambda p: p, ROLES=("Top","Jungle","Mid","ADC","Support"), queue_eligibility=lambda _: None,
             website_mod_lock=asyncio.Lock(), result_lock=asyncio.Lock(),
             team_generation_lock=asyncio.Lock(), queue_creation_lock=asyncio.Lock(),
             clear_5v5_queue_state_unlocked=AsyncMock(), delete_queue_message=AsyncMock(),

@@ -188,18 +188,18 @@
   modButton.addEventListener('click',()=>{location.hash = 'moderator';});
   window.addEventListener('hashchange',routeModerator);
   setInterval(()=>{if (!modDialog.hidden && modData && !modDialog.contains(document.activeElement)) modRequest();},15000);
-  const avoidedField = document.createElement('label');
-  avoidedField.className = 'profile-field';
-  avoidedField.textContent = 'Avoided role (optional)';
-  const avoidedSelect = document.createElement('select');
-  avoidedSelect.id = 'profile-avoided';
-  ['None','Top','Jungle','Mid','Bot','Support'].forEach(role => {
+  const thirdField = document.createElement('label');
+  thirdField.className = 'profile-field';
+  thirdField.textContent = 'Third role · Fill allows all five';
+  const thirdSelect = document.createElement('select');
+  thirdSelect.id = 'profile-third';
+  ['','Top','Jungle','Mid','Bot','Support','Fill'].forEach(role => {
     const option = document.createElement('option');
     option.value = role; option.textContent = role;
-    avoidedSelect.append(option);
+    thirdSelect.append(option);
   });
-  avoidedField.append(avoidedSelect);
-  document.querySelector('.profile-role-fields').after(avoidedField);
+  thirdField.append(thirdSelect);
+  document.querySelector('.profile-role-fields').after(thirdField);
   let queueState = null;
   let statusBusy = false;
   let actionBusy = false;
@@ -374,7 +374,7 @@
     authLink.hidden = signedIn;
     authLink.textContent = account?.login_available ? 'Sign in with Discord' : 'Discord sign-in awaiting setup';
     authLink.setAttribute('aria-disabled', String(!account?.login_available));
-    ['profile-primary','profile-secondary','profile-avoided'].forEach(id => {get(id).disabled = !signedIn;});
+    ['profile-primary','profile-secondary','profile-third'].forEach(id => {get(id).disabled = !signedIn;});
     get('profile-name').disabled = !signedIn || synced;
     get('profile-reset').disabled = !signedIn;
     get('profile-form').querySelector('[type="submit"]').disabled = !signedIn;
@@ -384,7 +384,7 @@
     get('profile-name').value = saved.name || account?.identity?.name || '';
     get('profile-primary').value = saved.primary || '';
     get('profile-secondary').value = saved.secondary || '';
-    get('profile-avoided').value = saved.avoided || 'None';
+    get('profile-third').value = saved.third || '';
     const captain = signedIn && account.player?.captain;
     const panel = get('profile-captain');
     panel.replaceChildren();
@@ -416,8 +416,8 @@
       const role = button.dataset.role;
       button.classList.toggle('is-selected', role === saved.primary);
       button.classList.toggle('is-secondary', role === saved.secondary);
-      button.classList.toggle('is-avoided', role === saved.avoided);
-      const preference = role === saved.primary ? 'Primary' : role === saved.secondary ? 'Secondary' : role === saved.avoided ? 'Avoided' : '';
+      button.classList.toggle('is-third', role === saved.third);
+      const preference = role === saved.primary ? 'Primary' : role === saved.secondary ? 'Secondary' : role === saved.third ? 'Third' : '';
       button.setAttribute('aria-label', role + (preference ? ': ' + preference + ' role' : ': Choose as primary role'));
     });
     document.querySelectorAll('.profile-open').forEach(button => {if (button.closest('nav')) button.textContent = signedIn ? 'My profile' : 'Sign in';});
@@ -464,8 +464,8 @@
   get('profile-close').addEventListener('click', () => get('profile-dialog').close());
   get('profile-form').addEventListener('submit', async event => {
     event.preventDefault();
-    const preferences = {name:get('profile-name').value.trim(), primary:get('profile-primary').value, secondary:get('profile-secondary').value, avoided:get('profile-avoided').value};
-    if (!preferences.name || preferences.primary === preferences.secondary) {get('profile-feedback').textContent = 'Enter a name and choose different primary and secondary roles.';return;}
+    const preferences = {name:get('profile-name').value.trim(), primary:get('profile-primary').value, secondary:get('profile-secondary').value, third:get('profile-third').value};
+    if (!preferences.name || !preferences.third || new Set([preferences.primary, preferences.secondary, preferences.third]).size !== 3) {get('profile-feedback').textContent = 'Enter a name and choose three different roles.';return;}
     try {
       const response = await fetch('/api/profile', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(preferences)});
       if (!response.ok) throw Error();

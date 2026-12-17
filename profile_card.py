@@ -185,7 +185,7 @@ class ProfileCard(ui.LayoutView):
         prefs = [
             ("Primary", p["primary_role"]),
             ("Secondary", p["secondary_role"]),
-            ("Avoided", p.get("avoided_role")),
+            ("Third", p.get("third_role")),
         ]
         prefs = [(label, "ADC" if key == "Bot" else key) for label, key in prefs]
         for role in ROLES:

@@ -60,7 +60,7 @@ class SignupSync:
                     ranks = await a.panel_ranks(tuple(a.player_queue.values()))
                     if state != self.version():
                         continue
-                    payload = pcl_ui.card(embed=a.build_queue_embed(ranks), view=a.QueueTeamsView(), edit=True)
+                    payload = pcl_ui.card(embed=a.build_queue_embed(ranks), view=a.QueueTeamsView(volunteer=a.coverage_blocked()), edit=True)
                     expected = contents(payload["view"].to_components())
                     if contents(pcl_ui.components(message)) != expected:
                         phase = "edit"

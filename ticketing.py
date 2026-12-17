@@ -1118,7 +1118,7 @@ class PeakRatingView(pcl_ui.View):
         if player is not None:
             embed.add_field(name="Queue Preferences", inline=False, value="\n".join(
                 f"{title} — {label(player.get(key))}" for title, key in
-                (("Primary", "primary_role"), ("Secondary", "secondary_role"), ("Avoid", "avoided_role"))
+                (("Primary", "primary_role"), ("Secondary", "secondary_role"), ("Third", "third_role"))
             ))
         player = player or {}
         if "approved" in player:
@@ -1357,7 +1357,7 @@ class TicketService:
             raise TicketError("The open ticket is no longer available for peak selection.")
         player = get_player(ticket.owner_id)
         preferences = (None if player is None else
-                       {key: player.get(key) for key in ("primary_role", "secondary_role", "avoided_role")})
+                       {key: player.get(key) for key in ("primary_role", "secondary_role", "third_role")})
         profiles, reasons, revision = peak_evidence(ticket)
         return preferences, profiles, reasons, revision
 

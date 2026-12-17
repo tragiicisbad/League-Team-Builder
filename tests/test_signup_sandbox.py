@@ -102,7 +102,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(button(view, "Apply Ratings").disabled)
         await button(view, "Apply Ratings").callback(click())
         self.assertFalse(self.session().state["verified"])
-        self.assertEqual(self.session().state["overall"], 1500)
+        self.assertEqual(self.session().state["overall"], 1480)
 
         view = await preview()
         require = button(view, "Apply & Verify")
@@ -187,13 +187,14 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.scenario()["roles"], ("Mid", "ADC", "Jungle"))
         self.assertEqual(self.scenario("TOP", "Jungle", "Support")["roles"], ("Top", "Jungle", "Support"))
         self.assertEqual(self.scenario("fill")["roles"][1], "Fill")
-        self.assertEqual(self.scenario("top", "FILL", "None")["roles"], ("Top", "Fill", "None"))
+        self.assertEqual(self.scenario("top", "FILL", "Mid")["roles"], ("Top", "Fill", "Mid"))
+        self.assertEqual(self.scenario("mid","bot","fill")["roles"], ("Mid","ADC","Fill"))
         self.assertIsNone(self.scenario("fresh")["roles"])
         self.assertEqual(len(self.scenario("multiple")["profiles"]), 2)
         self.assertEqual(self.scenario("unranked")["name"], "unranked")
         for option in ("CLEAR", "help"):
             self.assertEqual(parse_test_scenario([option], normalized_preference), (option.lower(), None))
-        for invalid in (("top",), ("top", "top", "mid"), ("foo", "mid", "none"), ("mid", "bot", "fill")):
+        for invalid in (("top",), ("top", "top", "mid"), ("foo", "mid", "none"), ("mid", "bot", "none")):
             with self.subTest(invalid=invalid), self.assertRaises(TicketError):
                 self.scenario(*invalid)
 
@@ -287,7 +288,7 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
             select = view.children[index]
             select._values = [value]
             await select.callback(self.interaction(channel))
-        self.assertIn("1800", str(view.embed().to_dict()))
+        self.assertIn("1780", str(view.embed().to_dict()))
         modal = (await press("Adjust Ratings")).response.send_modal.call_args.args[0]
         for index, item in enumerate(modal.children):
             item._value = "1600" if index == 0 else item.default

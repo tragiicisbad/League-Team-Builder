@@ -52,13 +52,14 @@ class MatchReadyTests(IsolatedAsyncioTestCase):
                 field = card.fields[i]
                 self.assertIn(side, field.name)
                 self.assertIn("7,000", field.name)
-                for j, row in enumerate(field.value.split("\n\n")):
+                self.assertEqual(len(field.value.splitlines()), 5)
+                for j, row in enumerate(field.value.splitlines()):
                     self.assertIn(f"**{ROLES[j]}**", row)
                     self.assertIn(f"<@{10 + 10*i + j}>", row)
                     self.assertIn("<:rank:", row)
                     self.assertIn(f"**{1200 + j*100:,}**", row)
             self.assertIn(suffix[3:], card.fields[0].value)
-            self.assertIn("N/A", card.fields[1].value)
+            self.assertNotIn("N/A", card.fields[1].value)
             self.assertNotIn("role rating", str(card.to_dict()))
             self.assertEqual(self.teams[0][0]["assigned_role"], "Support")
 
@@ -72,7 +73,7 @@ class MatchReadyTests(IsolatedAsyncioTestCase):
         fields = [f for f in card.fields if f.inline]
         self.assertGreater(len(fields), 2)
         for left, right in zip(fields[::2], fields[1::2]):
-            self.assertEqual(left.value.count("\n\n"), right.value.count("\n\n"))
+            self.assertEqual(left.value.count("\n"), right.value.count("\n"))
         self.assertEqual(str(card.to_dict()).count(url), 2)
         self.assertIn("🦊", str(card.to_dict()))
         self.assertNotIn("<@24>", str(card.to_dict()))

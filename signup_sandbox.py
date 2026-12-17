@@ -20,7 +20,7 @@ from ticketing import (
 )
 
 DEFAULT_ROLES = ("Mid", "ADC", "Jungle")
-ROLE_KEYS = ("primary_role", "secondary_role", "avoided_role")
+ROLE_KEYS = ("primary_role", "secondary_role", "third_role")
 EXAMPLE = "https://op.gg/lol/summoners/na/PCL%20Sandbox%20Fixture-TEST"
 SECOND_EXAMPLE = "https://op.gg/lol/summoners/euw/PCL%20Sandbox%20Alternate-TEST"
 RETURN_SCENARIOS = {
@@ -32,7 +32,7 @@ RETURN_SCENARIOS = {
 }
 HISTORY_SCENARIOS = ("peak", "partial", "decay", "master", "providerdown")
 USAGE = (
-    "`!testsignup` opens the default test. Use `!testsignup <primary> <secondary> <avoid>` "
+    "`!testsignup` opens the default test. Use `!testsignup <primary> <secondary> <third>` "
     "for custom roles (for example `!testsignup top jungle support`). "
     "Scenarios are `fresh`, `fill`, `unranked`, `multiple`, and `noopgg`. "
     "Return examples: returning, returning90, returningreview, returningmissing, returningunknown. "
@@ -54,12 +54,12 @@ def parse_test_scenario(arguments, normalize_role):
         aliases = {"fill": "Fill", "none": "None"}
         roles = tuple(aliases[arg] if arg in aliases else normalize_role(arg) for arg in args)
         if (any(role not in (*ROLES, "Fill") for role in roles[:2]) or roles[0] == roles[1]
-                or roles[2] not in (*ROLES, "None") or roles[2] in roles[:2]):
+                or roles[2] not in (*ROLES, "Fill") or roles[2] in roles[:2]):
             raise TicketError(USAGE)
     else:
         raise TicketError(USAGE)
     if name == "noopgg":
-        roles = ("Support", "ADC", "None")
+        roles = ("Support", "ADC", "Mid")
     urls = () if name in ("fresh", "noopgg", "returningmissing") else ((EXAMPLE, SECOND_EXAMPLE) if name == "multiple" else (EXAMPLE,))
     profiles, _ = profiles_from_message(" ".join(urls))
     return "open", {"name": name, "roles": roles, "profiles": profile_rows(profiles),
@@ -325,7 +325,7 @@ class SignupSandbox:
         if state["roles"]:
             embed.add_field(name="Test Signup", inline=False, value="\n".join(
                 f"{label} — {'Bot' if role == 'ADC' else role}"
-                for label, role in zip(("Primary", "Secondary", "Avoid"), state["roles"])))
+                for label, role in zip(("Primary", "Secondary", "Third"), state["roles"])))
         if state.get("override"):
             opgg = "⚠️ OP.GG requirement overridden by staff"
         else:
@@ -441,7 +441,7 @@ class SignupSandbox:
     def signup_callback(self, original):
         revision = original.state["signup_revision"]
 
-        async def save(interaction, primary, secondary, avoided):
+        async def save(interaction, primary, secondary, third):
             nonlocal revision
             try:
                 with self.tickets.store.guard(interaction.user.id):
@@ -449,10 +449,10 @@ class SignupSandbox:
                     if session.state["signup_revision"] != revision:
                         raise TicketError("Another menu edited these test roles. Open Edit Test Signup again.")
                     if (primary not in (*ROLES, "Fill") or secondary not in (*ROLES, "Fill")
-                            or primary == secondary or avoided not in (*ROLES, "None")):
+                            or len({primary,secondary,third}) != 3 or third not in (*ROLES, "Fill")):
                         raise TicketError("Select valid test signup roles.")
                     revision += 1
-                    state = dict(session.state, roles=[primary, secondary, avoided], signup_revision=revision)
+                    state = dict(session.state, roles=[primary, secondary, third], signup_revision=revision)
                     session = self.store.save(replace(session, state=state))
                     await self.render(interaction.channel, session)
                 result = "Test signup saved."

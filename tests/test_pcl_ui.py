@@ -57,7 +57,7 @@ class Modernization(unittest.IsolatedAsyncioTestCase):
         player = dict(name="星⚔️"*80, rating=2710, primary_role="Mid", secondary_role="Fill",
                       avoided_role="Support", forced_fill_secondary=True)
         for size, waiting in [(0, 0), (9, 0), (10, 3), (10, 1000)]:
-            game.update(player_queue=dict.fromkeys(range(size), player),
+            game.update(coverage_blocked=lambda: False, player_queue=dict.fromkeys(range(size), player),
                         waitlist_queue=dict.fromkeys(range(waiting), player))
             layout = ui.layout(game["build_queue_embed"](), game["QueueTeamsView"]())
             post = wire(layout)

@@ -39,6 +39,56 @@ class Signup(unittest.IsolatedAsyncioTestCase):
     def saved(self):
         return json.loads(self.db.execute("SELECT payload FROM bot_queue_state").fetchone()[0])
 
+    async def test_incompatible_ten_preserve_priority_until_help_arrives(self):
+        from test_three_roles import sample
+        a = self.app
+        a.start_ready_check = self.real_start
+        rows = sample()
+        rows[4]["role_ratings"] = dict.fromkeys(a.ROLES, 3000)
+        a.player_queue.update(rows)
+        await a.update_queue_message()
+        self.assertIsNone(a.ready_check)
+        self.assertTrue(a.coverage_blocked())
+        self.assertIn("pcl:queue:volunteer", str(pcl_ui.components(self.post)))
+        self.assertIn("Waiting for a valid lineup", pcl_ui.text(self.post))
+        self.assertEqual(list(a.player_queue),list(rows))
+        a.waitlist_queue[11] = dict(rows[8], discord_id=11)
+        await a.update_queue_message()
+        self.assertIsNotNone(a.ready_check)
+        self.addCleanup(a.ready_check["task"].cancel)
+        self.assertNotIn("pcl:queue:volunteer", str(pcl_ui.components(self.post)))
+        self.assertEqual(tuple(a.waitlist_queue), (4,))
+        self.assertEqual(tuple(a.player_queue), (0,1,2,3,5,6,7,8,9,11))
+        self.assertNotIn("emergency_fill", a.waitlist_queue[4])
+
+    async def test_volunteer_prompt_is_private_and_decline_keeps_priority(self):
+        from test_three_roles import sample
+        a = self.app
+        a.start_ready_check = self.real_start
+        rows = sample()
+        rows[4].update(third_role="Jungle")
+        a.player_queue.update(rows)
+        await a.update_queue_message()
+        self.assertIsNone(a.ready_check)
+        i = self.interaction(a.queue_message_id)
+        i.user = NS(id=4)
+        i.response.send_message = AsyncMock()
+        i.response.edit_message = AsyncMock()
+        button = a.QueueTeamsView(volunteer=True).volunteer
+        await button.callback(i)
+        self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
+        view = i.response.send_message.await_args.kwargs["view"]
+        await view.decline.callback(i)
+        self.assertEqual(list(a.player_queue),list(rows))
+        self.assertNotIn("emergency_fill",a.player_queue[4])
+        await button.callback(i)
+        view = i.response.send_message.await_args.kwargs["view"]
+        await view.agree.callback(i)
+        self.assertIsNotNone(a.ready_check)
+        self.addCleanup(a.ready_check["task"].cancel)
+        self.assertTrue(a.player_queue[4]["emergency_fill"])
+        self.assertEqual(a.player_queue[4]["third_role"],"Jungle")
+
     async def test_first_edit_fails_then_same_player_reconciles(self):
         self.post.edit = AsyncMock(side_effect=offline())
         receipt = await self.join(41)

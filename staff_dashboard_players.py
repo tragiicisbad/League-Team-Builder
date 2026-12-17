@@ -37,7 +37,7 @@ async def players(page, i):
 
 
 def preferences(p):
-    return p["primary_role"], p["secondary_role"], p.get("avoided_role") or "None"
+    return p["primary_role"], p["secondary_role"], p.get("third_role") or "Unset"
 
 
 async def player(page, i, uid):
@@ -64,7 +64,7 @@ async def player(page, i, uid):
     previous = preferences(p)
     page.embed.add_field(name=f"{a.rank_for_rating(p['rating'])} · {p['rating']}", inline=False,
         value=" · ".join(f"{role} {rating}" for role, rating in p["role_ratings"].items()) +
-        f"\nPrimary / secondary / avoid · {' / '.join(previous)}\n{wins}W {losses}L · {wr} · "
+        f"\nPrimary / secondary / third · {' / '.join(previous)}\n{wins}W {losses}L · {wr} · "
         f"Season Δ {p.get('season_rating_change') or 0:+}")
     url = await asyncio.to_thread(a.approved_profile_url, uid)
     riot = await asyncio.to_thread(a.riot.account, uid)
@@ -138,13 +138,11 @@ async def player(page, i, uid):
         view.interaction_check = validate
         await private(j, embed=a.build_edit_ratings_embed(member, a.get_player(uid)), view=view)
 
-    async def change(j, first, second, avoid, reason=""):
-        allowed = {role.lower(): role for role in a.ROLES}
-        values = [allowed.get(x.lower()) for x in (first, second, avoid)]
-        if avoid.lower() == "none":
-            values[2] = "None"
+    async def change(j, first, second, third, reason=""):
+        allowed = {role.lower(): role for role in (*a.ROLES, "Fill")}
+        values = [allowed.get(x.lower()) for x in (first, second, third)]
         if not all(values) or len(set(values)) < 3:
-            raise Denied("Use three distinct lane names, or None for the avoided role.")
+            raise Denied("Choose three different roles. Fill allows all five.")
 
         async def apply(k):
             fresh = await guild.fetch_member(uid)
@@ -171,7 +169,7 @@ async def player(page, i, uid):
         if hasattr(page.service, "audit"):
             page.button("Rating history", lambda j: page.service.audit(child(page, "Audit Center"), j,
                                                                        target=uid, rating_history=True), 2)
-        page.form("Role preferences", list(zip(("Primary", "Secondary", "Avoid"), previous)) + [("Reason?", None)], change, 2)
+        page.form("Role preferences", list(zip(("Primary", "Secondary", "Third"), previous)) + [("Reason?", None)], change, 2)
         tracker = links.MissingTracker(guild, page.actor, a.is_admin_member, a.VERIFIED_ROLE_NAME)
         page.button("Assign / replace OP.GG", lambda j: j.response.send_modal(links.ProfileEntry(tracker, uid)),
                     3, immediate=True)

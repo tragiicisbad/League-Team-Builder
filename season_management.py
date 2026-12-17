@@ -70,7 +70,7 @@ def valid(cfg):
     )
 
 
-def project(scores, primary, secondary, policy, baseline):
+def project(scores, primary, secondary, policy, baseline, third=None):
     if policy == "carry":
         return list(scores)
     if policy == "standard":
@@ -84,7 +84,7 @@ def project(scores, primary, secondary, policy, baseline):
         ]
     else:
         raise ValueError("Unknown policy")
-    rating = overall(dict(primary_role=primary, secondary_role=secondary), dict(zip(ROLES, lanes)))
+    rating = overall(dict(primary_role=primary, secondary_role=secondary, third_role=third), dict(zip(ROLES, lanes)))
     return [rating, *lanes]
 
 
@@ -129,10 +129,10 @@ def baselines(db, gid):
 def projections(db, gid, policy):
     base = baselines(db, gid)
     rows = []
-    for uid, scores, primary, secondary, wins, losses in db.execute(f"""
-        SELECT discord_id,{SCORES},primary_role,secondary_role,wins,losses FROM players ORDER BY discord_id"""):
+    for uid, scores, primary, secondary, wins, losses, third in db.execute(f"""
+        SELECT discord_id,{SCORES},primary_role,secondary_role,wins,losses,third_role FROM players ORDER BY discord_id"""):
         try:
-            after = project(scores, primary, secondary, policy, base.get(uid))
+            after = project(scores, primary, secondary, policy, base.get(uid), third)
         except (KeyError, TypeError):
             after = None
         rows.append(
@@ -140,7 +140,7 @@ def projections(db, gid, policy):
                 uid=uid,
                 before=scores,
                 after=after,
-                roles=[primary, secondary],
+                roles=[primary, secondary, third] if third else [primary, secondary],
                 missing=uid not in base,
                 wins=wins,
                 losses=losses,
