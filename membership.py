@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 import return_state
+import emerald_role
 import discord
 import psycopg
 
@@ -136,6 +137,10 @@ class MembershipMonitor:
                         await self.check(guild, discord_id)
                         await asyncio.sleep(0.5)
                     await self.flush(guild)
+                    try:
+                        await emerald_role.sync(guild)
+                    except Exception:
+                        logging.exception("Chuds sync deferred until the next membership pass")
                 except psycopg.Error as exc:
                     logging.warning("Membership reconciliation pending (%s)", type(exc).__name__)
             await asyncio.sleep(120)
