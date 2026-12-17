@@ -117,6 +117,12 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Members with and without Verified can speak and watch streams in either room. Spectators cannot post, broadcast or use soundboards. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
 - Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
 
+#### 70xrightt-queue-panel-acceptance-01 — Verify signup delivery and worker ownership
+- Status — Live acceptance pending deployment
+- Goal — Confirm a single bot gateway, durable registration and agreement between the signup and JOIN receipts.
+- Done when — Follow the [rollout checks](../docs/queue-recovery.md#railway-rollout-and-rollback). Exercise stale or deleted Discord posts in staging and confirm one ready generation across all queue modes.
+- Notes — Check the bot service, session-compatible PostgreSQL and prior deployment shutdown. Avoid active-game restarts.
+
 #### 70xrightt-queue-stability-acceptance-01 — Verify queue and draft recovery
 - Status — Live acceptance pending deployment
 - Goal — Confirm Game #3 incident conditions and test the Staff Dashboard recovery controls in isolation.

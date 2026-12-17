@@ -12,6 +12,30 @@ Once all ten confirm, the completed timer leaves the queue before the bot posts 
 
 A changed lineup or expired checkpoint follows the normal queue rules. A full eligible lineup must confirm again. While a valid draft checkpoint exists, a Discord fetch or edit failure instead holds that roster for recovery through the remaining draft window.
 
+## Signup delivery and single-worker operation
+
+Discord JOIN and the website acknowledge a position only after a successful queue checkpoint and verification of the bot-owned Discord post. If synchronization is pending, check the current roster or press **JOIN** again. This leaves existing positions in place. Repeating JOIN checks Discord even if the player is already enrolled. A concurrent withdrawal or eligibility change can change the final response. The waitlist still shows its first eight entries or fewer when space is limited.
+
+One writer serializes signup renders, including dashboard refreshes. A changing roster is checked again after asynchronous work. Failed synchronization is retried by the existing persistence loop after 2, 4, 8, 16, 32 and then 60 seconds, subject to connectivity and Discord limits. Fresh user actions may retry sooner. An integrity check runs about once per minute while an active signup exists. Unchanged cards avoid a Discord edit. A confirmed unknown-message response allows replacement. A permissions failure, transient outage or ownership mismatch never authorizes a repost. If the signup disappears mid-check, a replacement retains confirmations and marks delivery uncertain. A full eligible queue retries ready startup under the original queue rules.
+
+**Queue Diagnostics** shows the most recent delivery state, consecutive failures and local worker lock. Look for `Signup sync failed` and the phase, error class and Discord status/code. For checkpoint failures, check database availability and snapshot ownership. For fetch or edit failures, verify channel access, message history and send permissions. Use **Refresh Queue Panel** after repairs. Never clear the queue to fix visibility. During a database outage a pending in-memory change cannot survive a process loss until the checkpoint succeeds.
+
+### Railway rollout and rollback
+
+- Use one bot replica and a direct or session-sticky PostgreSQL connection. The gateway now reserves one extra database session for advisory lock pair (775408, 1). No new variable or schema migration is required. Transaction pooling cannot guarantee ownership.
+- Deploy in an idle window. Old builds do not take this lock. Verify the prior deployment has stopped and no independent client runs the same bot. A new worker waits before Discord login and web startup while another updated worker holds the lock. Check any HTTP health gate that might wait for the new worker before draining the old one.
+- Confirm one acquisition in the active worker logs and one granted lock on the bot database using the read-only query below. A standby does not process events. If the session becomes unhealthy the gateway shuts down so a fresh process can restore the saved queue. Do not force-unlock or terminate an active session.
+- In a staging guild, deny an edit during JOIN, retry with the same player and verify one slot. Delete the signup and confirm one replacement. Repeat with ten concurrent joins in each mode. Confirm one ready check, waitlist order, unchanged game IDs and no duplicate receipt after restart. Verify website errors report pending sync.
+- Roll back only after queues are idle and saved. Return to the previous revision with exactly one bot worker. The saved queue format is unchanged.
+
+```sql
+SELECT count(*) AS queue_owners
+FROM pg_locks
+WHERE locktype = 'advisory' AND granted AND classid = 775408
+  AND objid = 1 AND objsubid = 2
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+```
+
 ## Recover a queue without clearing it
 
 Open **Staff Dashboard → Queue**. Check the game number first. The controls apply to the current signup, even when another match is running. A changed roster or game invalidates an older confirmation.

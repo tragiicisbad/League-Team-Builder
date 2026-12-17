@@ -17,6 +17,26 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public — Back your team with 1 coin or go All In within two minutes. Spectators can pick either side. Up to 3× your matched coins come back on a win. Unmatched coins return automatically.
 - Verified — 747 offline tests, frontend regression, syntax checks and reference build. No production wallet operations.
 - Follow-up — cxal-coin-predictions-acceptance-01.
+## 2026-12-16 — cxal-proposal-alerts-01 — Live proposal results and opt-in alerts
+- By — @cxal-dev
+- Changed — Added graphical community vote charts with text fallback, a pinned board, one Verified signup announcement and reaction-based alerts for future votes.
+- Public — See live Yes and No percentages without voter names. React 🔔 on the pinned Proposed Changes board for new votes and remove it to unsubscribe.
+- Verified — 19 local suggestion tests passed. PostgreSQL 16 checks covered changed votes, staff exclusion and duplicate notification claims.
+- Follow-up — Verify production permissions, the pinned signup, notification delivery and role changes in Discord.
+
+## 2026-12-16 — 70xrightt-pcl-crest-01 — PCL crest homepage background
+- By — @70xrightt
+- Changed — Replace the opening video and remote fallback with the eight-second PCL crest loop and matching local still. Keep the Opera canvas path and update signup guidance across the FAQ, queue and profile. Separate the ready-check label, headline and instructions. DevHub v10 deployed separately.
+- Public — The homepage now features the PCL crest, with matching still artwork when reduced motion is enabled. New players can follow the Discord signup ticket instructions in the FAQ.
+- Verified — 43 website Python tests, frontend regression, script syntax and diff checks passed. Live website and Opera GX checks pending.
+- Follow-up — 70xrightt-web-hero-acceptance-01
+
+## 2026-12-16 — 70xrightt-queue-panel-01 — Verify signup delivery before confirming registration
+- By — @70xrightt
+- Changed — Serialize signup edits, verify persisted and displayed positions, retry failures and recover missing panels. Guard Discord startup with one PostgreSQL session lock. Queue Diagnostics shows delivery and worker status.
+- Public — If signup synchronization is pending, press JOIN again to check the current panel without losing your place.
+- Verified — 753 Python tests, Node frontend, compilation, diff checks, disposable PostgreSQL queue recovery, simulated gateway handoff and match lifecycle. Live Discord and Railway worker count unverified.
+- Follow-up — 70xrightt-queue-panel-acceptance-01
 
 ## 2026-12-16 — 70xrightt-rematch-01 — Instant rematches and roster-based series
 - By — @70xrightt • [PR #179](https://github.com/tragiicisbad/League-Team-Builder/pull/179) • PCL-1a79810d

@@ -288,7 +288,7 @@
       readyDialog.showModal();
       playReadySound();
     }
-    statusLine.textContent = !account?.authenticated ? 'Sign in to join the queue.' : !s ? 'Queue connection unavailable. Retrying...' : !s.signed_up ? 'Complete /signup in Discord to join.' : s.in_other_game ? 'Your match is still in progress. Wait for its result before joining another queue.' : s.ready_check ? (s.confirmed ? 'You are ready.' : 'Your lobby is ready. Confirm below.') + timer : s.queued ? (s.locked ? 'You are in the game.' : "You're queued.") + timer : s.waitlist_position ? 'Waitlist position: ' + s.waitlist_position + timer : !s.active ? 'No active queue. Start one in Discord.' : 'You can join the queue.' + timer;
+    statusLine.textContent = !account?.authenticated ? 'Sign in to join the queue.' : !s ? 'Queue connection unavailable. Retrying...' : !s.signed_up ? 'Select Create Signup Ticket in Discord and follow the prompts to get verified.' : s.in_other_game ? 'Your match is still in progress. Wait for its result before joining another queue.' : s.ready_check ? (s.confirmed ? 'You are ready.' : 'Your lobby is ready. Confirm below.') + timer : s.queued ? (s.locked ? 'You are in the game.' : "You're queued.") + timer : s.waitlist_position ? 'Waitlist position: ' + s.waitlist_position + timer : !s.active ? 'No active queue. Start one in Discord.' : 'You can join the queue.' + timer;
     if (account?.authenticated && s?.queue_notice) statusLine.textContent += " " + s.queue_notice;
     document.querySelectorAll('.queue-user').forEach(row => row.classList.remove('is-current-player'));
     const lists = document.querySelectorAll('#queue-display .queue-list');
@@ -370,7 +370,7 @@
   function display() {
     const signedIn = !!account?.authenticated;
     const synced = !!account?.signup_completed;
-    note.textContent = synced ? 'Synced with Discord. Role changes here update your signup and primary Discord role.' : signedIn ? 'Choose your roles and save to complete your PCL signup.' : 'Sign in with Discord to create your PCL website profile.';
+    note.textContent = synced ? 'Synced with Discord. Role changes here update your signup and primary Discord role.' : signedIn ? 'Save your role preferences here. To get verified, select Create Signup Ticket in Discord and follow the prompts.' : 'Sign in with Discord to create your PCL website profile.';
     authLink.hidden = signedIn;
     authLink.textContent = account?.login_available ? 'Sign in with Discord' : 'Discord sign-in awaiting setup';
     authLink.setAttribute('aria-disabled', String(!account?.login_available));
@@ -473,7 +473,7 @@
       await load();
       get('profile-feedback').textContent = result.discord_role_synced === false
         ? 'Roles saved, but Discord role assignment failed. Ask staff to check bot permissions.'
-        : 'Signup saved and synced to Discord.';
+        : 'Role preferences saved and synced to Discord.';
       if (result.discord_role_synced !== false) get('profile-dialog').close();
     } catch {get('profile-feedback').textContent = 'Could not save. Please sign in again and retry.';}
   });

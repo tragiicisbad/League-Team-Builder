@@ -33,6 +33,7 @@ Verification:
 
 ### Decorative hero playback
 
+The eight-second PCL crest loop in static/opening.mp4 shares its first frame and crop with static/pcl-hero.webp for reduced motion and playback errors.
 The deployed homepage keeps the MP4 in an inert template until motion is allowed.
 Most browsers use native playback. Opera draws the detached video's frames onto
 a non-interactive canvas with the same crop so browser media overlays have no

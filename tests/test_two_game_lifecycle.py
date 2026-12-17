@@ -59,6 +59,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         app.promotion_eligible = lambda *_: True
         app.restart_queue_expire_task = Mock()
         app.panel_ranks = AsyncMock(return_value={})
+        self.real_start = app.start_ready_check
         app.start_ready_check = AsyncMock()
         app.open_betting_for_current_match = AsyncMock()
         app.refund_active_betting = AsyncMock()

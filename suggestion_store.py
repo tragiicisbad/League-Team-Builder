@@ -36,6 +36,11 @@ CREATE INDEX IF NOT EXISTS suggestions_author ON suggestions(guild,author,create
 CREATE TABLE IF NOT EXISTS suggestion_votes (
  guild bigint, num integer, actor bigint, community boolean, affirmative boolean NOT NULL,
  PRIMARY KEY(guild,num,actor,community), FOREIGN KEY(guild,num) REFERENCES suggestions);
+CREATE TABLE IF NOT EXISTS suggestion_subscriptions (
+ guild bigint PRIMARY KEY REFERENCES suggestion_settings, role_id bigint, post_id bigint,
+ channel_id bigint, launched boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS suggestion_announcements (
+ guild bigint, num integer, PRIMARY KEY(guild,num), FOREIGN KEY(guild,num) REFERENCES suggestions);
 CREATE TABLE IF NOT EXISTS suggestion_events (
  guild bigint, num integer, actor bigint, action text NOT NULL, note text,
  request bigint UNIQUE, at timestamptz DEFAULT clock_timestamp(),
@@ -192,7 +197,12 @@ def proposals(g, *, publishing=False):
     with tx() as c:
         return c.execute(
             """
-            SELECT num,title,deadline FROM suggestions WHERE guild=%s AND
+            SELECT s.num,s.title,s.deadline, votes.yes, votes.no FROM suggestions s
+            CROSS JOIN LATERAL (
+              SELECT count(*) FILTER (WHERE affirmative) AS yes,
+                     count(*) FILTER (WHERE NOT affirmative) AS no
+              FROM suggestion_votes v WHERE v.guild=s.guild AND v.num=s.num AND v.community
+            ) votes WHERE s.guild=%s AND
             ((status=%s AND delivery->>'mode'='panel' AND deadline>clock_timestamp())
              OR (%s AND status=%s AND delivery->>'mode' IS NULL))
             ORDER BY deadline NULLS LAST,num""",
@@ -217,6 +227,9 @@ def activate(g, revision, numbers):
             (ACTIVE, g, numbers, PUBLISH),
         ):
             event(c, g, item["num"], None, "published on Proposed Changes")
+            c.execute("""INSERT INTO suggestion_announcements(guild,num)
+                SELECT guild,%s FROM suggestion_subscriptions WHERE guild=%s AND launched
+                ON CONFLICT DO NOTHING""", (item["num"], g))
         refresh_board(c, g)
 
 
@@ -288,6 +301,8 @@ def act(g, n, actor, action, revision, request, note="", mid=None):
                 "Decision already made, voting closed or required reason missing."
             )
         event(c, g, n, actor, action, note, request)
+        if community and row["delivery"].get("mode") == "panel":
+            refresh_board(c, g)
         if not community:
             c.execute(
                 "UPDATE suggestions SET status=%s,due=now(),revision=revision+1 WHERE guild=%s AND num=%s",
@@ -346,10 +361,14 @@ def read(g, n=None, mid=None):
             "buttons",
             "panel",
         ):
-            row["delivery"]["participation"] = c.execute(
-                "SELECT count(*) AS n FROM suggestion_votes WHERE guild=%s AND num=%s AND community",
+            counts = c.execute(
+                """SELECT count(*) FILTER (WHERE affirmative) AS yes,
+                          count(*) FILTER (WHERE NOT affirmative) AS no
+                   FROM suggestion_votes WHERE guild=%s AND num=%s AND community""",
                 (g, row["num"]),
-            ).fetchone()["n"]
+            ).fetchone()
+            row["live"] = counts
+            row["delivery"]["participation"] = counts["yes"] + counts["no"]
         return row
 
 
@@ -445,3 +464,29 @@ def lease(g, n):
         c.close()
         raise
     c.close()
+
+
+def subscription(g):
+    with tx() as c:
+        return c.execute("SELECT * FROM suggestion_subscriptions WHERE guild=%s", (g,)).fetchone()
+
+
+def bind_alerts(g, role, channel, post):
+    with tx() as c:
+        c.execute("""INSERT INTO suggestion_subscriptions(guild,role_id,channel_id,post_id)
+            VALUES (%s,%s,%s,%s) ON CONFLICT(guild) DO UPDATE SET
+            role_id=excluded.role_id,channel_id=excluded.channel_id,post_id=excluded.post_id""",
+            (g, role, channel, post))
+
+
+def claim_alert(g, post, launch):
+    # Commit before sending. An ambiguous HTTP timeout must never ping a role twice.
+    with tx() as c:
+        if launch:
+            return bool(c.execute("""UPDATE suggestion_subscriptions SET launched=true
+                WHERE guild=%s AND post_id=%s AND NOT launched RETURNING guild""",
+                (g, post)).fetchone())
+        return [r["num"] for r in c.execute("""WITH batch AS (
+            DELETE FROM suggestion_announcements WHERE guild=%s RETURNING guild,num)
+            SELECT s.num FROM batch JOIN suggestions s USING(guild,num)
+            WHERE s.status=%s AND s.deadline>now() ORDER BY s.num""", (g, ACTIVE))]
