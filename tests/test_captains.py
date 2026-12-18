@@ -61,6 +61,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         if fixed_pair:
             # Pin only the pair draw in tests that depend on specific player IDs.
             namespace['CaptainDraftView'].choose_pair = staticmethod(lambda pairs: pairs[0])
+        namespace['captain_participation'] = lambda ids: [list(ids), list(ids)]
         namespace['stored_captain_ratings'] = namespace['captain_ratings']
         namespace['captain_ratings'] = lambda roster: {uid: players[uid].get('rating') for uid in roster}
         return namespace
@@ -255,6 +256,56 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             player["third_role"] = "ADC"
         self.assertEqual(captain_auction.eligible_pairs(view.roster, view.eligibility_order), [])
 
+    async def test_participation_keeps_slots_and_survives_restart_and_redraw(self):
+        import draft_recovery
+        ns = self.draft_namespace()
+        ns["captain_participation"] = lambda ids: [[0, 2, 3, 6, 7], [0, 2, 3]]
+        ns["is_admin_member"] = lambda user: user.id == 99
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        self.assertEqual(view.captains, [2, 3])
+        self.assertIn(1, view.remaining_players())
+        self.assertEqual(view.available_pairs(), [(6, 7)])
+        saved = draft_recovery.checkpoint(view, 123, False)
+        self.assertFalse(draft_recovery.restore(view, dict(saved, participation=[[0], []]), 123, False, ns["ROLES"]))
+        view.participation = None
+        self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
+        ns["captain_draft"] = view
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [6, 7])
+        self.assertIn("waived", (await view.embed()).description)
+        self.assertFalse(view.available_pairs())
+
+    async def test_newcomers_and_split_active_pair_pause_until_retry(self):
+        import draft_recovery
+        ns = self.draft_namespace()
+        ns["captain_participation"] = Mock(side_effect=[
+            [[0], []], [[0, 1, 2, 3], [0, 2]], [[0, 1], [1]]])
+        ns["is_admin_member"] = lambda user: user.id == 99
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        ns["captain_draft"] = view
+        self.assertTrue(view.no_pair())
+        self.assertIn("15 lifetime", (await view.embed()).description)
+        saved = draft_recovery.checkpoint(view, 123, False)
+        self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
+        await view.children[0].callback(self.interaction(99))
+        self.assertTrue(view.no_pair())
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [0, 1])
+
+    async def test_history_unavailable_never_draws_and_test_queue_bypasses(self):
+        ns = self.draft_namespace()
+        ns["captain_participation"] = Mock(side_effect=psycopg.OperationalError())
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        self.assertTrue(view.rating_lookup_failed)
+        self.assertFalse(view.captains)
+        ns["queue_test_mode"] = True
+        await view.load_ratings()
+        self.assertEqual(view.captains, [0, 1])
+        ns["captain_participation"].assert_called_once()
+
     async def test_no_eligible_pair_pauses_survives_restart_and_retries(self):
         import draft_recovery
         ns = self.draft_namespace(fixed_pair=False)
@@ -265,7 +316,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(view.stop)
         self.assertEqual(view.captains, [])
         self.assertIn("400", (await view.embed()).description)
-        self.assertEqual([b.label for b in view.children], ["Retry Ratings"])
+        self.assertEqual([b.label for b in view.children], ["Recheck eligibility"])
         saved = draft_recovery.checkpoint(view, 123, False)
         self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
         ns["captain_draft"] = view
@@ -663,7 +714,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         namespace['captain_draft'] = view
         self.assertEqual(view.captains, [])
         self.assertEqual(view.invalid_ratings, list(range(1, 9)))
-        self.assertEqual([item.label for item in view.children], ['Retry Ratings'])
+        self.assertEqual([item.label for item in view.children], ['Recheck eligibility'])
         self.assertIn('<@8>', (await view.embed()).fields[0].value)
         retry = view.children[0]
         outsider = self.interaction(0)
