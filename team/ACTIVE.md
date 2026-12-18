@@ -29,3 +29,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
+
+## cxal-draft-icons-01 - Draft Room player role buttons
+- Owner and branch - @cxal-dev / cxal-dev/draft-role-icons
+- Status and last update - In progress / 2026-12-18
+- Scope - Website assignment icons, lane Elo, Solo/Duo links and browser tests in website/draft.html, website/static/draft-room.js and .css, tests/test_draft_room.cjs. Verify existing Discord entry link.
+- Handoff - Approved preview. No scoring or bot state changes.
