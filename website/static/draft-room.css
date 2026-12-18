@@ -165,3 +165,58 @@ a,button,.step,.inline {overflow-wrap:anywhere}
  .progress {font-size:12px}
  .actions button,.actions button.commit {font-size:14px;padding:8px}
 }
+
+/* Captain-only planning tools */
+.draft-tools {margin:14px 0;padding:14px 20px;overflow-wrap:anywhere}
+.draft-tools .tool-buttons,.trial-lanes,.history,.trial,.try-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tool-buttons small {margin-right:auto}
+.draft-tools button[aria-pressed=true],.draft-tools .trial {background:#184345;color:#90efdc;box-shadow:inset 0 0 0 1px #5dbbad}
+.draft-tools button:focus-visible {outline:2px solid white}
+.draft-tools select {width:100%;min-width:0}
+.draft-tools .duo {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+.draft-tools .compare-card {min-width:0;border:1px solid #304359;background:#0c1827;border-radius:12px;padding:18px}
+.draft-tools .row {padding:0}
+.draft-tools .inline {min-width:0}
+.compare-card .inline img {width:46px}
+.draft-tools .tool-buttons:not(:first-child),.compare-view .tool-buttons,.trial,.versus,.history,.measures {margin:14px 0}
+.measures {display:flex;gap:15px;justify-content:space-between;flex-wrap:wrap}
+.measures strong {display:block;font-size:20px;color:#8de9dc}
+.history {border-block:1px solid #25384d;padding:12px 0}
+.history b:first-child {margin-right:auto}
+.history .W,.history .L {font-size:13px;padding:6px 9px;border-radius:6px;color:#8ce6d7;background:#184340}
+.history .L {color:#ffa5af;background:#402a39}
+.lane-bar,.swap-row {display:grid;align-items:center;gap:10px;margin-top:10px}
+.lane-bar {grid-template-columns:23px 68px minmax(0,1fr) 48px}
+.lane-bar img,.trial img {width:23px}
+.lane-bar meter {width:100%;height:18px}
+.lane-bar meter::-webkit-meter-bar {background:#26384b;border:0}
+.lane-bar meter::-webkit-meter-optimum-value {background:#6597d2}
+.focus-lane meter::-webkit-meter-optimum-value {background:#8de9dc}
+.lane-bar b {text-align:right}
+.versus {text-align:center}
+.versus strong:first-child {color:#8de9dc}
+.versus strong:last-child {color:#99bfff}
+.dueltrack {background:#8eb6ff;border-radius:10px;overflow:hidden;margin:10px 0;height:8px}
+.duelbar {height:100%;background:#8de9dc}
+.try-row {justify-content:space-between;border-top:1px solid #304359;padding:10px 0;margin-top:6px}
+.trial-lanes .choice {padding:7px;display:grid;place-items:center}
+.trial {padding:12px;border-radius:8px}
+.swap-row {grid-template-columns:110px 1fr 20px 1fr 65px;padding:12px;border-top:1px solid #304359}
+.swap-row.changed {background:#143138}
+.swap-row b {text-align:right}
+@media(max-width:760px){
+ .draft-tools {padding:12px}
+ .draft-tools .duo {grid-template-columns:minmax(0,1fr);gap:10px}
+ .draft-tools .compare-card {padding:10px}
+ .draft-tools .tool-buttons {gap:6px}
+ .draft-tools button {font-size:13px;padding:10px}
+ .tool-buttons small {width:100%}
+ .versus .row {flex-direction:column;gap:6px}
+ .versus .row b {order:-1}
+ .measures {gap:7px}
+ .measures strong {font-size:16px}
+ .swap-row {grid-template-columns:1fr 16px 1fr 46px;font-size:13px;padding:8px;gap:4px}
+ .swap-row .inline {grid-column:1/-1}
+ .trial-lanes {gap:4px}
+ .trial-lanes .choice {width:41px;height:42px}
+}

@@ -41,7 +41,7 @@ function lanes(id,editable=false) {
   const p = state.players[id];
   return div('lanes',...(editable && !hidden ? p.allowed : p.prefs).map(r=>{
     if (!editable || hidden) return icon(r);
-    const b = button('pin',icon(r),()=>{pins=draftPlan.toggle(pins,id,r);draw()},pins[id]===r);
+    const b = button('pin',icon(r),()=>{pins=draftPlan.toggle(pins,id,r);draftTools.clearTrials();draw()},pins[id]===r);
     b.title = 'Plan '+p.name+' for '+r;
     b.setAttribute('aria-label',b.title);
     return b;
@@ -190,6 +190,7 @@ function assignment() {
     for (const r of options) {
       const active=current===r, taken=!active && lineup[r]!=null;
       const pick=button('choice',icon(r),()=>{
+        draftTools.clearSwap();
         if (current) delete lineup[current];
         if (!active) lineup[r]=id;
         draw();
@@ -245,11 +246,15 @@ function draw() {
   const board=el('board');
   board.replaceChildren(strip);
   if (drafting) board.append(planBar());
+  if (!hidden) board.append(draftTools.render(drafting));
+  else if (!drafting) board.append(div('row','Private tools hidden',
+    button('','Show private plan',()=>{hidden=false;draw()})));
   board.append(div('grid',team(0),drafting?pool():assignment(),team(1)));
   if (drafting && selected!=null) board.append(detail());
 }
 
 function clearBoard(message) {
+  draftTools.reset();
   state=null; pins={}; filter=''; selected=null; lineup={}; hidden=false;
   el('board').replaceChildren();
   el('game').textContent='PCL / CAPTAINS DRAFT';
@@ -263,6 +268,7 @@ function show(data) {
     lineup={...mine};
   } else {
     if (JSON.stringify(state)===JSON.stringify(data)) return;
+    draftTools.advance(data);
     if (state.turn!==data.turn) selected=null;
     if ((state.remaining.length && !data.remaining.length) ||
         JSON.stringify(state.assignments[data.side])!==JSON.stringify(mine)) lineup={...mine};
