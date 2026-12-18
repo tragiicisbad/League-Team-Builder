@@ -76,18 +76,69 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         i.response.edit_message = AsyncMock()
         button = a.QueueTeamsView(volunteer=True).volunteer
         await button.callback(i)
-        self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
-        view = i.response.send_message.await_args.kwargs["view"]
+        self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
+        view = i.followup.send.await_args.kwargs["view"]
+        self.assertIn("If you accept, you'll play **Support** this game.", i.followup.send.await_args.args[0])
+        self.assertEqual(view.agree.label, "Play Support")
+        self.assertNotIn("emergency_role", a.player_queue[4])
         await view.decline.callback(i)
         self.assertEqual(list(a.player_queue),list(rows))
         self.assertNotIn("emergency_fill",a.player_queue[4])
         await button.callback(i)
-        view = i.response.send_message.await_args.kwargs["view"]
+        view = i.followup.send.await_args.kwargs["view"]
         await view.agree.callback(i)
         self.assertIsNotNone(a.ready_check)
         self.addCleanup(a.ready_check["task"].cancel)
         self.assertTrue(a.player_queue[4]["emergency_fill"])
         self.assertEqual(a.player_queue[4]["third_role"],"Jungle")
+        self.assertEqual(a.player_queue[4]["emergency_role"], "Support")
+        self.assertEqual(self.saved()["players"]["4"]["emergency_role"], "Support")
+
+    async def test_partial_offer_withdraw_and_stale_click(self):
+        from test_three_roles import sample
+        a = self.app
+        a.start_ready_check = self.real_start
+        rows = sample()
+        rows[4]["third_role"] = rows[8]["primary_role"] = "Jungle"
+        a.player_queue.update(rows)
+        await a.update_queue_message()
+        i = self.interaction(a.queue_message_id)
+        i.user = NS(id=4)
+        button = a.QueueTeamsView(volunteer=True).volunteer
+        await button.callback(i)
+        self.assertIn("another volunteer", i.followup.send.await_args.args[0])
+        view = i.followup.send.await_args.kwargs["view"]
+        i.user = NS(id=1)
+        await view.agree.callback(i)
+        self.assertNotIn("emergency_fill", a.player_queue[4])
+        i.user = NS(id=4)
+        await button.callback(i)
+        await i.followup.send.await_args.kwargs["view"].agree.callback(i)
+        self.assertTrue(a.coverage_blocked())
+        self.assertEqual(a.player_queue[4]["emergency_role"], "Support")
+        await view.agree.callback(i)
+        self.assertIn("Queue changed", i.response.send_message.await_args.args[0])
+        await button.callback(i)
+        await i.response.send_message.await_args.kwargs["view"].agree.callback(i)
+        self.assertEqual(a.player_queue, rows)
+        self.assertEqual(list(a.player_queue), list(rows))
+
+    async def test_preview_expires_while_solving(self):
+        from test_three_roles import sample
+        a = self.app
+        a.start_ready_check = self.real_start
+        a.player_queue.update(sample())
+        a.player_queue[4]["third_role"] = "Jungle"
+        await a.update_queue_message()
+        i = self.interaction(a.queue_message_id)
+        i.user = NS(id=4)
+        async def changed(*args):
+            a.player_queue.pop(5)
+            return "Support", True
+        with patch("role_prompts.asyncio.to_thread", changed):
+            await a.QueueTeamsView(volunteer=True).volunteer.callback(i)
+        self.assertIn("Queue changed", i.followup.send.await_args.args[0])
+        self.assertNotIn("view", i.followup.send.await_args.kwargs)
 
     async def test_first_edit_fails_then_same_player_reconciles(self):
         self.post.edit = AsyncMock(side_effect=offline())

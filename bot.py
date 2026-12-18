@@ -1563,7 +1563,9 @@ def build_queue_embed(ranks=None):
         colour=queue_color())
     if coverage_blocked():
         embed.description += ("\n**Waiting for a valid lineup** · Everyone keeps priority. "
-                              "More players can join, or volunteer with Emergency Fill for +20 coins.")
+                              + ("More players can join, or volunteer with Emergency Fill for +20 coins."
+                                 if active_queue_type == "captains" else
+                                 "Tap Emergency Fill to preview your role privately before volunteering for +20 coins."))
     roster = []
     for n, (uid, player) in enumerate(player_queue.items(), 1):
         solo = ranks.get(uid, " — N/A") if ranks is not None else ""
@@ -1963,15 +1965,8 @@ class QueueTeamsView(discord.ui.View):
 
     @discord.ui.button(label="Emergency Fill", custom_id="pcl:queue:volunteer", row=0)
     async def volunteer(self, i, button):
-        import role_prompts, three_roles
-        player = player_queue.get(i.user.id)
-        if not coverage_blocked() or not player or len(three_roles.allowed(player)) != 3:
-            return await i.response.send_message("Available to registered players when a full queue cannot start.", ephemeral=True)
-        await i.response.send_message(
-            "**Volunteer for this game?**\nAllow all five roles for this queue only. "
-            "Earn 20 coins if you play outside your three roles and the result is recorded. "
-            "You can decline without losing your place.",
-            ephemeral=True, view=role_prompts.Volunteer(signup_sync.app, i.user.id))
+        import role_prompts
+        await role_prompts.offer_fill(signup_sync.app, i)
 
     @discord.ui.button(label="Generate Teams", style=discord.ButtonStyle.success, custom_id="queue_generate_teams", row=1)
     async def generate_teams(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -3546,6 +3541,7 @@ async def start_ready_check(channel):
                 if uid not in player_queue:
                     waiting = dict(p)
                     waiting.pop("emergency_fill", None)
+                    waiting.pop("emergency_role", None)
                     waitlist_queue[uid] = waiting
             if not await signup_sync.sync() or tuple(player_queue) != selected:
                 return

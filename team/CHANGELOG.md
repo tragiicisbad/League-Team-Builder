@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-fill-preview-01 - Preview Emergency Fill roles
+- By - @cxal-dev
+- Changed - Bind Open Queue consent to the previewed lane and reject outdated offers. Keep Captains unchanged.
+- Public - Tap Emergency Fill to see your role privately before accepting. Earn 20 coins for playing outside your saved roles when the result is recorded.
+- Verified - 830 local tests, 100 simulated two-volunteer lobbies and six desktop and phone renders passed.
+- Follow-up - Verify the private preview and result payout in Discord after deployment.
+
 ## 2026-12-18 - cxal-web-third-01 - Standings and player seasons
 - By - @cxal-dev
 - Changed - Added the third preferred role and viewer-specific season links with fresh membership checks.

@@ -24,6 +24,39 @@ def sample(flex=False, rotate=0):
             for i, s in enumerate(choices)}
 
 
+class FillPreview(unittest.TestCase):
+    def test_each_lane_is_binding_and_paid(self):
+        for rotation in range(5):
+            players = sample(rotate=rotation)
+            players[4]["third_role"] = ROLES[(1 + rotation) % 5]
+            lane = ROLES[(4 + rotation) % 5]
+            self.assertEqual(rules.fill_offer(players, {}, 4), (lane, True))
+            self.assertNotIn("emergency_fill", players[4])
+            players[4].update(emergency_fill=True, emergency_role=lane)
+            self.assertEqual(rules.allowed(players[4]), (lane,))
+            self.assertEqual(rules.fill_offer(players, {}, 4), None)
+            plan = rules.balance(list(players.values()))
+            filled = next(p for p in plan[0] + plan[1] if p["discord_id"] == 4)
+            self.assertEqual(filled["assigned_role"], lane)
+            self.assertEqual(rules.bonus(filled), 20)
+
+    def test_two_volunteers(self):
+        players = sample()
+        players[4]["third_role"] = players[8]["primary_role"] = "Jungle"
+        self.assertEqual(rules.fill_offer(players, {}, 4), ("Support", False))
+        players[4].update(emergency_fill=True, emergency_role="Support")
+        self.assertEqual(rules.fill_offer(players, {}, 8), ("Support", True))
+
+    def test_waitlist_and_rating_limits(self):
+        players = sample()
+        players[4]["third_role"] = "Jungle"
+        players[1]["role_ratings"] = dict.fromkeys(ROLES, 3000)
+        self.assertIsNone(rules.fill_offer(players, {}, 4))
+        self.assertEqual(rules.fill_offer(players, {10: dict(players[0], discord_id=10)}, 4),
+                         ("Support", True))
+        self.assertIsNone(rules.fill_offer(sample(), {}, 4))
+
+
 def adc_replay():
     # Blue's captain can Fill, but only Red's captain and two draftable players list ADC.
     names = "Blue Red TestFill2 TestADC TestMid TestFill1 TestJungle TestTop TestSupport TestFill3".split()
