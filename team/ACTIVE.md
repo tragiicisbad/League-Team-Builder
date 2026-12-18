@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## cxal-captain-eligibility-01 - Captain participation minimums
+- Owner and branch - @cxal-dev on cxal-dev/cxal-captain-eligibility-01
+- Status and last update - In progress 2026-12-18
+- Scope - Captain participation checks, bot.py draft setup, draft recovery and tests. Related to 70xrightt-draft-eligibility-01.
+- Handoff - Preserve availability investigation and staff Open swap overrides.
+
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
