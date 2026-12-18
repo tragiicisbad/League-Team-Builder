@@ -1,6 +1,10 @@
-# Captain auction
+# Captain selection
 
-The PCL production bot now defaults to live captain bidding. The default applies only to the approved Railway service and environment together. Other instances remain off unless explicitly enabled. Legacy coins, betting and the coin leaderboard remain disabled.
+New drafts pause bidding independently of the coin ledger. The bot sorts the ten players by overall PCL rating, breaks ties randomly once, and draws uniformly from eligible pairs at ranks 1/2, 3/4, 5/6, 7/8 and 9/10. A pair must be at most 400 points apart and allow two complete legal teams. If none qualify, the draft pauses for staff. Do not widen the limit. Staff can excuse an entire pair before the separate priority draw. Both players remain available to draft.
+
+Published auctions and existing games keep their original rules on recovery. Do not disable the coin service to pause new bids. The following auction instructions apply only if bidding is resumed by changing BIDDING_PAUSED in captain_auction.py.
+
+## Auction configuration when resumed
 
 Set PCL_CAPTAIN_AUCTIONS=0 and redeploy to stop new auctions. The explicit Railway setting takes precedence. Removing the setting restores the production default. Finish active games first. Wallets start at zero, so earn at least 20 coins through normal rated games before testing a winning bid. Simulated queues bypass the auction.
 

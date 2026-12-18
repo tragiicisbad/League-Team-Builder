@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-17 - cxal-captain-draw-01 - Random captain pairs
+- By - @cxal-dev
+- Changed - Pause new captain auctions, preserve existing settlements, and draw from fixed rating pairs that can field both teams.
+- Public - Captains are drawn at random from lobby ranks 1/2, 3/4, 5/6, 7/8 or 9/10. Pairs must be within 400 PCL points. Bidding is paused.
+- Verified - 810 local tests passed, all 32 gap combinations and 50,000 simulated draws checked.
+- Follow-up - Verify the next live Captains Draft after deployment.
+
 ## 2026-12-17 — 70xrightt-suggestion-review-01 — Dismiss completed poll reviews
 - By — @70xrightt
 - Changed — Admins and Moderators can acknowledge one or all eligible completed reviews, inspect history and restore pending reviews. Separate delivery alerts and Admin decisions remain intact.

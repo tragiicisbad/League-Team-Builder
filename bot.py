@@ -2152,7 +2152,7 @@ class CaptainDraftView(pcl_ui.View):
 
     def open_auction(self):
         import captain_auction as auction
-        if self.captains and not queue_test_mode and auction.enabled():
+        if self.captains and not queue_test_mode and auction.bidding_enabled():
             self.auction = auction.begin()
 
     def schedule_auction(self):
@@ -2330,13 +2330,29 @@ class CaptainDraftView(pcl_ui.View):
         if self.invalid_ratings:
             return
         self.eligibility_order = captain_eligibility_order(ratings)
-        self.captains = self.eligibility_order[:2]
-        self.teams = [[uid] for uid in self.captains]
         for uid, rating in ratings.items():
             self.roster[uid] = dict(self.roster[uid], rating=rating)
 
+        self.draw_captains(self.available_pairs())
+
+    def available_pairs(self):
+        import captain_auction
+        return captain_auction.eligible_pairs(self.roster, self.eligibility_order,
+                                              self.excused.union(self.captains))
+
+    choose_pair = staticmethod(random.choice)
+
+    def draw_captains(self, pairs):
+        if pairs:
+            self.captains = list(self.choose_pair(pairs))
+            self.teams = [[uid] for uid in self.captains]
+
+    def no_pair(self):
+        return bool(self.eligibility_order and not self.captains and
+                    not self.invalid_ratings and not self.rating_lookup_failed)
+
     def sync_ratings(self):
-        if self.captains and captain_draft is self and set(player_queue) == set(self.roster):
+        if (self.captains or self.no_pair()) and captain_draft is self and set(player_queue) == set(self.roster):
             for uid, player in self.roster.items():
                 player_queue[uid] = dict(player_queue[uid], rating=player["rating"])
 
@@ -2350,6 +2366,8 @@ class CaptainDraftView(pcl_ui.View):
     def setup_content(self):
         if self.auction and not self.auction["closed"]:
             return "Live captain bidding"
+        if self.no_pair():
+            return "Captains Draft paused. No eligible pair is within 400 PCL rating and able to draft both teams."
         if not self.captains:
             return "Captains Draft paused. Staff can retry once the PCL ratings are available."
         return " ".join(self.draft_label(uid) for uid in self.captains)
@@ -2490,6 +2508,8 @@ class CaptainDraftView(pcl_ui.View):
                     await interaction.followup.send("Only staff can retry ratings.", ephemeral=True)
                     return
                 await self.load_ratings()
+                if self.captains:
+                    await self.load_solo_ranks()
                 self.open_auction()
                 await self.publish(interaction, self.setup_content())
                 self.schedule_auction()
@@ -2498,27 +2518,44 @@ class CaptainDraftView(pcl_ui.View):
             self.bind(self, retry, retry_ratings)
             return
 
-        for side in (0, 1):
-            button = discord.ui.Button(label=f"Excuse Captain {side + 1}", style=discord.ButtonStyle.secondary,
-                                       disabled=self.next_captain() is None)
+        if not self.auction:
+            redraw = discord.ui.Button(label="Excuse pair", style=discord.ButtonStyle.secondary,
+                                       disabled=not self.available_pairs())
 
-            async def excuse(interaction, side=side):
+            async def redraw_pair(interaction):
                 if not is_admin_member(interaction.user):
-                    await interaction.followup.send("Only staff can excuse captains.", ephemeral=True)
-                    return
-                replacement = self.next_captain()
-                if replacement is None:
-                    await interaction.followup.send("No eligible replacements remain.", ephemeral=True)
-                    return
-                self.excused.add(self.captains[side])
-                self.captains[side] = replacement
-                self.teams[side] = [replacement]
-                if self.auction and self.auction["bids"]:
-                    import captain_auction as auction
-                    auction.pair(self)
+                    return await interaction.followup.send("Only staff can excuse captains.", ephemeral=True)
+                pairs = self.available_pairs()
+                if not pairs:
+                    return await interaction.followup.send("No other eligible pairs remain.", ephemeral=True)
+                self.excused.update(self.captains)
+                self.draw_captains(pairs)
                 await self.publish(interaction, self.setup_content())
 
-            self.bind(self, button, excuse)
+            self.bind(self, redraw, redraw_pair)
+        else:
+            # Honor pre-pause auctions already published to Discord.
+            for side in (0, 1):
+                button = discord.ui.Button(label=f"Excuse Captain {side + 1}", style=discord.ButtonStyle.secondary,
+                                           disabled=self.next_captain() is None)
+
+                async def excuse(interaction, side=side):
+                    if not is_admin_member(interaction.user):
+                        await interaction.followup.send("Only staff can excuse captains.", ephemeral=True)
+                        return
+                    replacement = self.next_captain()
+                    if replacement is None:
+                        await interaction.followup.send("No eligible replacements remain.", ephemeral=True)
+                        return
+                    self.excused.add(self.captains[side])
+                    self.captains[side] = replacement
+                    self.teams[side] = [replacement]
+                    if self.auction and self.auction["bids"]:
+                        import captain_auction as auction
+                        auction.pair(self)
+                    await self.publish(interaction, self.setup_content())
+
+                self.bind(self, button, excuse)
 
         start = discord.ui.Button(label="Start Draft", style=discord.ButtonStyle.success)
 
@@ -2584,6 +2621,9 @@ class CaptainDraftView(pcl_ui.View):
             description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
                            "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
             embed = discord.Embed(title=f"⚠️ Captains Draft Paused • Game #{globals().get('game_number', 1)}", description=description, color=COLOR_WARNING)
+            if self.no_pair():
+                embed.description = (self.setup_content() + " Staff can retry after ratings change "
+                                     "or reopen the queue for a different roster.")
             if self.invalid_ratings:
                 embed.add_field(name="Affected Players", value="\n".join(self.draft_label(uid) for uid in self.invalid_ratings))
             return embed
@@ -2651,9 +2691,10 @@ class CaptainDraftView(pcl_ui.View):
 
     def render_draft_embed(self, profiles, *, compact=False):
         if self.priority_captain is None:
-            description = ("The two lowest-rated eligible players are captains. Staff may excuse either captain before "
-                           "the priority draw. Each captain has an equal chance to choose first pick or map side. "
-                           "Draft one player at a time in snake order (1-2-2-2-1).")
+            description = ("Random pair from ranks 1/2, 3/4, 5/6, 7/8 or 9/10 within 400 PCL. "
+                           "A separate draw decides who chooses first pick or map side.")
+            if self.auction:
+                description = "Captain auction complete. First pick or side is drawn separately."
             if self.auction and self.auction["bids"]:
                 uid, amount = self.auction["bids"][-1]
                 if uid in self.excused:
@@ -2719,7 +2760,14 @@ class CaptainDraftView(pcl_ui.View):
             self.add_draft_roster(embed, f"Available Players ({len(remaining)} Remaining)", (
                 self.draft_player_line(uid, profiles, compact=compact) for uid in remaining
             ))
-        if self.priority_captain is None:
+        if self.priority_captain is None and not self.auction:
+            left = len(self.available_pairs())
+            gap = abs(self.roster[self.captains[0]]["rating"] - self.roster[self.captains[1]]["rating"])
+            ranks = sorted(10 - self.eligibility_order.index(uid) for uid in self.captains)
+            embed.add_field(name=f"Lobby ranks #{ranks[0]} and #{ranks[1]} · {gap} PCL gap", inline=False,
+                            value=("Staff can excuse this pair to draw another. Both players stay in the draft."
+                                   if left else "No other eligible pairs remain."))
+        elif self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(
                 self.draft_player_line(replacement, profiles) if replacement is not None else
@@ -2970,8 +3018,8 @@ async def publish_launcher(repost):
                     + (f"\nPlayers are waiting for **{QUEUE_TYPES[active_queue_type]}**. Choose that mode to keep their spots."
                        if queue_locked and waitlist_queue else ""))
     actions = {}
-    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "The two lowest-rated eligible players become captains. A random priority draw determines who chooses first pick or map side, then captains draft in snake order.")):
-        if key == "captains" and captain_auction.enabled():
+    for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "Random captains by PCL rank: 1/2, 3/4, 5/6, 7/8 or 9/10. Pairs must be within 400 PCL and allow both teams to cover every role. First pick or side is drawn separately.")):
+        if key == "captains" and captain_auction.bidding_enabled():
             details = ("Public bids start at 20 coins, in steps of 2. By lobby PCL rating, a winning #2 faces #1 "
                        "and #9 faces #10. Other winners face the closest eligible rating. No bids keeps the two "
                        "lowest. First pick or side is drawn separately.")

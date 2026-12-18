@@ -30,7 +30,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await namespace['generate_teams'](SimpleNamespace(channel=channel))
         start.assert_awaited_once_with(channel, confirmed_ids=None)
 
-    def draft_namespace(self):
+    def draft_namespace(self, *, fixed_pair=True):
         tree = ast.parse(Path('bot.py').read_text(encoding='utf-8'))
         cls = next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name == 'CaptainDraftView')
         selector = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name == 'captain_eligibility_order')
@@ -58,6 +58,9 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
         exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear,
                                       line_helper, role_view, cls], type_ignores=[]), 'bot.py', 'exec'), namespace)
+        if fixed_pair:
+            # Pin only the pair draw in tests that depend on specific player IDs.
+            namespace['CaptainDraftView'].choose_pair = staticmethod(lambda pairs: pairs[0])
         namespace['stored_captain_ratings'] = namespace['captain_ratings']
         namespace['captain_ratings'] = lambda roster: {uid: players[uid].get('rating') for uid in roster}
         return namespace
@@ -146,7 +149,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("👑", setup.title)
         self.assertIn(f"Iron IV - [Gold III]({profiles[0]})", setup.fields[0].value)
         self.assertIn(f"Iron III - [Gold III]({profiles[1]})", setup.fields[1].value)
-        self.assertIn(f"Iron II - [Gold III]({profiles[2]})", setup.fields[2].value)
+        self.assertIn("Lobby ranks #9 and #10", setup.fields[2].name)
         view.started, view.priority_captain, view.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
         view.refresh_controls()
         before = (await view.embed())
@@ -216,7 +219,63 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             if complete:
                 self.assertIn(" - Support", displayed)
 
-    async def test_lowest_captains_and_draft_controls(self):
+    async def test_every_combination_of_pair_gaps(self):
+        import captain_auction
+        for mask in range(32):
+            ratings = []
+            expected = []
+            for i in range(5):
+                valid = mask & (1 << i)
+                ratings.extend((500*i, 500*i + (400 if valid else 401)))
+                if valid:
+                    expected.append((2*i, 2*i+1))
+            roster = {uid: {"rating": rating} for uid, rating in enumerate(ratings)}
+            self.assertEqual(captain_auction.eligible_pairs(roster, list(roster)), expected)
+            self.assertEqual(captain_auction.eligible_pairs(roster, list(roster), {1, 4}),
+                             [pair for pair in expected if not {1, 4}.intersection(pair)])
+
+    async def test_random_pair_draw_and_role_eligibility(self):
+        import captain_auction
+        ns = self.draft_namespace(fixed_pair=False)
+        for player in ns['player_queue'].values():
+            player.update(primary_role="Top", secondary_role="Mid", third_role="Fill")
+        expected = [(i, i+1) for i in range(0, 10, 2)]
+        for selected in expected:
+            view = ns['CaptainDraftView'](self.draft_channel())
+            self.addCleanup(view.stop)
+            view.choose_pair = Mock(return_value=selected)
+            await view.load_ratings()
+            view.choose_pair.assert_called_once_with(expected)
+            self.assertEqual(view.captains, list(selected))
+            self.assertEqual(view.teams, [[selected[0]], [selected[1]]])
+            view.refresh_controls()
+            await view.embed()
+            self.assertEqual(view.choose_pair.call_count, 1)
+        for player in view.roster.values():
+            player["third_role"] = "ADC"
+        self.assertEqual(captain_auction.eligible_pairs(view.roster, view.eligibility_order), [])
+
+    async def test_no_eligible_pair_pauses_survives_restart_and_retries(self):
+        import draft_recovery
+        ns = self.draft_namespace(fixed_pair=False)
+        ns["is_admin_member"] = lambda user: user.id == 99
+        for uid, player in ns["player_queue"].items():
+            player["rating"] = uid*401
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        self.assertEqual(view.captains, [])
+        self.assertIn("400", (await view.embed()).description)
+        self.assertEqual([b.label for b in view.children], ["Retry Ratings"])
+        saved = draft_recovery.checkpoint(view, 123, False)
+        self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
+        ns["captain_draft"] = view
+        ns["player_queue"][5]["rating"] -= 1
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [4, 5])
+        self.assertTrue(view.children[0].disabled)
+        self.assertIsNone(view.auction)
+
+    async def test_selected_captains_and_draft_controls(self):
         namespace = self.draft_namespace()
         players = namespace['player_queue']
         players[1].update(primary_role='Mid', secondary_role='Top', avoided_role='Support')
@@ -233,7 +292,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(players[view.captains[0]]['rating'], players[view.captains[1]]['rating'])
         self.assertEqual(view.captains, [0, 1])
         self.assertEqual(view.order, [])
-        self.assertEqual(len(view.children),3)
+        self.assertEqual(len(view.children),2)
         view.started = True
         view.teams = [list(range(5)),list(range(5,10))]
         view.refresh_controls()
@@ -362,7 +421,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(view.excused)
         self.assertTrue(failed.followup.send.await_args.kwargs["ephemeral"])
         await old[0].callback(self.interaction(99))
-        self.assertEqual(view.captains, [2, 1])
+        self.assertEqual(view.captains, [2, 3])
 
     async def test_retry_after_failed_draw_does_not_reroll(self):
         ns = self.draft_namespace()
@@ -551,11 +610,11 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await replacement.callback(self.interaction(99))
         current_replacement = view.children[0]
         await view.children[-1].callback(self.interaction(99))
-        draw.assert_called_once_with([2, 1])
+        draw.assert_called_once_with([2, 3])
         stale = self.interaction(99)
         await current_replacement.callback(stale)
         stale.followup.send.assert_awaited_once()
-        self.assertEqual(view.captains, [2, 1])
+        self.assertEqual(view.captains, [2, 3])
         self.assertEqual(view.priority_captain, 2)
         blocked = self.interaction(99)
         await view.children[0].callback(blocked)
@@ -657,26 +716,29 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         unauthorized.followup.send.assert_awaited_once()
         self.assertEqual(view.captains, [0, 1])
 
-        excuse_first, excuse_second, start = view.children
+        excuse_first, start = view.children
+        excuse_second = excuse_first
         first, second = self.interaction(99), self.interaction(99)
         await asyncio.gather(excuse_first.callback(first), excuse_second.callback(second))
-        self.assertEqual(view.captains, [2, 1])
-        self.assertEqual(first.edit_original_response.call_args.kwargs['view']._presentation['content'], '<@2> <@1>')
+        self.assertEqual(view.captains, [2, 3])
+        self.assertEqual(first.edit_original_response.call_args.kwargs['view']._presentation['content'], '<@2> <@3>')
         second.followup.send.assert_awaited_once()
         stale_start = self.interaction(99)
         await start.callback(stale_start)
         stale_start.followup.send.assert_awaited_once()
-        await view.children[1].callback(self.interaction(99))
-        self.assertEqual(view.captains, [2, 3])
-        self.assertEqual(view.excused, {0, 1})
-        self.assertEqual(view.next_captain(), 4)
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [4, 5])
+        self.assertEqual(view.excused, {0, 1, 2, 3})
+        self.assertEqual(view.available_pairs()[0], (6, 7))
         self.assertEqual(view.roster[8]['rating'], 1000)
         self.assertEqual(view.eligibility_order, list(range(10)))
         shuffle.assert_called_once()
 
         second_view = await self.make_draft(namespace, self.draft_channel())
         self.addCleanup(second_view.stop)
-        self.assertEqual(second_view.captains, [8, 9])
+        # The original bottom pair is 999 points apart after the edit.
+        self.assertEqual(second_view.eligibility_order[:4], [8, 9, 7, 6])
+        self.assertEqual(second_view.captains, [7, 6])
         self.assertEqual(shuffle.call_count, 2)
 
     async def test_start_requires_confirmed_roster_and_posts_only_one_paused_draft(self):
@@ -714,11 +776,11 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         view = await self.make_draft(namespace, self.draft_channel())
         self.addCleanup(view.stop)
         namespace['captain_draft'] = view
-        for turn in range(8):
-            await view.children[turn % 2].callback(self.interaction(99))
+        for turn in range(4):
+            await view.children[0].callback(self.interaction(99))
         self.assertEqual(view.captains, [8, 9])
         self.assertEqual(view.excused, set(range(8)))
-        self.assertTrue(all(button.disabled for button in view.children[:2]))
+        self.assertTrue(view.children[0].disabled)
         await view.children[-1].callback(self.interaction(99))
         draw.assert_called_once_with([8, 9])
         await view.children[1].callback(self.interaction(8))

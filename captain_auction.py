@@ -30,6 +30,32 @@ def enabled():
             and os.getenv("RAILWAY_ENVIRONMENT_ID") == LIVE_ENVIRONMENT)
 
 
+# Pause bidding independently of wallet, rewards, predictions and existing settlements.
+BIDDING_PAUSED = True
+MAX_CAPTAIN_GAP = 400
+
+
+def bidding_enabled():
+    return not BIDDING_PAUSED and enabled()
+
+
+def eligible_pairs(roster, order, excluded=()):
+    """Original rating slots are fixed even after staff excuse a pair."""
+    from three_roles import possible
+    if len(order) != 10 or len(roster) != 10 or set(order) != set(roster):
+        return []
+    guaranteed = any("third_role" in p for p in roster.values())
+    pairs = []
+    for a, b in zip(order[::2], order[1::2]):
+        if a in excluded or b in excluded:
+            continue
+        if abs(roster[a]["rating"] - roster[b]["rating"]) > MAX_CAPTAIN_GAP:
+            continue
+        if not guaranteed or possible(roster, [[a], [b]]):
+            pairs.append((a, b))
+    return pairs
+
+
 def setup(connect):
     with connect() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_captain_coins (

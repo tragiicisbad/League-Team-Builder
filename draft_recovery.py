@@ -43,8 +43,14 @@ def restore(draft, data, panel, test, roles):
                     or sorted(data["eligibility_order"]) != sorted(draft.roster)
                     or any(not t or t[0] != caps[i] for i, t in enumerate(teams))):
                 return False
-        elif teams != [[], []] or not (data["invalid_ratings"] or data["rating_lookup_failed"]):
+        elif teams != [[], []]:
             return False
+        elif not (data["invalid_ratings"] or data["rating_lookup_failed"]):
+            from captain_auction import eligible_pairs
+            ranked = data["eligibility_order"]
+            if (excused or sorted(ranked) != sorted(draft.roster)
+                    or eligible_pairs(draft.roster, ranked)):
+                return False
         picked = teams[0] + teams[1]
         if len(set(picked)) != len(picked) or not set(picked).issubset(draft.roster):
             return False
