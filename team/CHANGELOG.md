@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-draft-room-01 - Optional website Draft Room
+- By - @cxal-dev
+- Changed - Both interfaces share the draft mutex, pick rules, recovery and match creation. Plans stay in the browser.
+- Public - Captains can open Draft Room after side selection, compare lanes, plan privately, pick, save roles and confirm. Discord controls remain available.
+- Verified - Local API, Discord concurrency, rollback, automatic pick, phone and desktop checks passed.
+- Follow-up - Check the next live mixed-interface draft and voice room handoff.
+
 ## 2026-12-18 — 70xrightt-return-verify-01 — Repair returning player verification
 - By — @70xrightt
 - Changed — Restore staff verification, rating edits and role approval on existing pins. Confirm unique Verified, rank and primary queue roles before committing eligibility and scheduling closure. Reopen incomplete returns for staff review and record failures privately.

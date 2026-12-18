@@ -245,7 +245,8 @@ def verified_winner(match, snapshot):
 
 
 class TournamentService:
-    def __init__(self, resolve, activity=None, voice=None, sync_roles=None, join_queue=None, leave_queue=None, queue_status=None, ready_queue=None, moderate=None, profile_scope=None):
+    def __init__(self, resolve, activity=None, voice=None, sync_roles=None, join_queue=None, leave_queue=None, queue_status=None, ready_queue=None, moderate=None, profile_scope=None, draft_source=None):
+        self.draft_source = draft_source
         self.moderate = moderate
         self.queue_status = queue_status
         self.ready_queue = ready_queue
@@ -320,6 +321,9 @@ class TournamentService:
         if auth.configured:
             auth.setup()
         auth.routes(app)
+        if self.draft_source:
+            from website_draft import install
+            install(app, auth, self.profile_scope, self.draft_source)
         app.router.add_post("/riot/callback", self.callback)
         app.router.add_get("/health", self.health)
         app.router.add_get("/", self.home)

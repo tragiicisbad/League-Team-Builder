@@ -87,9 +87,9 @@ origin followed by /auth/discord/callback.
   Ineligible peers are unnamed. The API never accepts a different player ID.
   League side benchmarks use completed eligible matches once per match.
 - Discord handoff — Existing #queues and #leaderboard controls, voice movement,
-  draft actions, ticket verification, voting and signed releases stay in Discord.
+  captain selection, ticket verification, voting and signed releases stay in Discord.
   Existing staff routes keep their guards. No private Wrapped data, inferred
-  rating timeline, external champion statistics or new write actions.
+  rating timeline, external champion statistics or new analytics write actions.
 
 ### Staging checks before release
 
@@ -136,3 +136,27 @@ The member endpoint accepts season=1 or season=current. Resolve Season 1
 by guild rollover receipt or a unique legacy Season 1 label. A missing,
 ambiguous or duplicate archive returns 404 without substituting live data.
 No migration, import or new environment settings are required.
+
+## Draft room (cxal-draft-room-01)
+
+Use /draft or Open Draft Room in a three-role Captains Draft. Bidding, captain
+selection and first pick versus side choice stay in Discord. Sign in with Discord
+and return to the draft tab. Both Verified captains need access to the channel.
+The link uses the existing HTTPS WEBSITE_PUBLIC_URL and Discord OAuth settings.
+No extra service, migration or command is needed.
+
+The active tab refreshes every three seconds. A shared per-draft history read
+runs off the event loop. Picks use current legal moves and show forced picks.
+Select a lane to compare lane ratings and results. Select it again or choose
+All players to reset. A private role plan is local to one tab. Hide it before
+screen sharing. Refreshing clears it. Use my private plan fills local fields.
+Only Save roles to Discord publishes a lineup. Confirm team separately.
+
+The server checks session, channel access, membership, captain, active draft,
+origin and revision. Both interfaces use the draft mutex and rollback handler.
+After a connection error, check Discord before retrying. Discord controls still
+work independently. To roll back, revert the feature PR and redeploy.
+
+Run python -m unittest discover -s tests and node tests/test_draft_room.cjs
+with Playwright and an optional Chromium executable path. Validate a mixed
+Discord/web game with two real captains, including roles and match handoff.
