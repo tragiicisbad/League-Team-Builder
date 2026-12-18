@@ -333,6 +333,7 @@ class TournamentService:
         app.router.add_get("//riot.txt", self.verification)
         app.router.add_get("/api/standings", self.standings)
         app.router.add_get("/api/member-standings", member_standings(auth, self.profile_scope))
+        app.router.add_get("/api/player-season", member_standings(auth, self.profile_scope, player=True))
         app.router.add_get("/api/my-season", member_standings(auth, self.profile_scope, personal=True))
         app.router.add_get("/api/updates", public_updates)
         app.router.add_get("/api/voice", self.voice_channels)

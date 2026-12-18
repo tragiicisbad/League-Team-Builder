@@ -475,3 +475,12 @@ a.board-name:hover,.profile-ref:hover,.board-foot a:hover,.league-next:hover { t
 .net-comparison { display:grid; grid-template-columns:1fr auto 62px; gap:10px; text-align:right; border-top:1px solid var(--hairline); font-size:13px; padding:12px 0; }
 .net-comparison span { text-align:left; color:#b6c4d8; }
 .net-profile a { display:inline-block; margin-top:20px; }
+
+/* Member standings and player season navigation */
+#ladder a.board-name { color:var(--aqua); text-underline-offset:3px; }
+.preferred-lanes { white-space:nowrap; }
+.preferred-lanes .lane-emote { flex-shrink:0; }
+#season-links:not([hidden]) { display:flex; gap:18px; flex-wrap:wrap; margin-top:14px; font-size:14px; color:var(--aqua); font-weight:700; }
+#season-links a:hover { text-decoration:underline; }
+#season-title { overflow-wrap:anywhere; }
+.net-core b { max-width:95%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-tickets"><link rel="stylesheet" href="/static/league.css?v=4">
-<script src="/static/season.js?v=2" defer></script>
-<script src="/static/league.js?v=3" defer></script>
-<script src="/static/app.js?v=20261216-hero" defer></script><script src="/static/profile.js?v=20261216-ticket" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PCL | Prim Customs League</title><link rel="icon" href="/pcl-logo.png"><link rel="stylesheet" href="/static/design.css?v=20261209-player-directory"><link rel="stylesheet" href="/static/integration.css?v=20261216-tickets"><link rel="stylesheet" href="/static/league.css?v=5">
+<script src="/static/season.js?v=3" defer></script>
+<script src="/static/league.js?v=4" defer></script>
+<script src="/static/app.js?v=20261218-player" defer></script><script src="/static/profile.js?v=20261216-ticket" defer></script></head><body><div class="app"><div class="scroll-progress" aria-hidden="true"></div>
 <header class="nav-shell"><nav class="nav" aria-label="Main navigation"><a href="#home" aria-label="PCL home"><div class="brand"><img src="/pcl-logo.png" alt="PCL emblem"><div><strong>Prim Customs League</strong><span>North American customs</span></div></div></a><div class="nav-links" id="nav-links"><a href="#home" id="home-link">Home</a><a href="#leaderboard" id="standings-link">Leaderboard</a><a href="#season" id="season-link">My season</a><a href="#updates" id="updates-link">Patch notes</a><button class="profile-open" type="button">My profile</button><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join Discord &#8599;</a></div><button class="menu-button" id="menu-button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">&#9776;</button></nav></header>
 <main id="homepage"><section class="hero"><div class="hero-art" style="background-image:url('/static/pcl-hero.webp')"></div><template id="hero-media"><video class="hero-video" muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback controlslist="nodownload nofullscreen noremoteplayback" aria-hidden="true" tabindex="-1" poster="/static/pcl-hero.webp" src="/static/opening.mp4?v=crest1"></video></template><div class="hero-shade"></div><div class="hero-inner"><div class="hero-copy reveal"><span class="eyebrow">5V5 CUSTOMS &nbsp; / &nbsp; NORTH AMERICA</span><h1><span>Prim Customs</span><br><em>League.</em></h1><p>Play balanced League of Legends 5v5s, draft with captains and track your season across all five roles.</p><div class="hero-actions"><a class="button button--primary" href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Join the next game &#8599;</a><a class="text-link" href="#leaderboard">View leaderboard &#8594;</a></div></div><div class="panel-grid reveal reveal--late">
 <article class="discord-panel"><div class="panel-top"><div><span class="eyebrow">PCL GAMES</span><h3>Voice channels</h3></div><span class="live-pill" id="voice-status">Connecting</span></div><div id="voice-channels" class="panel-body" aria-live="polite"><div class="queue-message"><span class="spinner"></span><strong>Connecting to Discord</strong></div></div><div class="panel-foot"><span id="voice-count">Voice activity</span><a href="https://discord.gg/dNxqzmzsND" target="_blank" rel="noopener noreferrer">Open Discord &#8599;</a></div></article>
@@ -100,7 +100,7 @@
         </div>
         <p id="no-players" hidden></p>
       </section>
-      <p class="board-muted board-foot">Roles show primary / secondary preferences. Solo/Duo ranks link to approved OP.GG profiles. Role boards count confirmed games in that lane. Season change is available on the overall board. <a href="#matches">Match history →</a></p>
+      <p class="board-muted board-foot">Select a player name for season stats. Roles appear in preference order, up to three. Solo/Duo ranks link to approved OP.GG profiles. Role boards count confirmed games in that lane. Season change is available on the overall board. <a href="#matches">Match history →</a></p>
     </div>
     <a href="#season" class="league-next">Explore my season <span>→</span></a>
   </div>
@@ -117,7 +117,8 @@
         <path d="M0 145L71 62 145 121 187 92 222 108 324 51 378 90 471 15V145Z" fill="currentColor" opacity=".08"/>
         <path fill="#ffd381" d="M324 38l5 8 8 5-8 5-5 8-5-8-8-5 8-5z"/>
       </svg>
-      <div><div class="kicker">PCL &nbsp; / &nbsp; Player analytics</div><h1>My season</h1></div>
+      <div><div class="kicker" id="season-kicker">PCL &nbsp; / &nbsp; Player analytics</div><h1 id="season-title">My season</h1>
+        <div id="season-links" hidden><a href="#standings">← Standings</a><a href="#season">My season</a><a id="season-public" hidden>Public profile ↗</a></div></div>
     </header>
     <section id="season-status" class="board-panel" aria-live="polite">
       <div><h2>Season records</h2><p id="season-notice">Checking your membership…</p></div>
@@ -143,7 +144,7 @@
           <div id="trend-chart"></div>
           <div id="trend-value" aria-live="polite"></div>
         </section>
-        <section class="board-panel"><h2>Side advantage</h2><p class="board-muted">Your win rate vs. the league’s season rate</p><div id="season-sides"></div></section>
+        <section class="board-panel"><h2>Side advantage</h2><p class="board-muted">Player win rate vs. the league’s season rate</p><div id="season-sides"></div></section>
         <section class="board-panel"><h2>Role breakdown</h2><p class="board-muted">Season totals · Select a lane to explore its matches</p><div id="season-roles"></div></section>
         <section class="board-panel"><h2>Match sequence</h2><p class="board-muted">Oldest to newest · Pick a result for details</p><div id="season-recent"></div></section>
       </div>

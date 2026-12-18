@@ -65,6 +65,12 @@ origin followed by /auth/discord/callback.
   five-game minimum matches Discord. Role filters use assigned lanes and verified
   results, never signup preferences. Overall season change is not a lane delta.
   The existing public /api/standings endpoint and /#matches stay paused.
+- Standings names open /#season/current/<key> or /#season/1/<key>.
+  GET /api/player-season accepts only season and a viewer-specific member key.
+  The server checks Verified membership for both people before returning data.
+  Member analytics include pair records regardless of public profile sharing.
+  Public profile links remain opt-in. Season 1 uses archived ratings, recorded
+  preferences and verified archive games, with no Captain MMR.
 - Personal — /#season uses GET /api/my-season with no query parameters. Only
   the session owner with an eligible active PCL record may read this view.
   Chart dates follow stored game dates. Rolling win rate uses the latest ten
@@ -74,7 +80,7 @@ origin followed by /auth/discord/callback.
   rivals to confirmed opponents in that lane. Peer names require active membership.
   The directory includes verified peers from your games and verified members
   with public profiles. /sharehistory controls only the public profile link.
-  The comparison panel shows the viewer's own full-season results with and
+  The comparison panel shows the selected player's full-season results with and
   against that peer. Open shared PCL profile uses the existing public route.
   The network displays up to six teammates. The sortable list includes all
   eligible teammates. The best win rate callout requires three games together.
@@ -101,7 +107,7 @@ Revert the feature PR to roll back. No database rollback is needed.
 
 ## Leaderboard rows
 
-Preferred roles appear in primary / secondary order. Fill uses a die.
+Preferred roles appear in primary / secondary / third order when saved. Fill uses a die.
 The PCL emblem reflects the PCL rating. Solo/Duo links open only approved
 OP.GG profiles. A dash means there is no approved link. N/A means the
 rank could not be loaded yet. Unranked is a confirmed result.

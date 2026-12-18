@@ -13,7 +13,7 @@ from seasonal_title_storage import Changed
 
 class MemberStandingsTests(IsolatedAsyncioTestCase):
     def setUp(self):
-        self.auth = Mock(configured=True)
+        self.auth = Mock(configured=True, secret="fixture")
         self.auth.current.return_value = ("12", "private identity", "private preferences")
         self.scope = Mock(return_value=(1, 1, [12, 13]))
         self.handler = standings.member_standings(self.auth, self.scope)
@@ -70,6 +70,7 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
             app = runner.call_args.args[0]
         routes = {route.resource.canonical: route.handler for route in app.router.routes()
                   if route.method == "GET"}
+        self.assertIn("/api/player-season", routes)
         self.assertIs(routes["/api/updates"], riot.public_updates)
         public = await routes["/api/standings"](None)
         self.assertEqual(json.loads(public.text), {"stats_hidden": True, "leaderboard": [], "matches": []})
@@ -100,7 +101,7 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
         url = "https://op.gg/lol/summoners/na/Example-NA1"
         self.read.return_value = [Entry(12, "Example", 2300, 3, 1, token),
                                   Entry(13, "Private", 1200, 1, 0)]
-        self.execute.return_value.fetchall.return_value = [(12, -25, "Top", "Mid")]
+        self.execute.return_value.fetchall.return_value = [(12, -25, "Top", "Mid", "Jungle")]
         self.profiles.return_value = {12: url}
         self.snapshot.return_value = {url: "Diamond III"}
         data = await self.request()
@@ -114,7 +115,8 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
             "name": "Example", "rank": "Emerald I", "rating": 2300, "role": "Overall",
             "wins": 3, "losses": 1, "games": 4, "rate": 75, "is_me": True,
             "profile_url": "/players/" + token, "opgg_url": url, "season_change": -25,
-            "solo_rank": "Diamond III", "preferred_roles": ["Top", "Mid"],
+            "solo_rank": "Diamond III", "preferred_roles": ["Top", "Mid", "Jungle"],
+            "season_key": standings._season_key("fixture", 1, 12, "current", 12),
         })
         self.assertFalse(private["is_me"])
         self.assertIsNone(private["profile_url"])
@@ -139,7 +141,7 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
         self.read.return_value = [Entry(12, "Example", 1500, 2, 0)]
         self.profiles.return_value = {12: url}
         self.snapshot.return_value = {url: "Master 429 LP"}
-        self.execute.return_value.fetchall.return_value = [(12, 125, "ADC", "Fill")]
+        self.execute.return_value.fetchall.return_value = [(12, 125, "ADC", "Fill", None)]
         for lane in ("Top", "Mid"):
             row, = (await self.request(role=lane))["leaderboard"]
             self.assertEqual((row["rank"], row["solo_rank"]), ("Gold I", "Master 429 LP"))
@@ -188,7 +190,7 @@ class MemberStandingsTests(IsolatedAsyncioTestCase):
 
 class MySeasonTests(IsolatedAsyncioTestCase):
     def setUp(self):
-        self.auth = Mock(configured=True)
+        self.auth = Mock(configured=True, secret="fixture")
         self.auth.current.return_value = ("11", "private identity", "private preferences")
         self.scope = Mock(return_value=(1, 1, list(range(11, 21))))
         self.handler = standings.member_standings(self.auth, self.scope, personal=True)
@@ -253,6 +255,7 @@ class MySeasonTests(IsolatedAsyncioTestCase):
             CREATE TABLE title_seasons(id TEXT, name TEXT, archived TEXT, finalized TEXT);
             CREATE TABLE season_receipts(season TEXT, guild INTEGER, detail TEXT);
             CREATE TABLE season_player_history AS SELECT discord_id, rating, top_rating,
+                jungle_rating, mid_rating, adc_rating, support_rating, streak,
                 wins, losses, season_rating_change, 'Top' AS primary_role, 'Mid' AS secondary_role,
                 'Season 1' AS season_name, 'stamp' AS archived_at FROM players;
             UPDATE season_player_history SET wins=1, losses=0, rating=1500, top_rating=1375;
@@ -283,6 +286,48 @@ class MySeasonTests(IsolatedAsyncioTestCase):
         data = await self.request(season="1", role="Top")
         self.assertEqual([(p["name"], p["rating"], p["wins"], p["losses"]) for p in data["leaderboard"]],
                          [("P20", 1375, 1, 0)])
+
+    async def test_private_player_season_is_member_only_and_bound_to_viewer(self):
+        self.game(1, "2026-01-09 08:04", "blue")
+        key = standings._season_key("fixture", 1, 11, "current", 13)
+        query = dict(member=key, season="current")
+        await self.request(400, **query)
+        self.handler = standings.member_standings(self.auth, self.scope, player=True)
+        data = await self.request(**query)
+        self.assertEqual(data["player_name"], "P13")
+        self.assertIsNone(data["profile_url"])
+        self.assertNotIn(f"{13:032x}", json.dumps(data))
+        self.assertEqual(data["pairs"]["Overall"]["games"], 1)
+        await self.request(400, member="13", season="current")
+        await self.request(400, role="Mid", **query)
+        await self.request(404, member=key, season="1")
+        await self.request(404, member="f"*32, season="current")
+        self.auth.current.return_value = ("12", "", "")
+        await self.request(404, **query)
+        self.auth.current.return_value = None
+        await self.request(401, **query)
+
+    async def test_revoked_and_ineligible_subjects_hidden(self):
+        self.handler = standings.member_standings(self.auth, self.scope, player=True)
+        for uid in (14, 15, 13):
+            if uid == 13:
+                self.scope.side_effect = [self.scope.return_value, (1, 1, [11, 12])]
+            await self.request(404, season="current",
+                               member=standings._season_key("fixture", 1, 11, "current", uid))
+
+    async def test_archived_row_opens_frozen_player_season(self):
+        self.game(1, "2026-01-09 08:04", "red")
+        self.archive()
+        self.db.execute("UPDATE matches SET winner='blue'")
+        rows = (await self.request(season="1"))["leaderboard"]
+        key = next(row["season_key"] for row in rows if row["name"] == "P20")
+        self.handler = standings.member_standings(self.auth, self.scope, player=True)
+        data = await self.request(season="1", member=key)
+        self.assertEqual(data["overall"]["rating"], 1500)
+        self.assertEqual(data["roles"][0]["rating"], 1375)
+        self.assertEqual(data["season"], "1")
+        self.assertTrue(data["matches"][0]["won"])
+        self.assertIsNone(data["captain"])
 
     async def test_self_only_timeline_role_records_and_anonymous_side_totals(self):
         self.game(2, "2026-01-09 08:04", "red")

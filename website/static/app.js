@@ -127,11 +127,11 @@ function route() {
   const hash = location.hash;
   const board = ['#leaderboard','#standings'].includes(hash) || (!hash && /^\/standings\/?$/.test(location.pathname));
   const pages = {'#matches':'history','#updates':'updates','#moderator':'moderator','#season':'season'};
-  const page = board ? 'board' : pages[hash] || 'home';
+  const page = board ? 'board' : season.target() ? 'season' : pages[hash] || 'home';
   $('homepage').hidden = page !== 'home';
   $('history-page').hidden = page !== 'history';
   const modPage = $('moderator-page'); if (modPage) modPage.hidden = page !== 'moderator';
-  for (const [id,on] of [['home-link',page==='home'],['standings-link',board||page==='history'],['season-link',page==='season'],['updates-link',page==='updates']]) {
+  for (const [id,on] of [['home-link',page==='home'],['standings-link',board||page==='history'],['season-link',page==='season' && !season.target()],['updates-link',page==='updates']]) {
     $(id).classList.toggle('is-active', on);
     $(id).setAttribute('aria-current',on ? 'page' : 'false');
   }

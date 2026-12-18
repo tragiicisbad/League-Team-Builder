@@ -39,7 +39,7 @@ assert.match(ids.get('queue-display').textContent, /9 spots open/);
 run('renderVoice({channels:[],queue:{state:"Ready check",capacity:10,players:[],waitlist:[]}})');
 assert.equal(ids.get('queue-state').textContent, 'Ready check');
 const row = {name:'Alice',rank:'Gold IV',rating:1200,role:'Overall',wins:2,losses:1,games:3,
-  preferred_roles:['Top','Mid'],opgg_url:'https://op.gg/lol/summoners/na/Example-NA1',solo_rank:'Diamond III'};
+  season_key:'a'.repeat(32),preferred_roles:['Top','Mid','Jungle'],opgg_url:'https://op.gg/lol/summoners/na/Example-NA1',solo_rank:'Diamond III'};
 const season = run('season');
 const games = [false,true,true,false,false,true,true,true,true,true,true].map(won=>({won}));
 assert.equal(season.series(games,'rate').at(-1),80);
@@ -58,7 +58,7 @@ assert.equal(board.link('https://op.gg.evil.example/lol/summoners/na/x','opgg'),
 assert.equal(board.link('https://op.gg/lol/summoners/na/Name-NA1','opgg'),'https://op.gg/lol/summoners/na/Name-NA1');
 assert.equal(board.link('/players/'+'a'.repeat(32),'profile'),'/players/'+'a'.repeat(32));
 assert.equal(run('roleName("ADC")'),'Bot');
-const tie = {...row,name:'Bob',games:6,wins:4,losses:2};
+const tie = {...row,season_key:'b'.repeat(32),name:'Bob',games:6,wins:4,losses:2};
 assert.equal(board.sortBoard([row,tie],'rate')[0].name,'Bob');
 assert.equal(board.sortBoard([tie,{...row,wins:3,losses:0}],'rate')[0].name,'Alice');
 const complete = () => new Promise(resolve => setImmediate(resolve));
@@ -104,6 +104,8 @@ async function testBoard() {
   assert.equal(pair[0].alt,'Top');
   assert.equal(pair[1].textContent,'/');
   assert.equal(pair[2].alt,'Mid');
+  assert.equal(pair[4].alt,'Jungle');
+  assert.equal(cells[1].children[0].children[1].href,'#season/current/'+row.season_key);
   assert.equal(cells[5].children[0].textContent,'Diamond III');
   assert.equal(cells[5].children[0].href,row.opgg_url);
   assert.equal(cells[5].children[0].rel,'noopener noreferrer');

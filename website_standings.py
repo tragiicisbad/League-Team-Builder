@@ -1,6 +1,7 @@
 """Read-only, Verified-member view of current and archived PCL standings."""
 import asyncio
 from datetime import datetime
+import hmac
 import logging
 import re
 import time
@@ -31,14 +32,57 @@ def _rows(scope, role):
     if ids:
         with connect() as conn:
             rows = conn.execute("""
-                SELECT discord_id, season_rating_change, primary_role, secondary_role
+                SELECT discord_id, season_rating_change, primary_role, secondary_role, third_role
                 FROM players WHERE discord_id = ANY(%s)
             """, (ids,)).fetchall()
-        for uid, delta, primary, secondary in rows:
+        for uid, delta, primary, secondary, third in rows:
             if role == "Overall":
                 changes[uid] = delta
-            preferences[uid] = [lane for lane in (primary, secondary) if lane in (*ROLES, "Fill")]
+            preferences[uid] = list(dict.fromkeys(
+                lane for lane in (primary, secondary, third) if lane in (*ROLES, "Fill")))
     return entries, changes, preferences, approved_profile_urls(ids)
+
+
+def _archive(conn, scope):
+    # A rollover receipt survives custom season names. Legacy archives may
+    # lack a receipt, so accept only an unambiguous Season 1 label there.
+    archives = conn.execute("""
+        SELECT h.season_name, h.archived_at, r.detail, r.guild,
+               count(*), count(DISTINCT h.discord_id)
+        FROM season_player_history h
+        LEFT JOIN title_seasons t ON t.name=h.season_name AND t.archived=h.archived_at
+        LEFT JOIN season_receipts r ON r.season=t.id
+        WHERE h.archived_at<>'' AND (t.id IS NULL OR t.finalized IS NOT NULL)
+        GROUP BY h.season_name, h.archived_at, r.detail, r.guild
+    """).fetchall()
+    candidates = []
+    for name, stamp, detail, guild, total, unique in archives:
+        if guild is not None and guild != scope[0]:
+            continue
+        number = (detail or {}).get("ending", {}).get("number")
+        if number == 1 or (number is None and re.fullmatch(
+                r"(?:pcl[ -]+)?s(?:eason)? *0?1", name.strip(), re.I)):
+            candidates.append((name, stamp, total == unique))
+    if len(candidates) != 1 or not candidates[0][2]:
+        return None
+    name, stamp, _ = candidates[0]
+    return name, stamp
+
+
+def _archived_games(conn, archive):
+    name, stamp = archive
+    matches = conn.execute("""
+        SELECT m.original_match_id, m.date_played, lower(m.winner), m.season_name,
+               m.archived_at, m.relationship_ids, m.relationship_roles, m.relationship_mode,
+               m.blue_team, m.red_team, -m.id, l.fingerprint, l.identities, l.provenance
+        FROM season_match_history m LEFT JOIN history_links l ON l.archive_id=m.id
+        WHERE m.season_name=%s AND m.archived_at=%s
+    """, (name, stamp)).fetchall()
+    evidence = (tournament_evidence(conn, None)
+                if any(m[5] is None and m[7] is None for m in matches) else {})
+    for _, _, game, _, _ in resolve(matches, evidence):
+        if game and not any(900001 <= uid <= 900010 for uid in game.ids):
+            yield game
 
 
 def _archived_rows(scope, role):
@@ -47,28 +91,10 @@ def _archived_rows(scope, role):
               "adc_rating", "support_rating")[board.ROLES.index(role)]
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        # A rollover receipt survives custom season names. Legacy archives may
-        # lack a receipt, so accept only an unambiguous Season 1 label there.
-        archives = conn.execute("""
-            SELECT h.season_name, h.archived_at, r.detail, r.guild,
-                   count(*), count(DISTINCT h.discord_id)
-            FROM season_player_history h
-            LEFT JOIN title_seasons t ON t.name=h.season_name AND t.archived=h.archived_at
-            LEFT JOIN season_receipts r ON r.season=t.id
-            WHERE h.archived_at<>'' AND (t.id IS NULL OR t.finalized IS NOT NULL)
-            GROUP BY h.season_name, h.archived_at, r.detail, r.guild
-        """).fetchall()
-        candidates = []
-        for name, stamp, detail, guild, total, unique in archives:
-            if guild is not None and guild != scope[0]:
-                continue
-            number = (detail or {}).get("ending", {}).get("number")
-            if number == 1 or (number is None and re.fullmatch(
-                    r"(?:pcl[ -]+)?s(?:eason)? *0?1", name.strip(), re.I)):
-                candidates.append((name, stamp, total == unique))
-        if len(candidates) != 1 or not candidates[0][2]:
+        archive = _archive(conn, scope)
+        if archive is None:
             return None
-        name, stamp, _ = candidates[0]
+        name, stamp = archive
         players = conn.execute(f"""
             SELECT p.discord_id, p.name, h.{column}, h.wins, h.losses,
                    CASE WHEN p.public_history THEN p.pcl_profile_key END,
@@ -79,20 +105,10 @@ def _archived_rows(scope, role):
         """, (name, stamp, *scope)).fetchall()
         records = {}
         if role != "Overall":
-            matches = conn.execute("""
-                SELECT m.original_match_id, m.date_played, lower(m.winner), m.season_name,
-                       m.archived_at, m.relationship_ids, m.relationship_roles, m.relationship_mode,
-                       m.blue_team, m.red_team, -m.id, l.fingerprint, l.identities, l.provenance
-                FROM season_match_history m LEFT JOIN history_links l ON l.archive_id=m.id
-                WHERE m.season_name=%s AND m.archived_at=%s
-            """, (name, stamp)).fetchall()
-            evidence = (tournament_evidence(conn, None)
-                        if any(m[5] is None and m[7] is None for m in matches) else {})
-            for _, _, game, _, _ in resolve(matches, evidence):
-                if game:
-                    for index, (uid, lane) in enumerate(zip(game.ids, game.roles)):
-                        if lane == role:
-                            records.setdefault(uid, Record()).add((index < 5) == (game.winner == "blue"))
+            for game in _archived_games(conn, archive):
+                for index, (uid, lane) in enumerate(zip(game.ids, game.roles)):
+                    if lane == role:
+                        records.setdefault(uid, Record()).add((index < 5) == (game.winner == "blue"))
     entries, changes, preferences = [], {}, {}
     for uid, player, rating, wins, losses, token, delta, primary, secondary in players:
         if role == "Overall":
@@ -138,20 +154,34 @@ def _current_games(conn):
             yield game
 
 
-def _season(scope, viewer):
+def _season(scope, viewer, period="current"):
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        player = conn.execute(f"""
-            SELECT p.rating, p.wins, p.losses, p.season_rating_change, p.streak,
-                   p.top_rating, p.jungle_rating, p.mid_rating, p.adc_rating, p.support_rating
-            FROM players p WHERE p.discord_id = %s AND {SEASONAL_PLAYER}
-        """, (viewer, *scope)).fetchone()
+        if period == "1":
+            archive = _archive(conn, scope)
+            if archive is None:
+                return None
+            player = conn.execute(f"""
+                SELECT h.rating, h.wins, h.losses, h.season_rating_change, h.streak,
+                       h.top_rating, h.jungle_rating, h.mid_rating, h.adc_rating, h.support_rating
+                FROM season_player_history h JOIN players p ON p.discord_id=h.discord_id
+                WHERE h.season_name=%s AND h.archived_at=%s AND p.discord_id=%s AND {SEASONAL_PLAYER}
+                  AND h.wins>=0 AND h.losses>=0
+            """, (*archive, viewer, *scope)).fetchone()
+            history = _archived_games(conn, archive)
+        else:
+            player = conn.execute(f"""
+                SELECT p.rating, p.wins, p.losses, p.season_rating_change, p.streak,
+                       p.top_rating, p.jungle_rating, p.mid_rating, p.adc_rating, p.support_rating
+                FROM players p WHERE p.discord_id = %s AND {SEASONAL_PLAYER}
+            """, (viewer, *scope)).fetchone()
+            history = _current_games(conn)
         if not player:
             return None
-        captain = captain_standings.current(conn)[viewer].stats()
+        captain = captain_standings.current(conn)[viewer].stats() if period == "current" else None
         sides = {"blue": 0, "red": 0}
         games = []
-        for game in _current_games(conn):
+        for game in history:
             sides[game.winner] += 1
             if viewer in game.ids:
                 games.append(game)
@@ -263,13 +293,19 @@ class _SoloRanks:
         return {uid: url for uid, url in profiles.items() if approved.get(uid) == url}, ranks
 
 
-def member_standings(auth, profile_scope, *, personal=False):
+def _season_key(secret, guild, viewer, period, uid):
+    # A board link identifies a row only for this viewer, guild and season.
+    message = f"pcl-player-season-v1:{guild}:{viewer}:{period}:{uid}"
+    return hmac.digest(secret.encode(), message.encode(), "sha256")[:16].hex()
+
+
+def member_standings(auth, profile_scope, *, personal=False, player=False):
     # Bound the concurrent season reads without caching private player data.
     capacity = asyncio.Semaphore(3)
     solo = _SoloRanks()
 
     def hidden(status):
-        empty = {"matches": [], "roles": []} if personal else {"leaderboard": []}
+        empty = {"matches": [], "roles": []} if personal or player else {"leaderboard": []}
         return web.json_response({"stats_hidden": True, **empty}, status=status, headers=HEADERS)
 
     async def handle(req):
@@ -278,6 +314,10 @@ def member_standings(auth, profile_scope, *, personal=False):
         if period not in ("current", "1") or (period == "1" and role == "Captains"):
             return hidden(400)
         if (personal and req.query) or role not in board.ROLES + ("Captains",):
+            return hidden(400)
+        member = req.query.get("member", "")
+        if player and (len(req.query) != 2 or set(req.query) != {"member", "season"}
+                       or not re.fullmatch(r"[0-9a-f]{32}", member)):
             return hidden(400)
         if not auth.configured or not profile_scope:
             return hidden(503)
@@ -290,10 +330,18 @@ def member_standings(auth, profile_scope, *, personal=False):
                 scope = profile_scope()
                 if viewer not in scope[2]:
                     return hidden(403)
-                if personal:
-                    season = await asyncio.to_thread(_season, scope, viewer)
+                def key(uid):
+                    return _season_key(auth.secret, scope[0], viewer, period, uid)
+
+                subject = viewer
+                if player:
+                    subject = next((uid for uid in scope[2] if hmac.compare_digest(key(uid), member)), None)
+                    if subject is None:
+                        return hidden(404)
+                if personal or player:
+                    season = await asyncio.to_thread(_season, scope, subject, period)
                     if season is None:
-                        return hidden(403)
+                        return hidden(404 if player else 403)
                 else:
                     result = await asyncio.to_thread(_archived_rows if period == "1" else _rows, scope, role)
                     if result is None:
@@ -301,14 +349,22 @@ def member_standings(auth, profile_scope, *, personal=False):
                     entries, changes, preferences, profiles = result
                     profiles, ranks = await solo.read(profiles)
             # Discord roles can change while a long lane query is running.
-            verified = set(profile_scope()[2])
-            if viewer not in verified:
+            fresh = profile_scope()
+            verified = set(fresh[2])
+            if fresh[0] != scope[0] or viewer not in verified:
                 return hidden(403)
-            if personal:
+            if personal or player:
                 payload, profiles, summaries = season
-                payload.update(_connections(profiles, summaries, verified, viewer))
+                if player:
+                    if subject not in verified:
+                        return hidden(404)
+                    name, token = next(((n, t) for uid, n, t in profiles if uid == subject), (None, None))
+                    url = f"/players/{token}" if re.fullmatch(r"[0-9a-f]{32}", token or "") else None
+                    payload.update(player_name=name or "Player", season=period, profile_url=url)
+                payload.update(_connections(profiles, summaries, verified, subject))
                 return web.json_response(payload, headers=HEADERS)
-            players = [_player(entry, viewer, role, changes, preferences, profiles, ranks)
+            players = [dict(_player(entry, viewer, role, changes, preferences, profiles, ranks),
+                            season_key=key(entry.uid))
                        for entry in entries if entry.uid in verified]
             return web.json_response({"stats_hidden": False, "role": role, "season": period,
                                       "leaderboard": players}, headers=HEADERS)
