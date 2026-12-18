@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## cxal-draft-tools-01 - Private Draft Room tools
-- Owner and branch - @cxal-dev / cxal-dev/draft-tools
-- Status and last update - In progress / 2026-12-18
-- Scope - Private trial picks, player comparisons, lane records and swap previews in website_draft.py, website/draft.html, website/static/draft*.js and CSS, website/README.md and draft tests.
-- Handoff - Preserve all Discord controls and existing access restrictions.

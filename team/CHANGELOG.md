@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-draft-tools-01 - Private captain tools
+- By - @cxal-dev
+- Changed - Local trial picks, side-by-side comparison, same-role results and eligible role swap previews. Existing pick and confirmation flow retained.
+- Public - Open Draft Room to compare two players by lane, check their head-to-head record, try consecutive picks privately and preview lineup swaps before saving.
+- Verified - 844 Python tests and Chromium at 320, 390, 810 and 1360 pixels. Live two-captain acceptance pending.
+
 ## 2026-12-18 - cxal-draft-icons-01 - Assign roles by player in Draft Room
 - By - @cxal-dev
 - Changed - Select eligible lanes in preference order, show lane Elo and approved Solo/Duo links, and keep the separate save and confirm steps.

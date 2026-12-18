@@ -23,11 +23,29 @@ def records(scope, ids):
             WHERE p.discord_id = ANY(%s::bigint[]) AND {SEASONAL_PLAYER}
         """, (list(ids), *scope)).fetchall()
         stats = {uid: {"Overall": [w, l], **{r: [0, 0] for r in ROLES}} for uid, w, l in rows}
+        recent = {uid: {} for uid in stats}
         for game in _current_games(conn):
+            if game.winner not in ("blue", "red"):
+                continue
             for i, (uid, lane) in enumerate(zip(game.ids, game.roles)):
                 if uid in stats and lane in ROLES:
                     won = (i < 5) == (game.winner == "blue")
                     stats[uid][lane][0 if won else 1] += 1
+                    history = recent[uid].setdefault(lane, [])
+                    history.append((game.played, game.number, "W" if won else "L"))
+                    history.sort()
+                    del history[:-5]
+
+                    # Match actual opposing roles, independent of roster order.
+                    if game.roles[:5].count(lane) != 1 or game.roles[5:].count(lane) != 1:
+                        continue
+                    start = 5 if i < 5 else 0
+                    other = game.ids[game.roles.index(lane, start, start + 5)]
+                    if other in stats and other != uid:
+                        pairs = stats[uid].setdefault("_pairs", {}).setdefault(other, {})
+                        pairs.setdefault(lane, [0, 0])[0 if won else 1] += 1
+        for uid, lanes in recent.items():
+            stats[uid]["_form"] = {r: [item[2] for item in history] for r, history in lanes.items()}
         return stats
 
 
@@ -56,12 +74,17 @@ def snapshot(d, actor, scope, number, secret, stats, urls):
         p = d.roster[uid]
         url = urls.get(uid) if uid in scope[2] else None
         visible = uid in stats and uid in scope[2]
+        record = stats[uid] if visible else {}
+        # Only room-local indices may cross the wire. Recheck both players on each poll.
+        opponents = {index[other]: lanes for other, lanes in record.get("_pairs", {}).items()
+                     if other in index and other in scope[2] and other in stats}
         players.append(dict(
             name=d.available_player_display(uid)[0], rating=p["rating"],
             rank=rank_for_rating(p["rating"]).split()[0].lower(),
             prefs=list(three_roles.preferences(p)), allowed=list(three_roles.allowed(p)),
             ratings={r: p.get("role_ratings", {}).get(r) for r in ROLES},
-            record=stats[uid] if visible else {},
+            record={r: record[r] for r in (*ROLES, "Overall") if r in record},
+            recent=record.get("_form", {}), opponents=opponents if visible else None,
             season=_season_key(secret, scope[0], actor, "current", uid) if visible else None,
             opgg=url, solo=d.solo_ranks.get(url) if url else None))
     names = [player["name"] for player in players]
