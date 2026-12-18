@@ -14,6 +14,11 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-return-verify-live-01 — Returning player Discord acceptance
+- Status — Live acceptance after review and integration
+- Goal — Confirm the running Railway revision separately from GitHub. Follow the [return runbook](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery).
+- Done when — A human confirms old and new ticket controls, staff-only decisions, saved data, rating edits, rank and primary queue roles plus Verified, permission failure and restart recovery, private logs, cancellation, archive before deletion and unchanged new signup. Exercise failures in isolation only.
+
 #### 70xrightt-rematch-acceptance-01 — Instant rematch staging acceptance
 - Status — Live acceptance after implementation merges
 - Goal — Validate PCL-1a79810d in an isolated Discord guild with eligible accounts.

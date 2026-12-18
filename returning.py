@@ -7,6 +7,7 @@ import discord
 import psycopg
 
 import return_state as state
+import return_roles
 import ticket_completion as completion
 from database import connect
 from opgg_profiles import league_of_graphs_url, parse_profile
@@ -56,8 +57,10 @@ def welcome(ticket, player, review, url, verified):
         status += "\nAdditional staff review is required."
     if review.status == "declined":
         status = "Return declined. Contact staff if you have questions."
-    if verified:
-        status = "Please ask staff to archive this older ticket, then open a new signup ticket."
+    elif review.status == "syncing":
+        status = "Verification pending. Staff can retry Approve Return after checking roles."
+    else:
+        status += "\nStaff: Verify opens manual review. Approve Roles opens the final approval check."
     embed.add_field(name="Verification Status", value=status + "\nTell staff if your account or role preferences changed.",
                     inline=False)
     embed.set_footer(text=ticket.marker)
@@ -84,7 +87,7 @@ class Case:
         r, player = self.review, self.context[0]
         result = []
         if self.prior_ticket:
-            result.append("Archive the old verification ticket and open a new ticket.")
+            result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
             result.append("Resolve the review or ticket hold.")
         if self.restricted:
@@ -121,7 +124,7 @@ def read_case(db, ticket, member):
         AND moderation IN ('history','restricted','lifted') ORDER BY 1""",
         (ticket.guild_id, member.id, ticket.guild_id, member.id)).fetchall()
     prior_ticket = player["verified_by"] or db.execute(
-        "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s", (ticket.id,)).fetchone()
+        "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s AND state<>'superseded'", (ticket.id,)).fetchone()
     return Case(r, context, conflict, bool(pending), bool(held), tuple(row[0] for row in history),
                 member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket))
 
@@ -171,7 +174,7 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
     if action in ("decline", "manual") and not reason.strip():
         raise TicketError("Enter a private rationale.")
     if case.prior_ticket and action != "decline":
-        raise TicketError("Archive the previous ticket first and open a fresh return ticket.")
+        raise TicketError("Wait for the previous verification to be reconciled.")
     if action == "manual":
         if decision not in ("clear", "history", "restricted", "hold", "request", "lifted"):
             raise TicketError("Enter clear, history, restricted, hold, request or lifted.")
@@ -246,10 +249,27 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
     return saved
 
 
+async def reconcile_approved(guild, ticket, player, review):
+    """Under the guild guard, reopen incomplete approvals without granting access."""
+    member = await guild.fetch_member(ticket.owner_id)
+    if member.id != ticket.owner_id or state.utc(member.joined_at) != state.utc(review.joined):
+        raise TicketError(STALE)
+    try:
+        return_roles.confirm(member, player)
+    except TicketError as exc:
+        with connect() as db:
+            if state.current(db, guild.id, member.id, lock=True) != review:
+                raise TicketError(STALE) from exc
+            db.execute("""UPDATE pcl_return_reviews SET status='pending',reviewed_key=NULL,rank_key=NULL,
+                          version=version+1,updated_at=CURRENT_TIMESTAMP WHERE cycle=%s""", (review.cycle,))
+            completion.supersede(db, ticket, "Incomplete return roles")
+            state.log(db, state.current(db, guild.id, member.id), "Return verification needs repair", reason=str(exc))
+
+
 def finish(db, ticket, member, actor, checkpoint, expected):
     case = read_case(db, ticket, member)
-    if (case.review != checkpoint or case.context != expected or case.blockers
-            or not discord.utils.get(member.roles, name="Verified")):
+    return_roles.confirm(member, case.context[0])
+    if case.review != checkpoint or case.context != expected or case.blockers:
         raise TicketError("Verification could not be confirmed. Reopen Review Return to retry.")
     player = case.context[0]
     db.execute("""INSERT INTO ticket_ratings(ticket_id,ratings,revision,review_key,manual_override)
@@ -259,6 +279,11 @@ def finish(db, ticket, member, actor, checkpoint, expected):
          missing_evidence(case.context)))
     mark_verified(db, ticket, actor)
     after = snapshot(db, member.id, ticket, editor=True)
+    # Replace only the previous cycle's inactive job, atomically with approval.
+    # The renderer can adopt its original bot-authored confirmation by marker.
+    db.execute("""DELETE FROM native_ticket_completion WHERE ticket_id=%s AND guild_id=%s
+                  AND owner_id=%s AND channel_id=%s AND state='superseded'""",
+               (ticket.id, ticket.guild_id, member.id, ticket.channel_id))
     completion.schedule(db, ticket, actor, after[0], fingerprint(after), returning=True)
     db.execute("""UPDATE pcl_return_reviews SET status='approved',undo_verified=FALSE,version=version+1,
                   updated_at=CURRENT_TIMESTAMP WHERE cycle=%s""", (checkpoint.cycle,))
@@ -271,7 +296,9 @@ def finish(db, ticket, member, actor, checkpoint, expected):
 async def authorize(service, interaction, ticket):
     guild = service.guild_for(interaction)
     await service.authorize_close(guild, interaction.user.id, ticket)
-    if interaction.channel_id != ticket.channel_id or ticket.guild_id != guild.id:
+    if (interaction.channel_id != ticket.channel_id or ticket.guild_id != guild.id
+            or service.store.active(guild.id, ticket.owner_id) != [ticket]
+            or ticket.claimed_by not in (None, interaction.user.id)):
         raise TicketError(STALE)
     channel = await service.managed_ticket_channel(guild, ticket)
     if channel is None:
@@ -311,19 +338,25 @@ async def act(service, interaction, ticket, expected, action, *, feedback="", **
                     finish(db, ticket, fresh, actor, checkpoint, case.context)
             except ERRORS as exc:
                 with connect() as db:
-                    state.log(db, checkpoint, "Verification synchronization failed", actor, type(exc).__name__)
+                    reason = str(exc) if isinstance(exc, TicketError) else type(exc).__name__
+                    state.log(db, checkpoint, "Verification synchronization failed", actor, reason)
                 await state.recover_role(guild, ticket.owner_id)
-                raise TicketError("Access is pending. Check roles and current evidence, then retry Approve Return.") from exc
+                raise TicketError(f"Access is pending ({reason}). Reopen Review Return and retry Approve Return.") from exc
         if feedback:
             await channel.send(discord.utils.escape_markdown(feedback), allowed_mentions=NO_MENTIONS)
     await service.signup_saved(ticket.owner_id)
     if action == "approve":
-        await service.return_refresh(guild)
+        try:
+            await service.return_refresh(guild)
+        except ERRORS as exc:
+            with connect() as db:
+                state.log(db, checkpoint, "Return board refresh pending", actor, type(exc).__name__)
+            return "Approved. Five-minute closure queued. Staff board refresh pending."
         return "Approved. Confirmation and five-minute closure queued."
     return "Recorded. Reopen Review Return for current requirements."
 
 
-async def open_review(service, interaction):
+async def open_review(service, interaction, *, manual=False):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         ticket = service.current(interaction)
@@ -333,7 +366,12 @@ async def open_review(service, interaction):
             await service.scan_submissions(interaction.guild, ticket, complete=True)
             with connect() as db:
                 case = read_case(db, ticket, member)
-        await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=card(service, case),
+        embed = card(service, case)
+        if manual:
+            embed.description += "\nCheck the evidence below, then select Manual Review to record your decision."
+        else:
+            embed.description += "\nApprove Return restores Verified, rank and primary queue access once checks pass."
+        await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=embed,
             allowed_mentions=NO_MENTIONS,
             view=Controls(service, ticket, case, interaction.user.id)))
     except ERRORS as exc:
@@ -368,7 +406,7 @@ class Controls(pcl_ui.View):
     async def edit(self, interaction, button):
         await interaction.response.send_modal(Preferences(self))
 
-    @discord.ui.button(label="Reassess Rank")
+    @discord.ui.button(label="Edit Ratings")
     async def reassess(self, interaction, button):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
@@ -421,7 +459,7 @@ class Decline(Decision, title="Confirm decline"):
         await self.controls.run(interaction, "decline", reason=self.reason.value, feedback=self.feedback.value)
 
 
-class Preferences(Decision, title="Roles • Reassess Rank for account changes"):
+class Preferences(Decision, title="Roles • Edit Ratings for account changes"):
     primary = discord.ui.TextInput(label="Primary")
     secondary = discord.ui.TextInput(label="Secondary")
     third = discord.ui.TextInput(label="Third role or Fill")
