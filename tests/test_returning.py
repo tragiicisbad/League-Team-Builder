@@ -151,24 +151,52 @@ class ReturnTests(unittest.TestCase):
 
 
 class ManagedRoles(unittest.IsolatedAsyncioTestCase):
+    def test_final_roles_must_be_unambiguous_complete_and_current(self):
+        from return_roles import confirm
+        player = dict(primary_role="ADC", rating=1600)
+        names = ["Verified", rank_role_name(rank_for_rating(1600)), "Bot", "Mid", "Unrelated"]
+        roles = [SimpleNamespace(id=i, name=name) for i, name in enumerate(names)]
+        member = SimpleNamespace(guild=SimpleNamespace(roles=roles), roles=roles[:3] + roles[4:])
+        confirm(member, player)
+        for missing in roles[:3]:
+            member.roles = [role for role in roles[:3] if role != missing]
+            with self.assertRaises(TicketError):
+                confirm(member, player)
+        member.roles = roles
+        with self.assertRaises(TicketError):
+            confirm(member, player)
+        member.roles = roles[:3]
+        roles.append(SimpleNamespace(id=99, name="Verified"))
+        with self.assertRaises(TicketError):
+            confirm(member, player)
+
     async def test_sync_requires_observed_rank_and_primary_before_verified(self):
         tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
         functions = [n for n in tree.body if getattr(n, "name", "") == "sync_return"]
         rank = rank_for_rating(1600).split()[0]
         queue_sync = AsyncMock(return_value=True)
         assign = AsyncMock()
-        namespace = dict(discord=discord, TicketError=TicketError, rank_for_rating=rank_for_rating, rank_role_name=rank_role_name,
-                         sync_member_rank_role=AsyncMock(return_value=True), sync_member_primary_queue_role=queue_sync,
-                         QUEUE_ROLE_BY_SELECTION={"ADC": "Bot"}, RANK_ROLE_NAMES=[rank], QUEUE_ROLE_NAMES=["Bot"],
-                         assign_verified=assign)
+        namespace = dict(TicketError=TicketError, sync_member_rank_role=AsyncMock(return_value=True),
+                         sync_member_primary_queue_role=queue_sync, assign_verified=assign)
         exec(compile(ast.Module(body=functions, type_ignores=[]), "bot.py", "exec"), namespace)
         fresh = SimpleNamespace(id=30, joined_at=NOW, is_timed_out=lambda: False, roles=[])
         member = SimpleNamespace(id=30, joined_at=NOW, guild=SimpleNamespace(fetch_member=AsyncMock(return_value=fresh)))
         player = dict(primary_role="Bot", rating=1600)
+        member.guild.roles = []
         with self.assertRaises(TicketError):
             await namespace["sync_return"](member, 31, player)
         assign.assert_not_awaited()
-        fresh.roles = [SimpleNamespace(name=name) for name in [rank, "Bot"]]
+        member.guild.roles = [SimpleNamespace(name=name, id=i) for i, name in enumerate([rank, "Bot", "Verified"])]
+        fresh.guild = member.guild
+        queue_sync.return_value = False
+        with self.assertRaisesRegex(TicketError, "Queue role sync failed"):
+            await namespace["sync_return"](member, 31, player)
+        assign.assert_not_awaited()
+        queue_sync.return_value = True
+        with self.assertRaisesRegex(TicketError, "did not confirm"):
+            await namespace["sync_return"](member, 31, player)
+        assign.assert_not_awaited()
+        fresh.roles = member.guild.roles[:2]
         await namespace["sync_return"](member, 31, player)
         queue_sync.assert_awaited_with(member, "ADC")
         assign.assert_awaited_once_with(fresh, 31)

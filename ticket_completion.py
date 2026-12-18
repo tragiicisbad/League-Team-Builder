@@ -283,11 +283,18 @@ async def process(service, guild, ticket):
     check_private(service, channel, ticket)
     if not channel.permissions_for(guild.me).read_message_history:
         raise TicketError("Cannot verify ticket history.")
+    summary = json.loads(job.summary)
     if job.dirty:
         if not job.message_id:
             refreshed = await service.refresh(guild, channel, ticket)
             if refreshed.welcome_id != ticket.welcome_id:
                 raise TicketError("The original checklist changed.")
+        if summary.get("returning"):
+            import return_roles
+            return_roles.confirm(await guild.fetch_member(ticket.owner_id), summary)
+            with connect() as conn:
+                if load(conn, ticket) != job:
+                    raise TicketError("Completion changed during refresh.")
         await render(service, channel, ticket, job)
         return
     if job.state != "scheduled" or time() < job.deadline:
@@ -301,6 +308,9 @@ async def process(service, guild, ticket):
     if (member.id != ticket.owner_id or member.bot or not discord.utils.get(member.roles, name="Verified")
             or (getattr(member, "joined_at", None) and member.joined_at.timestamp() > job.verified_at)):
         raise TicketError("Member verification needs review.")
+    if summary.get("returning"):
+        import return_roles
+        return_roles.confirm(member, summary)
     channel = await service.managed_ticket_channel(guild, ticket)
     if not channel:
         raise TicketError("The original channel is unavailable.")

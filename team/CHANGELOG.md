@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 — 70xrightt-return-verify-01 — Repair returning player verification
+- By — @70xrightt
+- Changed — Restore staff verification, rating edits and role approval on existing pins. Confirm unique Verified, rank and primary queue roles before committing eligibility and scheduling closure. Reopen incomplete returns for staff review and record failures privately.
+- Public — Returning players can finish verification in their existing open ticket without repeating signup.
+- Verified — 834 unit tests and isolated PostgreSQL return, completion and onboarding checks passed with simulated Discord. Covered missing roles, interrupted grants, concurrent retries, preservation, cancellation and transcript archival. Deployment and live behavior remain unverified.
+- Follow-up — 70xrightt-return-verify-live-01
+
 ## 2026-12-18 - cxal-fill-preview-01 - Preview Emergency Fill roles
 - By - @cxal-dev
 - Changed - Bind Open Queue consent to the previewed lane and reject outdated offers. Keep Captains unchanged.

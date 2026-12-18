@@ -544,6 +544,18 @@ class ReturnLauncher(pcl_ui.View):
         from returning import open_review
         await open_review(self.service, interaction)
 
+    @discord.ui.button(label="Verify", custom_id="pcl:tickets:return:verify", row=1,
+                       style=discord.ButtonStyle.primary)
+    async def verify(self, interaction, button):
+        from returning import open_review
+        await open_review(self.service, interaction, manual=True)
+
+    @discord.ui.button(label="Approve Roles", custom_id="pcl:tickets:return:roles", row=1,
+                       style=discord.ButtonStyle.success)
+    async def roles(self, interaction, button):
+        from returning import open_review
+        await open_review(self.service, interaction)
+
 
 class OwnerProfileModal(discord.ui.Modal, title="Link Your Account"):
     url = discord.ui.TextInput(label="Highest Solo/Duo peak in the past 12 months",
@@ -1515,6 +1527,12 @@ class TicketService:
         rendered = replace(ticket, status="closed" if render_closed else ("open" if ticket.status == "creating" else ticket.status))
         player = get_player(ticket.owner_id)
         profiles, reasons, verified = intake_display(ticket, player)
+        if player and verified and rendered.status == "open":
+            with connect() as conn:
+                cycle = return_state.current(conn, ticket.guild_id, ticket.owner_id)
+            if cycle and cycle.status == "approved" and cycle.ticket_id == ticket.id:
+                from returning import reconcile_approved
+                await reconcile_approved(guild, ticket, player, cycle)
         with connect() as conn:
             row = conn.execute("""SELECT r.peak, r.ratings, r.manual_override FROM ticket_ratings r
                 JOIN ticket_intake i ON i.ticket_id=r.ticket_id
@@ -1529,6 +1547,12 @@ class TicketService:
             if review:
                 reminders.stop(conn, ticket, "Returning player review")
                 completion.supersede(conn, ticket, "New return cycle")
+                # A still-open ticket may carry verification from the previous membership.
+                if conn.execute("""UPDATE ticket_intake SET verified_by=NULL
+                        WHERE ticket_id=%s AND verified_by IS NOT NULL""", (ticket.id,)).rowcount:
+                    return_state.log(conn, review, "Prior ticket verification superseded")
+                verified = False
+                previous = completion.load(conn, ticket)
             closure = completion.load(conn, ticket) if verified and rendered.status == "open" else None
         result = (row[0], json.loads(row[1])) if row else None
         collecting = rendered.status == "open" and not verified
@@ -1550,12 +1574,20 @@ class TicketService:
                 approved=approved, rated=bool(row), verified=verified, collecting=collecting, ready=ready)
         if review:
             from returning import welcome
+            if previous and previous.state == "superseded" and previous.message_id:
+                prior = await self.find_message(channel, previous.message_id, completion.marker(ticket))
+                if prior:
+                    pending = pcl_ui.card(content="Prior confirmation superseded. Staff review pending.",
+                                          marker=completion.marker(ticket), edit=True)
+                    if not pcl_ui.current(prior, pending["view"]):
+                        await prior.edit(**pending)
             embed = welcome(ticket, player, review, public_url, verified)
             view = TicketView(self)
             view.remove_item(view.signup)
             view.remove_item(view.verify)
-            view.add_item(ReturnLauncher(self).review)
-            view.peak.label = "Reassess Rank"
+            for button in list(ReturnLauncher(self).children):
+                view.add_item(button)
+            view.peak.label = "Edit Ratings"
             view.peak.disabled = verified or review.status == "declined"
         if message is None:
             roles = self.support_roles(guild) if ticket.status == "creating" else []
