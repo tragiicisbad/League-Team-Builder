@@ -29,3 +29,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
+
+## 70xrightt-return-verify-01 — High priority returning player verification
+- Owner and branch — @70xrightt • 70xrightt-return-verify-01 • Codex return session
+- Status and last update — In progress • 2026-12-18
+- Scope — Return controls and repair, returning.py, return_state.py, return-only ticket and role adapters, tests and handoff. Leave signup rating writer and signup retry to ticket-sync-02.
+- Handoff — Verify role reconciliation before completion, track live acceptance separately.
