@@ -187,7 +187,10 @@ class Auction(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(d.auction)
             self.ns["queue_test_mode"] = False
             d.open_auction()
-            self.assertTrue(auction.live(d))
+            self.assertIsNone(d.auction)
+            with patch.object(auction, "BIDDING_PAUSED", False):
+                d.open_auction()
+                self.assertTrue(auction.live(d))
 
     def test_live_trial_requires_both_identifiers(self):
         with patch.dict("os.environ", {}, clear=True) as env:

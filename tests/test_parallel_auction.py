@@ -18,6 +18,7 @@ import test_two_game_settlement as settlement
 
 class ParallelAuction(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.enterContext(patch.object(auction, "BIDDING_PAUSED", False))
         self.enterContext(patch.object(auction, "enabled", return_value=True))
         self.enterContext(patch.object(auction, "wallet", return_value=100))
         self.enterContext(patch("draft_ranks.draft_snapshot", new_callable=AsyncMock, return_value={}))
