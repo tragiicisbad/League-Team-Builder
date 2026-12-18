@@ -2102,6 +2102,7 @@ class CaptainDraftView(pcl_ui.View):
         self.solo_ranks = {}
         self.eligibility_order = []
         self.participation = None
+        self.fallback_pair = False
         self.excused = set()
         self.invalid_ratings = []
         self.rating_lookup_failed = False
@@ -2198,7 +2199,7 @@ class CaptainDraftView(pcl_ui.View):
                 revision = self.revision
                 fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
                           "priority_captain", "first_pick_captain", "started", "invalid_ratings",
-                          "rating_lookup_failed", "eligibility_order", "participation", "auction")
+                          "rating_lookup_failed", "eligibility_order", "participation", "fallback_pair", "auction")
                 previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
                 previous["roster"] = self.roster.copy()
                 try:
@@ -2337,20 +2338,20 @@ class CaptainDraftView(pcl_ui.View):
         for uid, rating in ratings.items():
             self.roster[uid] = dict(self.roster[uid], rating=rating)
 
-        self.draw_captains(self.available_pairs())
+        self.draw_captains(*self.draw_options())
+
+    def draw_options(self):
+        from captain_auction import draw_options
+        return draw_options(self.roster, self.eligibility_order, self.participation,
+                            self.excused.union(self.captains))
 
     def available_pairs(self):
-        import captain_auction
-        excluded = self.excused.union(self.captains)
-        if self.participation is not None:
-            from captain_eligibility import pool
-            allowed, _ = pool(self.participation, excluded)
-            excluded = set(self.roster) - allowed
-        return captain_auction.eligible_pairs(self.roster, self.eligibility_order, excluded)
+        return self.draw_options()[0]
 
     choose_pair = staticmethod(random.choice)
 
-    def draw_captains(self, pairs):
+    def draw_captains(self, pairs, fallback=False):
+        self.fallback_pair = fallback
         if pairs:
             self.captains = list(self.choose_pair(pairs))
             self.teams = [[uid] for uid in self.captains]
@@ -2375,15 +2376,8 @@ class CaptainDraftView(pcl_ui.View):
         if self.auction and not self.auction["closed"]:
             return "Live captain bidding"
         if self.no_pair():
-            if self.participation is not None:
-                from captain_eligibility import pool
-                allowed, waived = pool(self.participation, self.excused)
-                if len(allowed) < 2:
-                    return "Captains Draft paused. Fewer than two players have 15 lifetime PCL games."
-                rule = "15 lifetime games" if waived else "15 lifetime games and 5 in the last 30 days"
-                return (f"Captains Draft paused. No fixed pair meets all requirements — {rule}, "
-                        "a gap of at most 400 PCL points and full role coverage.")
-            return "Captains Draft paused. No eligible pair is within 400 PCL rating and able to draft both teams."
+            return ("Captains Draft paused. No standard pair qualified and ranks #9 and #10 "
+                    "cannot draft two complete teams.")
         if not self.captains:
             return "Captains Draft paused. Staff can retry once ratings and game history are available."
         return " ".join(self.draft_label(uid) for uid in self.captains)
@@ -2541,11 +2535,11 @@ class CaptainDraftView(pcl_ui.View):
             async def redraw_pair(interaction):
                 if not is_admin_member(interaction.user):
                     return await interaction.followup.send("Only staff can excuse captains.", ephemeral=True)
-                pairs = self.available_pairs()
+                pairs, fallback = self.draw_options()
                 if not pairs:
                     return await interaction.followup.send("No other eligible pairs remain.", ephemeral=True)
                 self.excused.update(self.captains)
-                self.draw_captains(pairs)
+                self.draw_captains(pairs, fallback)
                 await self.publish(interaction, self.setup_content())
 
             self.bind(self, redraw, redraw_pair)
@@ -2709,7 +2703,10 @@ class CaptainDraftView(pcl_ui.View):
         if self.priority_captain is None:
             description = ("Random pair from ranks 1/2, 3/4, 5/6, 7/8 or 9/10 within 400 PCL. "
                            "A separate draw decides who chooses first pick or map side.")
-            if self.participation is not None and not self.auction:
+            if self.fallback_pair:
+                description = ("**Fallback draw** · No pair qualified, so lobby ranks #9 and #10 are captains. "
+                               "A separate draw decides who chooses first pick or map side.")
+            elif self.participation is not None and not self.auction:
                 from captain_eligibility import pool
                 _, waived = pool(self.participation, self.excused)
                 description += ("\n**Eligibility** · 15 lifetime games. Recent activity waived for this draw."
@@ -2782,12 +2779,14 @@ class CaptainDraftView(pcl_ui.View):
                 self.draft_player_line(uid, profiles, compact=compact) for uid in remaining
             ))
         if self.priority_captain is None and not self.auction:
-            left = len(self.available_pairs())
+            alternatives, fallback_next = self.draw_options()
             gap = abs(self.roster[self.captains[0]]["rating"] - self.roster[self.captains[1]]["rating"])
             ranks = sorted(10 - self.eligibility_order.index(uid) for uid in self.captains)
             embed.add_field(name=f"Lobby ranks #{ranks[0]} and #{ranks[1]} · {gap} PCL gap", inline=False,
                             value=("Staff can excuse this pair to draw another. Both players stay in the draft."
-                                   if left else "No other eligible pairs remain."))
+                                   if alternatives and not fallback_next else
+                                   "Excusing this pair selects ranks #9 and #10 as fallback captains."
+                                   if fallback_next else "No other eligible pairs remain."))
         elif self.priority_captain is None:
             replacement = self.next_captain()
             embed.add_field(name="Next Eligible Captain", inline=False, value=(
