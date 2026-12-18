@@ -90,10 +90,52 @@ class ThirdRole(discord.ui.View):
         await i.edit_original_response(content=f"Saved · {' / '.join(self.values)}. {text}", view=None)
 
 
+async def offer_fill(a, i):
+    uid = i.user.id
+    player = a.player_queue.get(uid)
+    if not a.coverage_blocked() or not player:
+        return await i.response.send_message("Available to queued players when a full queue cannot start.", ephemeral=True)
+    if player.get("emergency_role"):
+        lane = a.role_display_name(player["emergency_role"])
+        return await i.response.send_message(
+            f"You volunteered for **{lane}**. You can withdraw while the queue is waiting.",
+            ephemeral=True, view=Volunteer(a, uid, withdraw=True))
+    if len(rules.allowed(player)) != 3:
+        return await i.response.send_message("You're already available for all roles.", ephemeral=True)
+    if a.active_queue_type == "captains":
+        return await i.response.send_message(
+            "**Volunteer for this game?**\nAllow all five roles for this queue only. "
+            "Earn 20 coins if you play outside your three roles and the result is recorded. "
+            "You can decline without losing your place.",
+            ephemeral=True, view=Volunteer(a, uid))
+
+    state = a.signup_sync.version()
+    await i.response.defer(ephemeral=True, thinking=True)
+    offer = await asyncio.to_thread(rules.fill_offer, a.player_queue.copy(), a.waitlist_queue.copy(), uid)
+    if state != a.signup_sync.version() or not a.coverage_blocked():
+        return await i.followup.send("Queue changed. Check the current panel.", ephemeral=True)
+    if not offer:
+        return await i.followup.send(
+            "No suitable fill role for you right now. Your queue position is unchanged.", ephemeral=True)
+    role, ready = offer
+    text = (f"**Emergency Fill**\nIf you accept, you'll play **{a.role_display_name(role)}** this game.\n"
+            f"Earn **{rules.BONUS} coins** when the result is recorded. Your saved roles stay the same.")
+    if not ready:
+        text += "\nWe still need another volunteer or a new signup to start."
+    await i.followup.send(text, ephemeral=True, view=Volunteer(a, uid, role))
+
+
 class Volunteer(discord.ui.View):
-    def __init__(self, app, uid):
+    def __init__(self, app, uid, role=None, withdraw=False):
         super().__init__(timeout=90)
         self.app, self.uid, self.state = app, uid, app.signup_sync.version()
+        self.role, self.withdraw = role, withdraw
+        if withdraw:
+            self.agree.label = "Withdraw Fill"
+            self.agree.style = discord.ButtonStyle.secondary
+            self.decline.label = "Stay volunteered"
+        elif role:
+            self.agree.label = f"Play {app.role_display_name(role)}"
 
     @discord.ui.button(label="Allow Fill for this game", style=discord.ButtonStyle.success)
     async def agree(self, i, button):
@@ -101,14 +143,29 @@ class Volunteer(discord.ui.View):
         if (self.is_finished() or i.user.id != self.uid or self.state != a.signup_sync.version()
                 or not a.coverage_blocked() or self.uid not in a.player_queue):
             return await i.response.send_message("Queue changed. Check the current panel.", ephemeral=True)
-        a.player_queue[self.uid] = dict(a.player_queue[self.uid], emergency_fill=True)
+        player = dict(a.player_queue[self.uid])
+        if self.withdraw:
+            player.pop("emergency_fill", None)
+            player.pop("emergency_role", None)
+            text = "Fill withdrawn. You kept your queue position."
+        elif self.role:
+            player.update(emergency_fill=True, emergency_role=self.role)
+            text = f"Volunteered for **{a.role_display_name(self.role)}** this game. Your saved roles are unchanged."
+        elif a.active_queue_type == "captains":
+            player["emergency_fill"] = True
+            text = "Volunteered for this game. Your saved roles are unchanged."
+        else:
+            return await i.response.send_message("Preview your role again.", ephemeral=True)
+        a.player_queue[self.uid] = player
         self.stop()
-        await i.response.edit_message(content="Volunteered for this game. Your saved roles are unchanged.", view=None)
-        await a.update_queue_message()
+        try:
+            await i.response.edit_message(content=text, view=None)
+        finally:
+            await a.update_queue_message()
 
     @discord.ui.button(label="Keep my roles")
     async def decline(self, i, button):
-        if i.user.id != self.uid:
+        if i.user.id != self.uid or self.is_finished():
             return
         self.stop()
         await i.response.edit_message(content="Your position and preferences are unchanged.", view=None)

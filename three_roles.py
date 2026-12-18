@@ -21,6 +21,9 @@ def allowed(player, volunteer=True):
     choices = preferences(player)
     if not registered(player):
         return ()
+    if volunteer and player.get("emergency_fill") and "emergency_role" in player:
+        role = player["emergency_role"]
+        return (role,) if role in ROLES and role not in choices else ()
     if "Fill" in choices or (volunteer and player.get("emergency_fill")):
         return tuple(ROLES)
     return choices
@@ -168,6 +171,54 @@ def earliest(pool, captains=False):
 
     visit(0, 0)
     return tuple(u for i, (u, _) in enumerate(entries) if best & (1 << (n-i-1)))
+
+
+def fill_offer(roster, waiting, uid):
+    """Return (off-role, ready with this consent) without modifying either queue."""
+    if uid not in roster or len(allowed(roster[uid])) != 3:
+        return None
+    trial = {**roster, **waiting}
+    trial[uid] = dict(roster[uid], emergency_fill=True)
+    selected = earliest(trial)
+    if selected:
+        if uid in selected:
+            plan = balance([trial[u] for u in selected])
+            if plan:
+                for p in plan[0] + plan[1]:
+                    if p["discord_id"] == uid and bonus(p):
+                        return p["assigned_role"], True
+        return None
+
+    # Several consents may be needed. For the ten seated players, minimize
+    # extra volunteers, prefer this user among ties, then minimize lane gaps.
+    if len(roster) != 10:
+        return None
+    players = list(roster.values())
+    target = list(roster).index(uid)
+    current = [allowed(p) for p in players]
+    edges = pair_edges([dict(p, emergency_fill=True) for p in players], 500)
+
+    @lru_cache(None)
+    def complete(k, mask):
+        if k == len(edges):
+            return 0, 0, 0, ""
+        role, pairs = edges[k]
+        best = None
+        for bits, i, j, gap in pairs:
+            if mask & bits:
+                continue
+            rest = complete(k + 1, mask | bits)
+            if rest is None:
+                continue
+            extra = [n for n in (i, j) if role not in current[n]]
+            offer = role if target in extra else rest[3]
+            score = (rest[0] + len(extra), -bool(offer), rest[2] + abs(gap), offer)
+            if best is None or score < best:
+                best = score
+        return best
+
+    result = complete(0, 0)
+    return (result[3], False) if result and result[3] else None
 
 
 def balance(players):
