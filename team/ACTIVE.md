@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## cxal-fill-preview-01 - Private Open Queue fill role offer
-- Owner and branch - @cxal-dev on cxal-dev/cxal-fill-preview-01
-- Status and last update - Approved for integration 2026-12-18
-- Scope - Open Queue volunteer prompt, matchmaking, consent, tests and documentation.
-- Handoff - Preserve captain drafts and settlement.
-
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
