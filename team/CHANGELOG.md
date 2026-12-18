@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 — 70xrightt-return-review-02 — Direct return decisions
+- By — @70xrightt
+- Changed — Approve and Deny decide directly on the existing pin without a form. Approval accepts current evidence and ratings while preserving active holds, restrictions, staff checks and full role confirmation. Review Return remains available for details.
+- Public — Staff can now approve or deny a return directly in the existing ticket.
+- Verified — 842 unit tests and an isolated PostgreSQL return lifecycle with simulated Discord passed, including unknown absence, edited evidence, permission failures, duplicate actions, recovery, denial and archival.
+- Follow-up — 70xrightt-return-verify-live-01 for separate Discord acceptance.
+
 ## 2026-12-18 - cxal-draft-room-01 - Optional website Draft Room
 - By - @cxal-dev
 - Changed - Both interfaces share the draft mutex, pick rules, recovery and match creation. Plans stay in the browser.

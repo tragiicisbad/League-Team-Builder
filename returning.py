@@ -50,19 +50,12 @@ def welcome(ticket, player, review, url, verified):
         f"Overall — {label(player['rating'])}\n{preferences(player)}\n"
         + (f"[OP.GG]({url})" if url else "OP.GG — Not linked")))
     embed.add_field(name="Time Away", value=duration(review), inline=False)
-    status = "🟡 Awaiting Staff Approval"
-    if review.reassess:
-        status += "\nA rank reassessment is required after 90 days away."
-    if review.away is None or review.status == "hold" or review.moderation in ("unchecked", "history"):
-        status += "\nAdditional staff review is required."
-    if review.status == "declined":
-        status = "Return declined. Contact staff if you have questions."
-    elif review.status == "syncing":
-        status = "Verification pending. Staff can retry Approve Return after checking roles."
-    else:
-        status += "\nStaff: Verify opens manual review. Approve Roles opens the final approval check."
-    embed.add_field(name="Verification Status", value=status + "\nTell staff if your account or role preferences changed.",
-                    inline=False)
+    status = {
+        "declined": "Return denied.",
+        "hold": "Return on hold.",
+        "syncing": "Verification pending. Staff can retry Approve.",
+    }.get(review.status, "Awaiting staff approval.")
+    embed.add_field(name="Verification Status", value=status, inline=False)
     embed.set_footer(text=ticket.marker)
     return embed
 
@@ -83,26 +76,32 @@ class Case:
         return fingerprint(self.context)
 
     @property
-    def blockers(self):
+    def approval_blockers(self):
         r, player = self.review, self.context[0]
         result = []
         if self.prior_ticket:
             result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
             result.append("Resolve the review or ticket hold.")
-        if self.restricted:
+        if self.restricted or r.moderation == "restricted":
             result.append("Active restriction")
         if self.conflict:
             result.append("Account conflict")
         if self.pending:
             result.append("Outstanding rating synchronization")
-        if r.reviewed_key != self.key or r.moderation not in ("clear", "history", "lifted"):
-            result.append("Complete Manual Review for current account, exceptions and moderation history.")
-        if r.reassess and r.rank_key != self.key:
-            result.append("Reassess rank or confirm current ratings.")
         if (not normalized_preference(player["primary_role"]) or not normalized_preference(player["secondary_role"])
                 or any(value is None for value in player["role_ratings"].values())):
             result.append("Incomplete registration or ratings")
+        return result
+
+    @property
+    def blockers(self):
+        """A committed approval must still match the decision snapshot."""
+        result = self.approval_blockers
+        if self.review.reviewed_key != self.key:
+            result.append("Evidence changed. Review the current registration.")
+        if self.review.reassess and self.review.rank_key != self.key:
+            result.append("Ratings changed. Check the current ratings.")
         return result
 
 
@@ -155,15 +154,14 @@ def card(service, case):
     if graph:
         links += f" • [League of Graphs]({graph})"
     embed.add_field(name="Linked Accounts", inline=False, value=f"{links} · {len(profiles)} submitted")
-    requirements = [
-        "90+ days · reassessment mandatory" if r.reassess else ("Manual absence review" if r.away is None else "Under 90 days"),
-        "✅ Rank confirmed" if r.rank_key == case.key else ("🟡 Rank pending" if r.reassess else "Rank optional"),
-        "✅ Review recorded" if r.reviewed_key == case.key else "🟡 Account and exception review pending",
-        f"Moderation: {r.moderation} · history {', '.join(case.history) or 'check required'}",
-        "Explicit NO OP.GG confirmation required" if missing_evidence(case.context) else "Account evidence available",
-        *("⛔ " + item for item in case.blockers), *reasons]
-    embed.add_field(name="Review Requirements", inline=False,
-                    value=("\n".join(requirements) + ("\n🟡 Pending" if case.blockers else "\n✅ Ready"))[:1024])
+    notes = list(case.approval_blockers)
+    if case.history:
+        notes.append("History: " + ", ".join(case.history))
+    if missing_evidence(case.context):
+        notes.append("No OP.GG evidence")
+    notes.extend(reasons)
+    if notes:
+        embed.add_field(name="Staff notes", inline=False, value="\n".join(notes)[:1024])
     return embed
 
 
@@ -171,7 +169,9 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
     r = case.review
     status, moderation = r.status, r.moderation
     checked, rank = r.reviewed_key, r.rank_key
-    if action in ("decline", "manual") and not reason.strip():
+    if status == "declined":
+        raise TicketError("This return was already denied.")
+    if action == "manual" and not reason.strip():
         raise TicketError("Enter a private rationale.")
     if case.prior_ticket and action != "decline":
         raise TicketError("Wait for the previous verification to be reconciled.")
@@ -221,8 +221,11 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
     elif action == "decline":
         status, title = "declined", "Returning player declined"
     elif action == "approve":
-        if case.blockers:
-            raise TicketError("\n".join(case.blockers))
+        if case.approval_blockers:
+            raise TicketError("\n".join(case.approval_blockers))
+        # One explicit staff decision accepts the current evidence and ratings.
+        # Preserve the moderation record instead of inventing a clearance.
+        checked = rank = case.key
         status, title = "syncing", "Return synchronization requested"
     else:
         raise TicketError(STALE)
@@ -236,6 +239,9 @@ def update(db, case, actor, action, *, reason="", decision="", roles=None, overr
             VALUES (%s,%s,'staff history') ON CONFLICT DO NOTHING""", (r.guild_id, r.discord_id))
     saved = state.current(db, r.guild_id, r.discord_id)
     changes = {"Previous": f"{r.status} · {r.moderation}", "Updated": f"{status} · {moderation}"}
+    if action == "approve":
+        changes["Account evidence"] = "Missing" if missing_evidence(case.context) else "Available"
+        changes["Review flags"] = ", ".join((*case.history, *case.context[2]))[:900] or "None recorded"
     if action == "roles":
         changes["Previous roles"] = " / ".join(str(case.context[0].get(key)) for key in
                                              ("primary_role", "secondary_role", "third_role"))
@@ -315,7 +321,7 @@ async def act(service, interaction, ticket, expected, action, *, feedback="", **
     guild, actor = interaction.guild, interaction.user.id
     with service.store.guard(ticket.guild_id):
         channel, member = await authorize(service, interaction, ticket)
-        if expected.review.undo_verified:
+        if expected is not None and expected.review.undo_verified:
             await state.recover_role(guild, ticket.owner_id)
             raise TicketError(STALE)
         if action == "approve":
@@ -324,7 +330,9 @@ async def act(service, interaction, ticket, expected, action, *, feedback="", **
         admin = (await guild.fetch_member(actor)).guild_permissions.administrator
         with connect() as db:
             case = read_case(db, ticket, member)
-            if case != expected:
+            if case.review.undo_verified:
+                raise TicketError("An interrupted grant is being recovered. Retry after recovery.")
+            if expected is not None and case != expected:
                 raise TicketError(STALE)
             checkpoint = update(db, case, actor, action, admin=admin, **values)
             if action == "approve" and not discord.utils.get(member.roles, name="Verified"):
@@ -341,7 +349,7 @@ async def act(service, interaction, ticket, expected, action, *, feedback="", **
                     reason = str(exc) if isinstance(exc, TicketError) else type(exc).__name__
                     state.log(db, checkpoint, "Verification synchronization failed", actor, reason)
                 await state.recover_role(guild, ticket.owner_id)
-                raise TicketError(f"Access is pending ({reason}). Reopen Review Return and retry Approve Return.") from exc
+                raise TicketError(f"Access is pending ({reason}). Reopen Review Return and retry Approve.") from exc
         if feedback:
             await channel.send(discord.utils.escape_markdown(feedback), allowed_mentions=NO_MENTIONS)
     await service.signup_saved(ticket.owner_id)
@@ -352,11 +360,23 @@ async def act(service, interaction, ticket, expected, action, *, feedback="", **
             with connect() as db:
                 state.log(db, checkpoint, "Return board refresh pending", actor, type(exc).__name__)
             return "Approved. Five-minute closure queued. Staff board refresh pending."
-        return "Approved. Confirmation and five-minute closure queued."
+        return "Approved."
+    if action == "decline":
+        return "Denied."
     return "Recorded. Reopen Review Return for current requirements."
 
 
-async def open_review(service, interaction, *, manual=False):
+async def decide(service, interaction, action):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        ticket = service.current(interaction)
+        result = await act(service, interaction, ticket, None, action)
+    except ERRORS as exc:
+        result = service.error_message(exc)
+    await interaction.followup.send(result, ephemeral=True, allowed_mentions=NO_MENTIONS)
+
+
+async def open_review(service, interaction):
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
         ticket = service.current(interaction)
@@ -366,23 +386,19 @@ async def open_review(service, interaction, *, manual=False):
             await service.scan_submissions(interaction.guild, ticket, complete=True)
             with connect() as db:
                 case = read_case(db, ticket, member)
-        embed = card(service, case)
-        if manual:
-            embed.description += "\nCheck the evidence below, then select Manual Review to record your decision."
-        else:
-            embed.description += "\nApprove Return restores Verified, rank and primary queue access once checks pass."
-        await interaction.followup.send(ephemeral=True, **pcl_ui.card(embed=embed,
-            allowed_mentions=NO_MENTIONS,
-            view=Controls(service, ticket, case, interaction.user.id)))
+        await interaction.followup.send(ephemeral=True, embed=card(service, case),
+            allowed_mentions=NO_MENTIONS, view=Controls(service, ticket, case, interaction.user.id))
     except ERRORS as exc:
         await interaction.followup.send(service.error_message(exc), ephemeral=True)
 
 
-class Controls(pcl_ui.View):
+class Controls(discord.ui.View):
     def __init__(self, service, ticket, case, actor):
         super().__init__(timeout=600)
         self.service, self.ticket, self.case, self.actor = service, ticket, case, actor
-        self.approve.disabled = bool(case.blockers)
+        # Existing holds still need a deliberate release by authorized staff.
+        if case.review.status != "hold":
+            self.remove_item(self.manual)
 
     async def run(self, interaction, action, **values):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -394,11 +410,11 @@ class Controls(pcl_ui.View):
             result = self.service.error_message(exc)
         await interaction.followup.send(result, ephemeral=True, allowed_mentions=NO_MENTIONS)
 
-    @discord.ui.button(label="Approve Return", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Approve", style=discord.ButtonStyle.success)
     async def approve(self, interaction, button):
         await self.run(interaction, "approve")
 
-    @discord.ui.button(label="Manual Review", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Resolve Hold", style=discord.ButtonStyle.primary)
     async def manual(self, interaction, button):
         await interaction.response.send_modal(Manual(self))
 
@@ -419,13 +435,9 @@ class Controls(pcl_ui.View):
         except ERRORS as exc:
             await interaction.followup.send(self.service.error_message(exc), ephemeral=True)
 
-    @discord.ui.button(label="Confirm Current Ratings")
-    async def keep(self, interaction, button):
-        await self.run(interaction, "rank")
-
-    @discord.ui.button(label="Decline Return", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Deny", style=discord.ButtonStyle.danger, row=0)
     async def decline(self, interaction, button):
-        await interaction.response.send_modal(Decline(self))
+        await self.run(interaction, "decline")
 
 
 class Decision(discord.ui.Modal):
@@ -445,18 +457,6 @@ class Manual(Decision, title="Check history, accounts and exceptions"):
     async def on_submit(self, interaction):
         await self.controls.run(interaction, "manual", decision=self.result.value.lower().strip(),
                                 reason=self.reason.value, override=self.override.value.strip(), feedback=self.feedback.value)
-
-
-class Decline(Decision, title="Confirm decline"):
-    confirm = discord.ui.TextInput(label="Type DECLINE to confirm")
-    reason = discord.ui.TextInput(label="Private reason", max_length=700)
-    feedback = discord.ui.TextInput(label="Optional message visible to player", required=False, max_length=500)
-
-    async def on_submit(self, interaction):
-        if self.confirm.value.strip() != "DECLINE":
-            await interaction.response.send_message("Decline cancelled.", ephemeral=True)
-            return
-        await self.controls.run(interaction, "decline", reason=self.reason.value, feedback=self.feedback.value)
 
 
 class Preferences(Decision, title="Roles • Edit Ratings for account changes"):

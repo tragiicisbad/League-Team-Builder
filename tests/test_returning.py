@@ -47,6 +47,30 @@ class ReturnTests(unittest.TestCase):
     def manual(self, decision, **kwargs):
         return returning.update(self.db, self.case(), 31, "manual", decision=decision, reason="Checked records", **kwargs)
 
+    def test_one_click_accepts_current_ratings_and_evidence_without_rewriting_history(self):
+        for delta in (None, timedelta(days=90)):
+            self.cycle(delta)
+            initial = self.case()
+            saved = returning.update(self.db, initial, 31, "approve")
+            self.assertEqual((saved.reviewed_key, saved.rank_key), (initial.key, initial.key))
+            self.assertEqual(saved.moderation, initial.review.moderation)
+            self.assertFalse(self.case().blockers)
+            self.player["rating"] += 1
+            self.assertTrue(self.case().blockers)
+            with self.assertRaises(TicketError):
+                returning.update(self.db, initial, 31, "approve")
+
+    def test_direct_approval_cannot_override_safety_blocks_or_denial(self):
+        self.cycle()
+        for flag in ("restricted", "conflict", "pending", "held", "prior_ticket"):
+            with self.subTest(flag=flag), self.assertRaises(TicketError):
+                returning.update(self.db, self.case(**{flag: True}), 31, "approve")
+        saved = returning.update(self.db, self.case(), 31, "decline")
+        self.assertEqual(saved.status, "declined")
+        for action in ("approve", "decline"):
+            with self.assertRaises(TicketError):
+                returning.update(self.db, self.case(), 31, action)
+
     def test_threshold_exact_utc_and_unknown(self):
         for delta, expected in [(timedelta(days=90, microseconds=-1), False), (timedelta(days=90), True),
                                 (timedelta(days=91), True), (None, False)]:
