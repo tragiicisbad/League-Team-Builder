@@ -43,6 +43,21 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
+    async def test_pair_visibility_rechecked_without_exposing_ids(self):
+        self.records.return_value = {
+            2: {"_pairs": {3: {"Top": [2, 1]}, 5555555: {"Top": [1, 0]}}},
+            3: {"Top": [1, 2]}, 5555555: {},
+        }
+        first = await self.read()
+        self.assertEqual(first["players"][2]["opponents"], {"3": {"Top": [2, 1]}})
+        self.assertNotIn("5555555", str(first))
+        self.assertNotIn("_pairs", str(first))
+        self.scope.return_value = (10, 10, [0, 1, 2])
+        second = await self.read()
+        self.assertEqual(second["players"][2]["opponents"], {})
+        self.assertIsNone(second["players"][3]["opponents"])
+        self.records.assert_called_once()
+
     async def read(self, viewer=0, status=200):
         resp = await self.client.get('/api/draft',headers={'Viewer':str(viewer)})
         self.assertEqual(resp.status,status)
@@ -187,3 +202,23 @@ class DraftRecords(IsolatedAsyncioTestCase):
         self.assertEqual(set(result),{11,12,13})
         self.assertEqual(result[12]["Jungle"],[1,0])
         self.assertEqual(result[12]["Overall"],[4,2])
+
+    def test_direct_lanes_only_and_last_five_chronological(self):
+        def game(n, winner, ids, lanes):
+            return SimpleNamespace(ids=ids, roles=lanes, winner=winner, number=n, played="2026-12-01 12:00")
+
+        ids = list(range(10))
+        lanes = list(room.ROLES) * 2
+        shifted = lanes.copy()
+        shifted[5], shifted[7] = shifted[7], shifted[5]
+        games = [game(i, "red" if i % 2 else "blue", ids, shifted) for i in reversed(range(6))]
+        games.append(game(6, "red", ids, lanes))
+        games.append(game(7, "blue", ids, lanes[:5] + [None] * 5))
+        with patch.object(room, "connect") as database, patch.object(room, "_current_games", return_value=games):
+            database.return_value.__enter__.return_value.execute.return_value.fetchall.return_value = [
+                (i, 0, 0) for i in ids]
+            result = room.records((10, 10, ids), ids)
+        lane = lanes[0]
+        self.assertEqual(result[0]["_pairs"], {7: {lane: [3, 3]}, 5: {lane: [0, 1]}})
+        self.assertEqual(result[5]["_pairs"][0][lane], [1, 0])
+        self.assertEqual(result[0]["_form"][lane], list("LWLLW"))

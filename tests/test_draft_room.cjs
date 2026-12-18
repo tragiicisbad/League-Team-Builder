@@ -16,6 +16,13 @@ async function run(browser,width,side) {
   const state={room:'test',revision:1,game:42,side,turn:0,order:[side,1-side,1-side,side,side,1-side,1-side,side],
     discord:'https://discord.com/channels/1/2/3',teams:[[0],[1]],players,remaining:[2,3,4,5,6,7,8,9],
     assignments:[{},{}],confirmed:[false,false],moves:{2:[[side,2],[1-side,3]]},fixed:[]};
+  players[2].record.Top=[5,5];
+  players[2].opponents={3:{Top:[3,2]}};
+  players[3].opponents={2:{Top:[2,3]}};
+  players[2].recent={Top:['L','W','L','W','W']};
+  state.order=[side,side,1-side,1-side,side,1-side,1-side,side];
+  players[3].recent={Top:['W','L','W','L','L']};
+  state.moves[4]=[[side,4]];
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     assert.equal(url.host,'fixture.test');
@@ -39,6 +46,7 @@ async function run(browser,width,side) {
           Object.assign(players[id],{name,prefs,allowed:i===4?roles:prefs,
             solo:['Diamond IV','Platinum II','Emerald III','Gold II','Unranked'][i],
             ratings:{Top:1750,Jungle:1835,Mid:2108,ADC:1960,Support:1620}});
+          if(i===3) Object.assign(players[id].ratings,{Mid:2320,Top:2240});
           if(width===810 && i===1) Object.assign(players[id],{solo:null,opgg:null,ratings:{Support:null}});
           if(width===810 && i===2) Object.assign(players[id],{solo:null,ratings:{ADC:0}});
           if(width===320 && i===3) players[id].name='LongSummonerNameForSmallScreens';
@@ -72,7 +80,30 @@ async function run(browser,width,side) {
   await tap(page.getByText('Hide plan'));
   assert.equal(await page.locator('.pin').count(),0);
   await tap(page.getByText('Show private plan'));
-  await tap(names.last());
+  const tool=label=>page.getByRole('button',{name:label,exact:true});
+  const checkWidth=async()=>assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
+  await tap(tool('Compare players'));
+  await page.getByLabel('Choose player 1').selectOption('2');
+  await page.getByLabel('Choose player 2').selectOption('3');
+  const versus=page.locator('.versus');
+  assert.match(await versus.innerText(),/60%.*3 wins/);
+  assert.equal(await page.locator('.history').first().locator('.W').count(),3);
+  await checkWidth();
+  await tap(page.locator('.compare-view').getByText('Mid',{exact:true}).first());
+  assert.match(await versus.innerText(),/No recorded Mid/);
+  await page.getByLabel('Choose player 2').selectOption('4');
+  assert.match(await versus.innerText(),/unavailable/);
+  await tap(tool('Plan picks'));
+  await tap(page.getByTitle('Try Player 2 at Support'));
+  await tap(page.getByTitle('Try Player 4 at Jungle'));
+  assert.equal(await page.locator('.trial').count(),2);
+  assert.equal(await page.getByTitle('Try Player 4 at Mid').isDisabled(),true);
+  await checkWidth();
+  await tap(tool('Hide plan'));
+  assert.equal(await page.locator('.trial').count(),0);
+  await tap(tool('Show private plan'));
+  assert.match(await page.locator('.draft-tools').innerText(),/has 2 picks/);
+  await tap(tool('Review pick 1'));
   assert.equal(posts.length,0);
   assert.match(await page.locator('.detail').innerText(),/automatically gets Player 3/);
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
@@ -88,6 +119,8 @@ async function run(browser,width,side) {
   assert.equal(await row(0).locator('a').innerText(),'Diamond IV');
   assert.equal(await row(0).locator('a').getAttribute('href'),players[side].opgg);
   await tap(page.getByText('Use my private plan'));
+  assert.equal(await choice(1,'Support').getAttribute('aria-pressed'),'true');
+  await tap(choice(1,'Support'));
   assert.equal(await elo(0).innerText(),'2,108 Elo');
   assert.equal(await choice(0,'Mid').getAttribute('aria-pressed'),'true');
   await tap(choice(0,'Top'));
@@ -126,6 +159,23 @@ async function run(browser,width,side) {
   }
   assert.equal(posts.length,1);
   assert.equal(await page.locator('.commit').isDisabled(),true);
+  await tap(tool('Preview swap'));
+  await tap(tool('Mid · cole'));
+  await tap(tool('ADC · TestADC'));
+  assert.equal(await tool('Apply swap').isDisabled(),true);
+  await tap(tool('ADC · TestADC'));
+  await tap(tool('Top · '+players[6].name));
+  await checkWidth();
+  assert.equal(await page.locator('.swap-row.changed').count(),2);
+  if(width!==810) assert.match(await page.locator('.swap-view h3').innerText(),/-278/);
+  else assert.match(await page.locator('.swap-view h3').innerText(),/—/);
+  await tap(tool('Apply swap'));
+  assert.equal(await elo(0).innerText(),'1,750 Elo');
+  assert.equal(posts.length,1);
+  await tap(tool('Preview swap'));
+  await tap(tool('Top · cole'));
+  await tap(tool('Mid · '+players[6].name));
+  await tap(tool('Apply swap'));
   await tap(page.getByText('Save roles to Discord'));
   await page.waitForFunction(()=>!document.querySelector('.commit').disabled);
   assert.deepEqual(posts[1].lineup,{Top:6,Jungle:8,Mid:side,ADC:4,Support:2});
