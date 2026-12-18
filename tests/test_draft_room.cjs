@@ -27,6 +27,22 @@ async function run(browser,width,side) {
       if(body.action==='pick'){
         state.teams[side]=[side,2,4,6,8];
         state.teams[1-side]=[1-side,3,5,7,9];
+        const roster=[
+          ['cole',['Mid','Top','Support']],
+          ['TestSupport',['Support','Jungle','Top']],
+          ['TestADC',['ADC','Support','Top']],
+          ['TestTop',['Top','Mid','Jungle']],
+          ['TestFill4',['Fill','Top','Jungle']]
+        ];
+        state.teams[side].forEach((id,i)=>{
+          const [name,prefs]=roster[i];
+          Object.assign(players[id],{name,prefs,allowed:i===4?roles:prefs,
+            solo:['Diamond IV','Platinum II','Emerald III','Gold II','Unranked'][i],
+            ratings:{Top:1750,Jungle:1835,Mid:2108,ADC:1960,Support:1620}});
+          if(width===810 && i===1) Object.assign(players[id],{solo:null,opgg:null,ratings:{Support:null}});
+          if(width===810 && i===2) Object.assign(players[id],{solo:null,ratings:{ADC:0}});
+          if(width===320 && i===3) players[id].name='LongSummonerNameForSmallScreens';
+        });
         state.turn=8;state.remaining=[];state.moves={};
       } else if(body.action==='lineup') state.assignments[side]=body.lineup;
       return route.fulfill({json:{done:body.action==='confirm'}});
@@ -42,7 +58,7 @@ async function run(browser,width,side) {
   await names.first().waitFor();
   assert.equal(await names.count(),8);
   assert.equal(await names.first().innerText(),'Player 9');
-  const pin=page.getByTitle('Plan Player '+side+' for Jungle');
+  const pin=page.getByTitle('Plan Player '+side+' for Mid');
   await tap(pin);
   for (let i=0;i<5;i++) {
     await tap(slot(i));
@@ -61,11 +77,58 @@ async function run(browser,width,side) {
   assert.match(await page.locator('.detail').innerText(),/automatically gets Player 3/);
   assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
   await tap(page.locator('.commit'));
-  await page.locator('select').first().waitFor();
+  await page.locator('.seat').first().waitFor();
   assert.deepEqual(posts[0],{room:'test',revision:1,action:'pick',player:2});
-  for(let i=0;i<5;i++) await page.locator('select').nth(i).selectOption(String(state.teams[side][i]));
+  const row=i=>page.locator('.seat').nth(i);
+  const choice=(i,r)=>row(i).locator('button').filter({has:page.locator('img[alt="'+r+'"]')});
+  for(let i=0;i<5;i++) assert.deepEqual(await row(i).locator('img').evaluateAll(xs=>xs.map(x=>x.alt)),players[state.teams[side][i]].allowed);
+  const save=page.getByText('Save roles to Discord');
+  const elo=i=>row(i).locator('.lane-elo');
+  assert.equal(await elo(0).count(),0);
+  assert.equal(await row(0).locator('a').innerText(),'Diamond IV');
+  assert.equal(await row(0).locator('a').getAttribute('href'),players[side].opgg);
+  await tap(page.getByText('Use my private plan'));
+  assert.equal(await elo(0).innerText(),'2,108 Elo');
+  assert.equal(await choice(0,'Mid').getAttribute('aria-pressed'),'true');
+  await tap(choice(0,'Top'));
+  assert.equal(await elo(0).innerText(),'1,750 Elo');
+  assert.equal(await choice(3,'Top').isDisabled(),true);
+  await tap(choice(0,'Top'));
+  assert.equal(await elo(0).count(),0);
+  assert.equal(await choice(3,'Top').isDisabled(),false);
+  // The ADC needs Support when Jungle, Top and ADC are taken.
+  await tap(choice(4,'Support'));
+  await tap(choice(1,'Top'));
+  assert.equal(await choice(3,'Jungle').isDisabled(),false);
+  assert.equal(await choice(4,'ADC').isDisabled(),false);
+  await tap(choice(1,'Top'));
+  await tap(choice(4,'Support'));
+  await tap(choice(1,'Jungle'));
+  await tap(choice(3,'Top'));
+  assert.equal(await choice(4,'ADC').isDisabled(),false);
+  await tap(choice(4,'ADC'));
+  assert.equal(await choice(0,'Support').isDisabled(),true);
+  await tap(choice(4,'ADC'));
+  await tap(choice(3,'Top'));
+  await tap(choice(1,'Jungle'));
+  const picks=['Mid','Support','ADC','Top','Jungle'];
+  for(let i=0;i<5;i++){
+    assert.equal(await save.isDisabled(),true);
+    await tap(choice(i,picks[i]));
+  }
+  assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
+  assert.equal(await elo(4).innerText(),'1,835 Elo');
+  if(width===810){
+    assert.equal(await elo(1).innerText(),'Elo unavailable');
+    assert.equal(await row(1).locator('a').count(),0);
+    assert.equal(await elo(2).innerText(),'0 Elo');
+    assert.equal(await row(2).locator('a').innerText(),'View OP.GG');
+  }
+  assert.equal(posts.length,1);
+  assert.equal(await page.locator('.commit').isDisabled(),true);
   await tap(page.getByText('Save roles to Discord'));
   await page.waitForFunction(()=>!document.querySelector('.commit').disabled);
+  assert.deepEqual(posts[1].lineup,{Top:6,Jungle:8,Mid:side,ADC:4,Support:2});
   await tap(page.locator('.commit'));
   await page.getByText(/Both teams confirmed/).waitFor();
   assert.deepEqual(posts.map(p=>p.action),['pick','lineup','confirm']);
@@ -75,5 +138,5 @@ async function run(browser,width,side) {
 }
 (async()=>{
  const b=await chromium.launch({executablePath:process.argv[2]});
- try {await run(b,1360,0);await run(b,390,1)} finally {await b.close()}
+ try {await run(b,1360,0);await run(b,390,1);await run(b,810,0);await run(b,320,1)} finally {await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
