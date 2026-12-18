@@ -6645,10 +6645,11 @@ async def generate_teams(ctx, drafted=None):
 @bot.command()
 async def swap(ctx, player_one_arg: str, player_two_arg: str):
     async with result_lock:
-        await swap_players(ctx, player_one_arg, player_two_arg)
+        await swap_players(ctx, player_one_arg, player_two_arg, override_open_lanes=True)
 
 
-async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match_id=None):
+async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match_id=None,
+                       override_open_lanes=False):
     """
     Lets staff manually adjust generated teams.
     Active bets are refunded because team membership or roles may change.
@@ -6703,7 +6704,8 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match
     if other is None and (team_generation_lock.locked() or riot.pending_game()):
         await ctx.send("Teams cannot be changed during generation or while a tournament code is active.")
         return
-    if (active_queue_type if other is None else other["queue_type"]) == "mayram":
+    mode = active_queue_type if other is None else other["queue_type"]
+    if mode == "mayram":
         await ctx.send("Mayrams does not use assigned roles. Swaps are unavailable.")
         return
 
@@ -6716,10 +6718,14 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match
     player_two_old_role = player_two["assigned_role"]
 
     import three_roles
-    if any("third_role" in p and r not in three_roles.allowed(p)
-           for p, r in ((player_one, player_two_old_role), (player_two, player_one_old_role))):
+    # Only the staff command opts in. The numbered dashboard still checks both limits.
+    bypass = override_open_lanes and mode == "open"
+    if not bypass and any(
+        "third_role" in p and r not in three_roles.allowed(p)
+        for p, r in ((player_one, player_two_old_role), (player_two, player_one_old_role))
+    ):
         return await ctx.send("Swap blocked. Both players must be eligible for their new roles.")
-    if player_one.get("lane_cap"):
+    if not bypass and player_one.get("lane_cap"):
         trial = [[dict(p) for p in team] for team in ((other["blue"], other["red"]) if other else (last_blue_team, last_red_team))]
         for team in trial:
             for n, p in enumerate(team):

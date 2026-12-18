@@ -42,6 +42,73 @@ class ConcurrentSwaps(unittest.IsolatedAsyncioTestCase):
         self.second = await guild.queues.send(embed=a.build_teams_embed())
         a.last_teams_message_id = self.second.id
 
+    async def test_open_command_overrides_roles_and_gap_but_dashboard_does_not(self):
+        a = self.app
+        first = a.last_blue_team[0]
+        first.update(primary_role=a.ROLES[0], secondary_role=a.ROLES[2],
+                     third_role=a.ROLES[3], lane_cap=100)
+        first["role_ratings"][a.ROLES[1]] = 3000
+        self.ctx.send = AsyncMock()
+        await a.swap_players(self.ctx, "200", "201", react=False, match_id=self.second.id)
+        self.ctx.send.assert_awaited_once_with("Swap blocked. Both players must be eligible for their new roles.")
+        first["third_role"] = a.ROLES[1]
+        await a.swap_players(self.ctx, "200", "201", react=False, match_id=self.second.id)
+        self.ctx.send.assert_awaited_with("Swap blocked by the lane MMR limit.")
+        a.refund_active_betting.assert_not_awaited()
+        first["third_role"] = a.ROLES[3]
+        await a.swap.callback(self.ctx, "200", "201")
+        self.assertEqual(first["assigned_role"], a.ROLES[1])
+        self.assertEqual(first["third_role"], a.ROLES[3])
+        self.assertGreater(a.lane_balance_stats(a.last_blue_team, a.last_red_team)[1], 100)
+        a.refund_active_betting.assert_awaited_once_with("Teams were adjusted.", other=None)
+        a.save_queue_snapshot.assert_called_once()
+        self.assertEqual(a.other_game["revision"], 7)
+
+    async def test_command_uses_target_queue_in_both_directions(self):
+        a = self.app
+        one = a.other_game
+        first = one["blue"][0]
+        first.update(primary_role=a.ROLES[0], secondary_role=a.ROLES[2],
+                     third_role=a.ROLES[3], lane_cap=100)
+        first["role_ratings"][a.ROLES[1]] = 3000
+        self.ctx.send = AsyncMock()
+        await a.swap.callback(self.ctx, "100", "106")
+        self.ctx.send.assert_awaited_once_with("Swap blocked. Both players must be eligible for their new roles.")
+        a.refund_active_betting.assert_not_awaited()
+        a.active_queue_type, one["queue_type"] = "captains", "open"
+        await a.swap.callback(self.ctx, "100", "106")
+        self.assertIs(one["red"][1], first)
+        self.assertEqual(first["assigned_role"], a.ROLES[1])
+        self.assertEqual(a.match_revision, 20)
+        a.refund_active_betting.assert_awaited_once_with("Teams were adjusted.", other=one)
+
+    async def test_restricted_queues_keep_mmr_cap(self):
+        a = self.app
+        a.last_blue_team[0].update(lane_cap=100)
+        a.last_blue_team[0]["role_ratings"][a.ROLES[1]] = 3000
+        for mode in ("emerald", "diamond", "captains"):
+            a.active_queue_type = mode
+            self.ctx.send = AsyncMock()
+            await a.swap.callback(self.ctx, "200", "201")
+            self.ctx.send.assert_awaited_once_with("Swap blocked by the lane MMR limit.")
+        a.refund_active_betting.assert_not_awaited()
+
+    async def test_override_keeps_staff_rematch_and_tournament_guards(self):
+        a = self.app
+        self.ctx.send = AsyncMock()
+        with patch.object(a, "require_admin", AsyncMock(return_value=False)) as gate:
+            await a.swap.callback(self.ctx, "200", "201")
+            gate.assert_awaited_once_with(self.ctx)
+        a.last_blue_team[0]["series_id"] = 1
+        await a.swap.callback(self.ctx, "200", "201")
+        self.ctx.send.assert_awaited_with("Rematches keep their original teams and roles.")
+        del a.last_blue_team[0]["series_id"]
+        a.riot.pending_game.return_value = {"code": "active"}
+        await a.swap.callback(self.ctx, "200", "201")
+        self.ctx.send.assert_awaited_with("Teams cannot be changed during generation or while a tournament code is active.")
+        a.refund_active_betting.assert_not_awaited()
+        a.save_queue_snapshot.assert_not_called()
+
     async def test_swap_old_match_uses_its_own_mode_history_voice_and_revision(self):
         a = self.app
         second = self.second.embeds[0].to_dict()

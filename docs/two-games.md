@@ -12,6 +12,7 @@ Each new signup reserves a permanent number starting at Game #3. Numbers 1 and 2
 
 - **Staff Dashboard → Queue & Matches → Matches** shows each game's result link. Use the winning side's button on its **#match-history** post and confirm. Alternatively, reply directly to that post with `!result blue` or `!result red`. When both games are active a standalone result is ambiguous.
 - Use the numbered swap menu or `!swap @first @second` for two players in the same match. Only that game's bets are refunded. For duplicate test rosters use the numbered menu. Mayrams has no role swaps.
+- In Open queue, staff using `!swap @first @second` may override role eligibility and the lane MMR cap. The selected match determines the queue type. The dashboard, automatic matchmaking and other queues keep their usual restrictions. Rematches stay locked.
 - Queue controls affect the numbered signup shown. **Clear** cancels that signup or game and removes its waitlist. To cancel the earlier game, reply to its exact **#match-history** post with `!clearqueue`. This takes effect immediately.
 - Use **Repair result post** in Matches if a post disappears. The bot needs View Channel, Read Message History and Send Messages in **#match-history**. Refresh any dashboard preview after teams or queues change.
 - Use `!vclobby`, **Open privately**, then **Open lobby** to choose the right game before moving or recalling players, repairing permissions or resetting rooms. Reset requires an administrator.
