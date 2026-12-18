@@ -29,3 +29,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
+
+## 70xrightt-return-review-02 — Return review interaction follow-up
+- Owner and branch — @70xrightt • 70xrightt-return-review-02 • Codex return session
+- Status and last update — In progress • 2026-12-18
+- Scope — Private staff decision flow, return launchers, synthetic interaction tests and guide. Preserve approval and moderation requirements.
+- Handoff — Follow up #203. Verify Discord separately.
