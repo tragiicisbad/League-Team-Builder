@@ -35,3 +35,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-18
 - Scope — Return controls and repair, returning.py, return_state.py, return-only ticket and role adapters, tests and handoff. Leave signup rating writer and signup retry to ticket-sync-02.
 - Handoff — Verify role reconciliation before completion, track live acceptance separately.
+
+## cxal-draft-room-01 - Optional website Captains Draft
+- Owner and branch - @cxal-dev / cxal-dev/cxal-draft-room-01
+- Status and last update - In progress / 2026-12-18
+- Scope - PCL-5a6e69aa. Captain draft actions in bot.py and draft_roles.py, riot_integration.py, web draft API, website assets, tests and docs.
+- Handoff - Keep one Discord draft and captain-only actions. Keep plans browser-local.
