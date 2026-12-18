@@ -165,7 +165,7 @@ function assignment() {
     box.append(note('Team confirmed. Waiting for the other captain.'));
     return box;
   }
-  box.append(note('Only saved roles appear in Discord. Review them before you confirm.'));
+  box.append(note('Choose one role per player. Tap again to clear.'));
   if (!hidden && Object.keys(pins).length && draftPlan.possible(state,pins)) {
     box.append(button('','Use my private plan',()=>{
       lineup={...saved};
@@ -177,23 +177,49 @@ function assignment() {
     }));
   }
   const fields=div('official');
-  for (const r of roles) {
-    const select=node('select');
-    select.add(new Option('Choose player',''));
-    for (const id of state.teams[t]) {
-      if (fits(id,r,{})) select.add(new Option(state.players[id].name,String(id)));
+  const planned=Object.fromEntries(roles.filter(r=>lineup[r]!=null).map(r=>[lineup[r],r]));
+  const total=roles.filter(r=>lineup[r]!=null).length;
+  const progress=node('strong','progress',total+' / 5 assigned');
+  progress.setAttribute('role','status');
+  box.firstChild.append(progress);
+  for (const id of state.teams[t]) {
+    const p=state.players[id], current=roles.find(r=>lineup[r]===id);
+    const locked=state.fixed.includes(current);
+    const choices=div('choices');
+    const options=p.allowed.length===5 ? roles : p.allowed;
+    for (const r of options) {
+      const active=current===r, taken=!active && lineup[r]!=null;
+      const pick=button('choice',icon(r),()=>{
+        if (current) delete lineup[current];
+        if (!active) lineup[r]=id;
+        draw();
+        el('seat-'+id+'-'+r)?.focus({preventScroll:true});
+      },active);
+      pick.id='seat-'+id+'-'+r;
+      pick.disabled=locked || state.fixed.includes(r) || taken || (!active && !fits(id,r,planned));
+      pick.title=taken ? r+' · '+state.players[lineup[r]].name :
+        locked ? r+' · Locked' : pick.disabled ? r+' · Change another role first' : r;
+      pick.setAttribute('aria-label',p.name+' · '+pick.title);
+      choices.append(pick);
     }
-    select.value=String(lineup[r]??'');
-    select.disabled=state.fixed.includes(r);
-    select.onchange=()=>{
-      if (select.value==='') delete lineup[r];
-      else {
-        for (const lane of roles) if (lineup[lane]===Number(select.value)) delete lineup[lane];
-        lineup[r]=Number(select.value);
-      }
-      draw();
-    };
-    fields.append(node('label','',r+(select.disabled?' · Locked':''),select));
+    const label=node('strong','',p.name);
+    label.title=p.name;
+    const identity=div('identity',label);
+    if (current) {
+      const rating=p.ratings?.[current];
+      const elo=node('b','lane-elo',Number.isFinite(rating) ? fmt(rating)+' Elo' : 'Elo unavailable');
+      elo.title=current+' role rating';
+      identity.append(elo);
+    }
+    const lane=current ? (locked?'Locked · ':'✓ ')+current : options.length===5?'Fill':'Unassigned';
+    const details=div('seat-details',node('span','lane-name',lane));
+    const profile=solo(p);
+    if (profile instanceof HTMLAnchorElement) {
+      profile.textContent=p.solo || 'View OP.GG';
+      profile.title='View '+p.name+' on OP.GG';
+      details.append(div('solo-rank','Solo/Duo ',profile));
+    }
+    fields.append(div('seat'+(current?' filled':''),div('who',identity,details),choices));
   }
   const valid=roles.every(r=>lineup[r]!=null) && new Set(Object.values(lineup)).size===5;
   const dirty=roles.some(r=>lineup[r]!==saved[r]);
@@ -201,7 +227,7 @@ function assignment() {
   save.disabled=!valid || !dirty;
   const confirm=button('commit','Confirm '+colors[t]+' team',()=>send({action:'confirm'}));
   confirm.disabled=!valid || dirty;
-  box.append(fields,save,confirm);
+  box.append(fields,div('actions',save,confirm));
   return box;
 }
 function draw() {

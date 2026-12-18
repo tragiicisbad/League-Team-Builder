@@ -60,9 +60,6 @@ button.pin[aria-pressed=true] {outline:2px solid #7ae1ce;transform:scale(1.13);b
 .stats {display:flex;gap:14px;flex-wrap:wrap}
 .stats>div {flex:1;min-width:82px}
 .inline img {width:20px}
-.official {display:flex;gap:8px;flex-wrap:wrap;padding:12px}
-.official label {flex:1;min-width:135px}
-.official select {display:block;width:100%}
 @media(max-width:1120px) {
  .grid {grid-template-columns:1fr 1fr}
  .pool {grid-column:1/-1;grid-row:1}
@@ -119,8 +116,6 @@ a,button,.step,.inline {overflow-wrap:anywhere}
 #status a {display:inline-block;margin-left:10px}
 [hidden]{display:none!important}
 .lineup {padding:16px}
-.lineup .official {display:grid;grid-template-columns:1fr}
-.lineup select {margin:3px 0;width:100%}
 .lineup small {display:block;margin-bottom:6px}
 .lineup button {margin-top:10px}
 .detail {scroll-margin-bottom:12px}
@@ -131,3 +126,42 @@ a,button,.step,.inline {overflow-wrap:anywhere}
 .lanes button {min-width:24px}
 .stats>div {min-width:95px}
 @media(max-width:720px){.lineup{grid-row:1;grid-column:1/-1}.lineup+.red{grid-row:2}.grid:has(.lineup) .team:first-child{grid-row:2}.steps{width:100%}nav a:first-child{font-size:0}.detail>div+div{padding:0}}
+.lineup h2,.seat,.choices,.actions {display:flex;align-items:center;gap:8px}
+.lineup h2,.seat {justify-content:space-between}
+.progress {font-size:13px;color:#8de9dc;font-weight:600}
+.official {margin-top:14px;border-block:1px solid #304359}
+.seat {padding:10px 0}
+.seat+.seat {border-top:1px solid #243749}
+.who {min-width:0;flex:1}
+.identity,.seat-details {display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px}
+.lane-elo {font-size:14px;color:#8de9dc;font-weight:600;white-space:nowrap}
+.seat-details {font-size:13px;color:#a0b4cc;margin-top:3px}
+.solo-rank {border-left:1px solid #435569;padding-left:10px}
+.solo-rank a {color:#9cccf9}
+.solo-rank a:hover {text-decoration:underline}
+.who strong,.who span {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.who span {color:#a0b4cc;font-size:13px}
+.filled .who span {color:#8de9dc}
+.choices {width:min(70%,282px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.lineup .choice {margin:0;display:grid;place-items:center;padding:0;height:46px;border:1px solid #365068}
+.choice img {width:26px;height:26px;object-fit:contain}
+.choice:disabled {opacity:.32}
+.choice[aria-pressed=true] {background:#19474b;border:2px solid #83e9d7;opacity:1}
+.choice[aria-pressed=true] img {transform:scale(1.13)}
+.choice:focus-visible {outline:2px solid white;outline-offset:2px}
+.actions button {flex:1;min-height:48px}
+.actions button:enabled {background:#8de9dc;color:#08282d}
+.actions button:disabled {background:#203449;color:#ceddeb}
+@media(max-width:1120px){.grid .lineup{grid-row:1;grid-column:1/-1}}
+@media(max-width:540px){
+ .lineup {padding:12px}
+ .seat {flex-direction:column;align-items:stretch}
+ .choices {width:100%;gap:6px}
+ .identity,.seat-details {justify-content:space-between}
+ .solo-rank {border:0;padding:0}
+ .lineup .choice {height:42px}
+ .choice img {width:23px;height:23px}
+ .lineup h2 {font-size:16px}
+ .progress {font-size:12px}
+ .actions button,.actions button.commit {font-size:14px;padding:8px}
+}
