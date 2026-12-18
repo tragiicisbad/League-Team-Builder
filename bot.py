@@ -36,7 +36,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
 
-from discord_rank_roles import RANK_ROLE_NAMES, rank_role_name, sync_member_rank_role
+from discord_rank_roles import RANK_ROLE_NAMES, sync_member_rank_role
+from return_roles import QUEUE_ROLE_BY_SELECTION, QUEUE_ROLE_NAMES
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import self_management as self_mgmt
@@ -198,15 +199,6 @@ MAX_LANE_RATING_DIFF = 400
 EDIT_RATING_MIN = 0
 EDIT_RATING_MAX = 4800
 EDIT_RATING_STEP = 200
-QUEUE_ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support", "Fill"]
-QUEUE_ROLE_BY_SELECTION = {
-    "Top": "Top",
-    "Jungle": "Jungle",
-    "Mid": "Mid",
-    "ADC": "Bot",
-    "Support": "Support",
-    "Fill": "Fill"
-}
 ROLE_DISPLAY_NAMES = {
     "ADC": "Bot"
 }
@@ -6271,14 +6263,16 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
 async def sync_return(member, actor_id, player):
     from pcl_ratings import normalized_preference
 
+    import return_roles
+
+    return_roles.required(member.guild, player)
     primary = normalized_preference(player["primary_role"])
-    if (not await sync_member_rank_role(member, player["rating"])
-            or not await sync_member_primary_queue_role(member, primary)):
-        raise TicketError("Rank or queue role sync failed.")
+    if not await sync_member_rank_role(member, player["rating"]):
+        raise TicketError("Rank role sync failed. Check role hierarchy and Manage Roles.")
+    if not await sync_member_primary_queue_role(member, primary):
+        raise TicketError("Queue role sync failed. Check role hierarchy and Manage Roles.")
     fresh = await member.guild.fetch_member(member.id)
-    expected = {rank_role_name(rank_for_rating(player["rating"])), QUEUE_ROLE_BY_SELECTION[primary]}
-    if {r.name for r in fresh.roles if r.name in RANK_ROLE_NAMES or r.name in QUEUE_ROLE_NAMES} != expected:
-        raise TicketError("Managed roles could not be confirmed.")
+    return_roles.confirm(fresh, player, verified=False)
     if fresh.id != member.id or fresh.joined_at != member.joined_at or fresh.is_timed_out():
         raise TicketError("Membership changed.")
     await assign_verified(fresh, actor_id)
