@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## cxal-captain-fallback-01 - Fallback to lobby ranks 9 and 10
-- Owner and branch - @cxal-dev on cxal-dev/cxal-captain-fallback-01
-- Status and last update - In progress 2026-12-18
-- Scope - Captain selection, Discord draft setup, checkpoint validation, tests and docs.
-- Handoff - Preserve staff exclusions and role constraints. Release claim on merge.
-
 ## 70xrightt-devhub-sync-acceptance-01 — Verify independent development reporting
 - Owner and branch — @70xrightt • 70xrightt-devhub-sync-acceptance-01
 - Status and last update — In progress • 2026-12-16
