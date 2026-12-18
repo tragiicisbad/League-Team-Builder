@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## cxal-open-swap-01 - Open queue staff swap override
-- Owner and branch - @cxal-dev / cxal-dev/cxal-open-swap-01
-- Status and last update - In progress / 2026-12-18
-- Scope - bot.py swap command and swap_players, command_catalog.py, docs/two-games.md and tests/test_two_game_swaps.py.
-- Handoff - Preserve other queues, dashboard restrictions, staff checks and match isolation.

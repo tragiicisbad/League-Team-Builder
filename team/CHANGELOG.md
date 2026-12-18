@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-open-swap-01 - Staff lane overrides in Open queue
+- By - @cxal-dev
+- Changed - Only the staff swap command bypasses both lane guards on the selected Open match. Keep dashboard checks and refund only that match's bets.
+- Public - In Open queue, staff can now use !swap to override role eligibility and the lane MMR cap. Automatic balancing is unchanged.
+- Verified - 814 local tests passed including swap and directory coverage. Also checked all 90 player pairs across both game slots.
+- Follow-up - Confirm the updated match card in Discord during the next intended staff swap.
+
 ## 2026-12-17 - cxal-captain-draw-01 - Random captain pairs
 - By - @cxal-dev
 - Changed - Pause new captain auctions, preserve existing settlements, and draw from fixed rating pairs that can field both teams.
