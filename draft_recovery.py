@@ -15,6 +15,8 @@ def checkpoint(draft, panel, test):
                 excused=sorted(draft.excused), expires=time.time() + 900)
     if getattr(draft, "participation", None) is not None:
         data["participation"] = copy.deepcopy(draft.participation)
+    if getattr(draft, "fallback_pair", False):
+        data["fallback_pair"] = True
     if getattr(draft, "auction", None):
         data["auction"] = copy.deepcopy(draft.auction)
     return data
@@ -39,6 +41,9 @@ def restore(draft, data, panel, test, roles):
                 or type(data["revision"]) is not int or type(data["started"]) is not bool):
             return False
         excused = set(data["excused"])
+        fallback = data.get("fallback_pair", False)
+        if type(fallback) is not bool:
+            return False
         participation = data.get("participation")
         excluded = set()
         if "participation" in data:
@@ -47,7 +52,16 @@ def restore(draft, data, panel, test, roles):
                 return False
             allowed, _ = pool(participation, excused)
             excluded = set(draft.roster) - allowed
-            if "auction" not in data and excluded.intersection(caps):
+            if not fallback and "auction" not in data and excluded.intersection(caps):
+                return False
+        if fallback:
+            from captain_auction import draw_options
+            ranked = data["eligibility_order"]
+            if ("auction" in data or data["invalid_ratings"] or data["rating_lookup_failed"]
+                    or (not test and participation is None) or not caps or caps != ranked[:2]
+                    or any(draft.roster[a]["rating"] > draft.roster[b]["rating"]
+                           for a, b in zip(ranked, ranked[1:]))
+                    or draw_options(draft.roster, ranked, participation, excused) != ([(caps[0], caps[1])], True)):
                 return False
         if caps:
             if (len(caps) != 2 or len(set(caps)) != 2 or excused.intersection(caps)
@@ -95,6 +109,7 @@ def restore(draft, data, panel, test, roles):
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         return False
     draft.__dict__.update(fields)
+    draft.fallback_pair = fallback
     draft.participation = participation
     draft.excused = excused
     if "auction" in data:

@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-captain-fallback-01 - Captain fallback
+- By - @cxal-dev
+- Changed - Preserve the original bottom pair on recovery and respect staff exclusions and role coverage.
+- Public - If no pair qualifies, lobby ranks #9 and #10 captain even if they fall short of the game minimums or exceed the 400-point gap.
+- Verified - 825 tests, 59,049 participation cases, six layouts and four reconstructed fallback lobbies passed locally.
+- Follow-up - Verify the next live fallback after deployment.
+
 ## 2026-12-18 - cxal-captain-eligibility-01 - Captain experience requirements
 - By - @cxal-dev
 - Changed - Check both candidates at setup and preserve eligibility on redraw and recovery.

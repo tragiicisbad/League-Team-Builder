@@ -274,25 +274,54 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         await view.children[0].callback(self.interaction(99))
         self.assertEqual(view.captains, [6, 7])
         self.assertIn("waived", (await view.embed()).description)
+        self.assertEqual(view.available_pairs(), [(0, 1)])
+        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.captains, [0, 1])
+        self.assertTrue(view.fallback_pair)
         self.assertFalse(view.available_pairs())
 
-    async def test_newcomers_and_split_active_pair_pause_until_retry(self):
+    async def test_fallback_for_newcomers_and_split_veterans_survives_restart(self):
         import draft_recovery
+        for groups in ([[0], []], [[0, 1, 2, 3], [0, 2]], [[], []]):
+            ns = self.draft_namespace()
+            ns["captain_participation"] = Mock(return_value=groups)
+            view = await self.make_draft(ns, self.draft_channel())
+            self.addCleanup(view.stop)
+            self.assertEqual(view.captains, [0, 1])
+            self.assertIn("Fallback draw", (await view.embed()).description)
+            # Excusing both can leave one active veteran and trigger the existing activity waiver.
+            self.assertEqual(view.available_pairs(), [(2, 3)] if groups[1] else [])
+            saved = draft_recovery.checkpoint(view, 123, False)
+            recovered = ns["CaptainDraftView"](self.draft_channel())
+            self.addCleanup(recovered.stop)
+            self.assertTrue(draft_recovery.restore(recovered, saved, 123, False, ns["ROLES"]))
+            self.assertTrue(recovered.fallback_pair)
+            for changes in (dict(participation=[[2, 3], [2, 3]]), dict(excused=[0]),
+                            dict(captains=[2, 3], teams=[[2], [3]]), dict(eligibility_order=list(reversed(range(10))))):
+                self.assertFalse(draft_recovery.restore(recovered, dict(saved, **changes), 123, False, ns["ROLES"]))
+
+    async def test_staff_redraw_uses_original_bottom_pair_only_after_last_normal_pair(self):
         ns = self.draft_namespace()
-        ns["captain_participation"] = Mock(side_effect=[
-            [[0], []], [[0, 1, 2, 3], [0, 2]], [[0, 1], [1]]])
-        ns["is_admin_member"] = lambda user: user.id == 99
+        ns.update(captain_participation=lambda ids: [[4, 5], [4, 5]], is_admin_member=lambda user: True)
         view = await self.make_draft(ns, self.draft_channel())
         self.addCleanup(view.stop)
         ns["captain_draft"] = view
-        self.assertTrue(view.no_pair())
-        self.assertIn("15 lifetime", (await view.embed()).description)
-        saved = draft_recovery.checkpoint(view, 123, False)
-        self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
+        self.assertEqual(view.captains, [4, 5])
+        self.assertFalse(view.fallback_pair)
+        self.assertIn("fallback captains", (await view.embed()).fields[-1].value)
         await view.children[0].callback(self.interaction(99))
-        self.assertTrue(view.no_pair())
-        await view.children[0].callback(self.interaction(99))
+        self.assertEqual(view.excused, {4, 5})
+        self.assertTrue(view.fallback_pair)
         self.assertEqual(view.captains, [0, 1])
+        self.assertFalse(view.available_pairs())
+
+    async def test_fallback_cannot_bypass_role_coverage(self):
+        import captain_auction
+        ns = self.draft_namespace()
+        for player in ns["player_queue"].values():
+            player.update(primary_role="Top", secondary_role="Jungle", third_role="Mid")
+        self.assertEqual(captain_auction.draw_options(ns["player_queue"], list(range(10)), [[], []], set()),
+                         ([], False))
 
     async def test_history_unavailable_never_draws_and_test_queue_bypasses(self):
         ns = self.draft_namespace()
@@ -306,25 +335,43 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view.captains, [0, 1])
         ns["captain_participation"].assert_called_once()
 
-    async def test_no_eligible_pair_pauses_survives_restart_and_retries(self):
+    async def test_fallback_respects_shuffled_ties_and_staff_exclusions(self):
         import draft_recovery
-        ns = self.draft_namespace(fixed_pair=False)
-        ns["is_admin_member"] = lambda user: user.id == 99
+        import captain_auction
+        ns = self.draft_namespace()
+        ns.update(captain_participation=lambda ids: [[], []],
+                  random=SimpleNamespace(shuffle=lambda group: group.reverse()))
+        for player in ns["player_queue"].values():
+            player.update(rating=1500, primary_role="Fill", secondary_role="Mid", third_role="Top")
+        view = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(view.stop)
+        self.assertEqual(view.captains, [9, 8])
+        saved = draft_recovery.checkpoint(view, 123, False)
+        self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
+        self.assertEqual(view.captains, [9, 8])
+        for uid in (8, 9):
+            self.assertEqual(captain_auction.draw_options(view.roster, view.eligibility_order,
+                                                         view.participation, {uid}), ([], False))
+
+    async def test_gap_exception_only_when_no_other_pair_qualifies(self):
+        import draft_recovery
+        ns = self.draft_namespace()
         for uid, player in ns["player_queue"].items():
             player["rating"] = uid*401
         view = await self.make_draft(ns, self.draft_channel())
         self.addCleanup(view.stop)
-        self.assertEqual(view.captains, [])
-        self.assertIn("400", (await view.embed()).description)
-        self.assertEqual([b.label for b in view.children], ["Recheck eligibility"])
+        self.assertEqual(view.captains, [0, 1])
+        self.assertTrue(view.fallback_pair)
+        self.assertNotIn("within 400", (await view.embed()).description)
+        self.assertTrue(view.children[0].disabled)
         saved = draft_recovery.checkpoint(view, 123, False)
         self.assertTrue(draft_recovery.restore(view, saved, 123, False, ns["ROLES"]))
-        ns["captain_draft"] = view
         ns["player_queue"][5]["rating"] -= 1
-        await view.children[0].callback(self.interaction(99))
-        self.assertEqual(view.captains, [4, 5])
-        self.assertTrue(view.children[0].disabled)
-        self.assertIsNone(view.auction)
+        normal = await self.make_draft(ns, self.draft_channel())
+        self.addCleanup(normal.stop)
+        self.assertEqual(normal.captains, [4, 5])
+        self.assertFalse(normal.fallback_pair)
+        self.assertIsNone(normal.auction)
 
     async def test_selected_captains_and_draft_controls(self):
         namespace = self.draft_namespace()

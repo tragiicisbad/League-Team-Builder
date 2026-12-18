@@ -56,6 +56,30 @@ def eligible_pairs(roster, order, excluded=()):
     return pairs
 
 
+def draw_options(roster, order, participation, excused):
+    """Use the fixed bottom pair only after exhausting all ordinary options."""
+    from captain_eligibility import pool
+    from three_roles import possible
+
+    if len(order) != 10 or len(roster) != 10 or set(order) != set(roster):
+        return [], False
+    excluded = set(excused)
+    if participation is not None:
+        allowed, _ = pool(participation, excused)
+        excluded = set(roster) - allowed
+    pairs = eligible_pairs(roster, order, excluded)
+    if pairs:
+        return pairs, False
+
+    # The original tie-broken order runs from lowest to highest rating.
+    a, b = order[:2]
+    if a in excused or b in excused:
+        return [], False
+    if any("third_role" in p for p in roster.values()) and not possible(roster, [[a], [b]]):
+        return [], False
+    return [(a, b)], True
+
+
 def setup(connect):
     with connect() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_captain_coins (
