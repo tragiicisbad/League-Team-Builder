@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-draft-icons-01 - Assign roles by player in Draft Room
+- By - @cxal-dev
+- Changed - Select eligible lanes in preference order, show lane Elo and approved Solo/Duo links, and keep the separate save and confirm steps.
+- Public - Captains can click Open Draft Room in Discord after side selection, then tap each player's role to see their lane Elo and Solo/Duo rank before saving.
+- Verified - Browser fixtures passed at 320, 390, 810 and 1360 pixels. Live two-captain acceptance pending.
+
 ## 2026-12-18 — 70xrightt-return-review-02 — Direct return decisions
 - By — @70xrightt
 - Changed — Approve and Deny decide directly on the existing pin without a form. Approval accepts current evidence and ratings while preserving active holds, restrictions, staff checks and full role confirmation. Review Return remains available for details.
