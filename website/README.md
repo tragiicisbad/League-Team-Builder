@@ -160,3 +160,15 @@ work independently. To roll back, revert the feature PR and redeploy.
 Run python -m unittest discover -s tests and node tests/test_draft_room.cjs
 with Playwright and an optional Chromium executable path. Validate a mixed
 Discord/web game with two real captains, including roles and match handoff.
+
+### Private tools (cxal-draft-tools-01)
+
+Compare players covers any two participants. Lane history uses the existing
+current-season read. Head-to-head counts team wins only for unique opposing
+assignments in the same role. Missing history is separate from zero meetings.
+Last five results run oldest to newest. Only room indices and aggregates are sent.
+Plan picks lets a captain try one or two consecutive choices on their turn.
+Pins and trial roles must leave a full assignment for both teams. The bot
+authorizes each actual pick individually and can assign forced picks.
+Preview swap checks both players and shows the sum of the five role ratings.
+Apply swap only changes the local form. Save and confirm remain separate.
