@@ -1,4 +1,4 @@
-// The server chooses the viewer from the Discord session. Peer comparisons use only this viewer’s records.
+// Member season links are scoped to the signed-in viewer and selected season.
 const season = (() => {
   const byId = id => document.getElementById(id);
   const roleLabel = role => role === 'ADC' ? 'Bot' : role || 'Unassigned';
@@ -31,7 +31,24 @@ const season = (() => {
       return key === 'rate' ? 100*recent/Math.min(i+1,10) : 2*wins-i-1;
     });
   }
+  const target = () => /^#season\/(current|1)\/([0-9a-f]{32})$/.exec(location.hash);
+  function heading(data) {
+    const selected = target();
+    byId('season-title').textContent = selected ? data?.player_name || 'Player season' : 'My season';
+    byId('season-kicker').textContent = selected
+      ? 'PCL   /   ' + (selected[1] === '1' ? 'Season 1' : 'Current season') + '   /   Player analytics'
+      : 'PCL   /   Player analytics';
+    byId('season-links').hidden = !selected;
+    const profile = byId('season-public');
+    profile.hidden = true;
+    profile.href = '';
+    if (selected && /^\/players\/[a-f0-9]{32}$/.test(data?.profile_url || '')) {
+      profile.href = data.profile_url;
+      profile.hidden = false;
+    }
+  }
   function reset() {
+    heading(null);
     session++; busy = false; source = null; resetExplorer();
     for (const id of ['season-captain','season-metrics','trend-chart','trend-value','season-roles','season-sides',
       'season-recent','connections','coverage','trend-caption']) byId(id).replaceChildren();
@@ -45,29 +62,32 @@ const season = (() => {
     const serial = ++session;
     busy = true;
     try {
-      const response = await fetch('/api/my-season',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+      const selected = target();
+      const url = selected ? '/api/player-season?season='+selected[1]+'&member='+selected[2] : '/api/my-season';
+      const response = await fetch(url,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
       const data = response.ok ? await response.json() : null;
       if (serial !== session) return;
-      if (data?.stats_hidden !== false || !Array.isArray(data.matches)) {
+      if (data?.stats_hidden !== false || !Array.isArray(data.matches) || (selected && (!data.player_name || data.season !== selected[1]))) {
         reset();
         const login = response.status === 401;
         byId('season-login').hidden = !login;
         byId('season-retry').hidden = login;
-        byId('season-notice').textContent = login ? 'Sign in to see your form, lane records and matchups.' :
-          response.status === 403 ? 'A verified PCL membership is required for personal analytics.' : 'Personal records are currently unavailable.';
+        byId('season-notice').textContent = login ? 'Sign in to see form, lane records and matchups.' :
+          response.status === 403 ? 'A verified PCL membership is required for player analytics.' : 'Season unavailable. Return to standings and select a player again.';
         return;
       }
       if (JSON.stringify(data) === JSON.stringify(source)) return;
       // Directory indexes are specific to a single response.
       picked = null;
       source = data;
+      heading(data);
       byId('season-status').hidden = true;
       byId('season-content').hidden = false;
       render();
     } catch {
       if (serial !== session) return;
       reset(); byId('season-retry').hidden = false;
-      byId('season-notice').textContent = 'We could not load your season. Try again shortly.';
+      byId('season-notice').textContent = 'We could not load this season. Try again shortly.';
     } finally {
       if (serial === session) busy = false;
     }
@@ -78,7 +98,7 @@ const season = (() => {
     const change = record?.season_change;
     const cards = [
       [role==='Overall'?'PCL rating':roleLabel(role)+' rating', record?.rating?.toLocaleString('en-US') ?? '—',
-        change == null ? 'Current rating' : signed(change)+' this season'],
+        change == null ? source.season === '1' ? 'Final rating' : 'Current rating' : signed(change)+(source.season === '1' ? ' in Season 1' : ' this season')],
       ['Record',totals.wins+'W   '+totals.losses+'L', totals.games+' confirmed games'],
       ['Win rate',rate(totals.wins,totals.games),limit?'Last '+totals.games+' games':'Confirmed results'],
       ['Best win streak',totals.games ? totals.best+'W':'—',totals.games ? 'Longest loss streak · '+totals.worst+'L':'No results yet']
@@ -163,7 +183,7 @@ const season = (() => {
       dialog.replaceChildren();
       const title=text('h2',player.name);title.id='matchup-player';
       const close=action('Close',()=>dialog.close(),'net-close');
-      dialog.append(close,text('small','YOUR SEASON TOGETHER'),title);
+      dialog.append(close,text('small',source.player_name ? 'WITH ' + source.player_name : 'YOUR SEASON TOGETHER'),title);
       const split=(side,label,key='Overall')=>{
         const row=source.pairs[key][side].find(r=>r.profile===index);
         if(!row && key!=='Overall') return false;
@@ -173,7 +193,7 @@ const season = (() => {
         dialog.append(line);
         return Boolean(row);
       };
-      split('teammates','On your team');
+      split('teammates','On the same team');
       split('opponents','On the other team');
       dialog.append(text('h3','Direct lane matchups'));
       let lanes=0;
@@ -206,7 +226,7 @@ const season = (() => {
       hint.append(text('b',title),text('p',desc)); el.append(hint);
     }
     const head=text('div',null,'net-head'), heading=text('div');
-    heading.append(text('small','CURRENT SEASON   /   '+context.toUpperCase()),text('h2','Player connections'));
+    heading.append(text('small',(source.season === '1' ? 'SEASON 1' : 'CURRENT SEASON')+'   /   '+context.toUpperCase()),text('h2','Player connections'));
     const directory=text('details',null,'net-directory');
     directory.append(text('summary','Find players  ·  '+profiles.length));
     const search=text('input'), results=text('div');
@@ -233,8 +253,8 @@ const season = (() => {
       b.setAttribute('aria-pressed',String(role===id));tabs.append(b);
     }
     root.append(tabs);
-    const grid=text('div',null,'season-pairs'), map=panel('Teammate network','Select a player to see your record together.'),
-          roster=panel('Played together','Your results with each teammate in '+context.toLowerCase()+'.');
+    const grid=text('div',null,'season-pairs'), map=panel('Teammate network','Select a player to see the shared record.'),
+          roster=panel('Played together','Results with each teammate in '+context.toLowerCase()+'.');
     root.append(grid);grid.append(map,roster);
     const games=bucket.games;
     const total=r=>r.games+' game'+(r.games===1?'':'s');
@@ -263,7 +283,7 @@ const season = (() => {
       const nodes=friends.slice(0,6);
       if(!nodes.includes(selected)) nodes[nodes.length-1]=selected;
       const web=text('div',null,'net-web'), core=text('div',null,'net-core');
-      core.append(text('b','You'),text('small',record(bucket)));web.append(core);
+      core.append(text('b',source.player_name || 'You'),text('small',record(bucket)));web.append(core);
       const count=nodes.length;
       nodes.forEach((r,i)=>{
         const angle=count===1?-Math.PI/2:2*Math.PI*i/count+(count===2?0:-Math.PI/2);
@@ -292,10 +312,10 @@ const season = (() => {
       if(eligible.length){
         const best=eligible[0];
         roster.append(text('p','Highest win rate together (3+ games) · '+best.name+' · '+record(best)+' · '+pct(best),'net-note'));
-      } else roster.append(text('p','Early results · No teammate has three games with you yet.','net-sub'));
+      } else roster.append(text('p','Early results · No teammate has three games together yet.','net-sub'));
     } else {
       map.querySelector('p').textContent=context+' · '+games+' confirmed '+(games===1?'game':'games');
-      message(map,games?'No eligible teammates':'No games in this selection',games?noNames:'Choose another role to see your games.');
+      message(map,games?'No eligible teammates':'No games in this selection',games?noNames:'Choose another role to see games.');
       roster.replaceChildren(text('h2','Team results'));
       if(games) {
         roster.append(text('strong',record(bucket)+'  ·  '+rate(bucket.wins,games),'net-total'));
@@ -304,9 +324,9 @@ const season = (() => {
           const tick=text('span',g.won?'W':'L',g.won?'positive':'negative'); tick.title=describe(g);strip.append(tick);
         }
         roster.append(strip,text('p','Dated results · Up to 20 recent games, oldest first.','net-sub'));
-      } else message(roster,'No team results yet','Your record will appear after a confirmed game.');
+      } else message(roster,'No team results yet','The record will appear after a confirmed game.');
     }
-    const opponents=panel('Lane matchups','Game results against the player assigned to your lane.');
+    const opponents=panel('Lane matchups','Game results against the player in the same lane.');
     opponents.classList.add('net-lanes');root.append(opponents);
     const rivalRows=[];
     if(role==='Overall') {
@@ -414,7 +434,7 @@ const season = (() => {
     const games=limit ? filtered.slice(-limit) : filtered;
     summary(games);trend(games);roles();sideComparison(games);pairs();
     byId('coverage').textContent = source.matches.length+' confirmed results in the charts · '+source.overall.games+
-      ' games in your official record. Unresolved games are excluded. Role and matchup records cover the full season. Verified members can see their results with each other. Public profiles are optional.';
+      ' games in the official record. Unresolved games are excluded. Role and matchup records cover the full season. Verified members can see their results with each other. Public profiles are optional.';
   }
   function init() {
     byId('season-retry').onclick=refresh;
@@ -428,5 +448,5 @@ const season = (() => {
       render();
     });
   }
-  return {init,reset,refresh,series,breakdown};
+  return {init,reset,refresh,series,breakdown,target};
 })();

@@ -142,7 +142,7 @@ const league = (() => {
   function render(previous = [left,right]) {
     const minimum = Number(el('qualify').value);
     eligible = current.filter(p => p.games >= minimum);
-    const last = p => p && eligible.find(r => p.name === r.name && p.profile_url === r.profile_url);
+    const last = p => p && eligible.find(r => p.season_key ? p.season_key === r.season_key : p.name === r.name && p.profile_url === r.profile_url);
     left = last(previous[0]) || eligible.find(r => r.is_me) || eligible[0];
     right = last(previous[1]);
     if (!right || left === right) right = eligible.find(r => r !== left);
@@ -327,9 +327,8 @@ const league = (() => {
   }
   function preferences(player) {
     const cell = make('td'), pair = make('span',null,'preferred-lanes');
-    const lanes = Array.isArray(player.preferred_roles) ? player.preferred_roles.slice(0,2) : [];
+    const lanes = Array.isArray(player.preferred_roles) ? [...new Set(player.preferred_roles.filter(r => ['Top','Jungle','Mid','ADC','Support','Fill'].includes(r)))].slice(0,3) : [];
     for (const lane of lanes) {
-      if (lane !== 'Fill' && !roles.slice(1).includes(lane)) continue;
       if (pair.children.length) pair.append(make('span','/'));
       const icon = make(lane === 'Fill' ? 'span' : 'img',null,'lane-emote');
       icon.title = label(lane);
@@ -369,8 +368,13 @@ const league = (() => {
       if (idx < 3) standing.classList.add('place-'+(idx+1));
       const person = make('td'), info = make('div',null,'player-cell');
       const profile = link(p.profile_url,'profile');
-      const name = make(profile?'a':'span',p.name,'board-name');
-      if (profile) name.href = profile;
+      const member = /^[a-f0-9]{32}$/.test(p.season_key || '') ? '#season/'+period+'/'+p.season_key : null;
+      const destination = p.is_me && period === 'current' ? '#season' : member || profile;
+      const name = make(destination?'a':'span',p.name,'board-name');
+      if (destination) {
+        name.href = destination;
+        name.title = 'View ' + p.name + (destination === profile ? ' profile' : period === '1' ? ' · Season 1' : ' · Current season');
+      }
       const rankTier = tiers[tier(p)];
       if (rankTier) {
         const emblem = make('img',null,'emblem');
@@ -467,7 +471,7 @@ const league = (() => {
     }
   }
   function navigate(next) {
-    if (next !== active) reset();
+    if (next !== active || next === 'season') reset();
     active = next;
     el('standings-page').hidden = next !== 'board';
     el('updates-page').hidden = next !== 'updates';
