@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## cxal-web-third-01 - Third roles and player seasons
-- Owner and branch - @cxal-dev / cxal-dev/cxal-web-third-01
-- Status and last update - In progress / 2026-12-18
-- Scope - PCL-5a6e69aa. website_standings.py, riot_integration.py, website assets, docs and tests.
-- Handoff - Member-only analytics. Preserve public profile opt-in and archived records.

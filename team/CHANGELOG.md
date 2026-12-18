@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-web-third-01 - Standings and player seasons
+- By - @cxal-dev
+- Changed - Added the third preferred role and viewer-specific season links with fresh membership checks.
+- Public - Click a player in Standings to see their season stats and lane matchups. My season still opens your own stats. Public profiles remain optional.
+- Verified - Standings API tests, frontend checks and phone and desktop previews passed locally.
+- Follow-up - Check signed-in current and archived pages after deployment.
+
 ## 2026-12-18 - cxal-captain-fallback-01 - Captain fallback
 - By - @cxal-dev
 - Changed - Preserve the original bottom pair on recovery and respect staff exclusions and role coverage.
