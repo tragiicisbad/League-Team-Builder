@@ -75,7 +75,7 @@ Use a test guild, separate bot and disposable database. Confirm the bot can post
 5. Exercise Open, Emerald, Diamond, Mayrams and Captains. Check that a failed check starts neither team generation nor a draft. Confirm normal game and result controls after all ten respond.
 
 6. Add and remove a checkmark manually on both posts. Verify unchanged membership and progress. Try duplicate READY clicks and DECLINE. Check that every completed, interrupted or expired check has disabled controls.
-7. On a Captains signup, verify the two lowest eligible captains. Excuse a captain as staff. Double-click Start Draft while delaying the test database. Confirm one draw and private feedback for stale or unauthorized clicks. Choose First Pick, let the other captain choose side, then draft eight players in snake order. Assign all five roles per side from private menus and confirm both teams. Verify one match. Repeat with a side choice first.
+7. On a Captains signup, verify the drawn pair occupies one fixed rank bracket and is at most 400 PCL apart. Excuse the pair as staff and check both players remain draftable. Double-click Start Draft while delaying the test database. Confirm one draw and private feedback for stale or unauthorized clicks. Choose First Pick, let the other captain choose side, then draft eight players in snake order. Assign all five roles per side from private menus and confirm both teams. Verify one match. Repeat with a side choice first.
 
 ## Optional enforcement
 
