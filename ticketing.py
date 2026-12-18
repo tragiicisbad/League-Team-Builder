@@ -544,14 +544,31 @@ class ReturnLauncher(pcl_ui.View):
         from returning import open_review
         await open_review(self.service, interaction)
 
-    @discord.ui.button(label="Verify", custom_id="pcl:tickets:return:verify", row=1,
-                       style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Approve", custom_id="pcl:tickets:return:approve", row=1,
+                       style=discord.ButtonStyle.success)
+    async def approve(self, interaction, button):
+        from returning import decide
+        await decide(self.service, interaction, "approve")
+
+    @discord.ui.button(label="Deny", custom_id="pcl:tickets:return:deny", row=1,
+                       style=discord.ButtonStyle.danger)
+    async def deny(self, interaction, button):
+        from returning import decide
+        await decide(self.service, interaction, "decline")
+
+
+class LegacyReturnLauncher(pcl_ui.View):
+    """Old review-only buttons must never start granting access on a stale pin."""
+    def __init__(self, service):
+        super().__init__(timeout=None)
+        self.service = service
+
+    @discord.ui.button(label="Verify", custom_id="pcl:tickets:return:verify")
     async def verify(self, interaction, button):
         from returning import open_review
-        await open_review(self.service, interaction, manual=True)
+        await open_review(self.service, interaction)
 
-    @discord.ui.button(label="Approve Roles", custom_id="pcl:tickets:return:roles", row=1,
-                       style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Approve Roles", custom_id="pcl:tickets:return:roles")
     async def roles(self, interaction, button):
         from returning import open_review
         await open_review(self.service, interaction)
@@ -1292,6 +1309,7 @@ class TicketService:
         self.bot.add_view(self.panel_view)
         self.bot.add_view(self.ticket_view)
         self.bot.add_view(ReturnLauncher(self))
+        self.bot.add_view(LegacyReturnLauncher(self))
         self.bot.add_view(completion.CompletionView(self))
         self.completion_task = asyncio.create_task(completion.recover(self))
         self.recovery_task = asyncio.create_task(self.recover())
@@ -1586,6 +1604,7 @@ class TicketService:
             view.remove_item(view.signup)
             view.remove_item(view.verify)
             for button in list(ReturnLauncher(self).children):
+                button.disabled = review.status == "declined"
                 view.add_item(button)
             view.peak.label = "Edit Ratings"
             view.peak.disabled = verified or review.status == "declined"

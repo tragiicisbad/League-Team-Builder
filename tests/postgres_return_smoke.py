@@ -64,13 +64,13 @@ async def exercise(clock):
     pinned = channel.messages[ticket.welcome_id]
     assert "Welcome Back" in pcl_ui.text(pinned)
     # Simulate an existing open ticket with an obsolete checklist and previous countdown.
-    pinned.control("roles").label = "Legacy"
+    pinned.control("approve").label = "Legacy"
     with database.connect() as db:
         returning.mark_verified(db, ticket, guild.staff.id)
         completion.schedule(db, ticket, guild.staff.id, database.get_player(owner), "old")
     await service.restore(guild, ticket)
     assert channel.messages[ticket.welcome_id] is pinned
-    assert {"Verify", "Approve Roles", "Review Return", "Edit Ratings"} <= {
+    assert {"Approve", "Deny", "Review Return", "Edit Ratings"} <= {
         getattr(item, "label", None) for item in pinned.view.walk_children()}
     with database.connect() as db:
         assert completion.load(db, ticket).state == "superseded"
@@ -93,32 +93,26 @@ async def exercise(clock):
     service.role_emoji = lambda role: ""
     service.return_refresh = AsyncMock()
     assert initial == case()
-    for button in (ReturnLauncher(service).verify, ReturnLauncher(service).roles):
-        click.response, click.followup = AsyncMock(), AsyncMock()
-        await button.callback(click)
-        payload = click.followup.send.await_args.kwargs
-        assert payload["ephemeral"] and payload["view"].approve.disabled
+    click.response, click.followup = AsyncMock(), AsyncMock()
+    await ReturnLauncher(service).review.callback(click)
+    payload = click.followup.send.await_args.kwargs
+    assert payload["ephemeral"] and not payload["view"].approve.disabled
     card = returning.card(service, initial)
     assert "League of Graphs" in str(card.to_dict())
     assert "2025-05-04" in str(card.to_dict())
     with patch.object(database, "membership_guild_id", return_value=10):
         assert database.get_leaderboard() == []
     controls = returning.Controls(service, ticket, initial, guild.staff.id)
-    assert controls.approve.disabled
+    assert not controls.approve.disabled
     assert returning.Preferences(controls).primary.default == "Mid"
     for actor in (guild.owner, guild.outsider):
         click.user = actor
         with check.assertRaises(TicketError):
             await returning.act(service, click, ticket, case(), "rank")
     click.user = guild.staff
-    await returning.act(service, click, ticket, initial, "manual", decision="clear", reason="Records checked")
-    with check.assertRaises(TicketError):
-        await returning.act(service, click, ticket, case(), "approve")
-    await returning.act(service, click, ticket, case(), "rank")
     ready = case()
-    assert not ready.blockers
-    await ReturnLauncher(service).roles.callback(click)
-    assert not click.followup.send.await_args.kwargs["view"].approve.disabled
+    assert not ready.approval_blockers and not ready.review.reviewed_key
+
     async def incomplete(member, actor, player):
         member.roles = managed[1:]  # Verified present, rank silently missing.
 
@@ -128,13 +122,14 @@ async def exercise(clock):
     guild.owner.remove_roles = remove
     click.user = guild.outsider
     service.return_sync = AsyncMock()
-    with check.assertRaises(TicketError):
-        await returning.act(service, click, ticket, ready, "approve")
+    await ReturnLauncher(service).approve.callback(click)
+    await ReturnLauncher(service).deny.callback(click)
     service.return_sync.assert_not_awaited()
+    assert case() == ready
     click.user = guild.staff
     service.return_sync = incomplete
-    with check.assertRaises(TicketError):
-        await returning.act(service, click, ticket, ready, "approve")
+    await ReturnLauncher(service).approve.callback(click)
+    assert "pending" in click.followup.send.await_args.args[0]
     assert case().review.status == "syncing"
 
     async def sync(member, actor, player):
@@ -198,10 +193,19 @@ async def exercise(clock):
     assert case().review.status == "pending"
     confirmation = channel.messages[job.message_id]
     assert "superseded" in pcl_ui.text(confirmation)
-    assert pinned.control("roles").label == "Approve Roles"
-    await returning.act(service, click, ticket, case(), "manual", decision="clear", reason="Checked again")
-    await returning.act(service, click, ticket, case(), "rank")
-    await returning.act(service, click, ticket, case(), "approve")
+    assert pinned.control("approve").label == "Approve"
+    # Legacy return with unknown absence and edited evidence, no extra form.
+    with database.connect() as db:
+        db.execute("UPDATE pcl_return_reviews SET departed=NULL,reassess=FALSE WHERE current_cycle")
+        db.execute("INSERT INTO ticket_review_reasons VALUES (%s,%s)",
+                   (ticket.id, "Profile submission message was edited or deleted"))
+    assert case().review.away is None and case().context[2]
+    service.return_sync = AsyncMock(side_effect=sync)
+    await ReturnLauncher(service).approve.callback(click)
+    assert click.followup.send.await_args.args == ("Approved.",), click.followup.send.await_args
+    click.response.send_modal.assert_not_awaited()
+    await ReturnLauncher(service).approve.callback(click)
+    service.return_sync.assert_awaited_once()
     await completion.tick(service, guild)
     with database.connect() as db:
         assert completion.load(db, ticket).message_id == job.message_id
@@ -237,7 +241,11 @@ async def exercise(clock):
         await app.apply(click, ticket, context, proposal, ratings, None, True)
     await app.apply(click, ticket, context, proposal, ratings, None, False)
     assert case().context[0]["role_ratings"] == ratings
-    await returning.act(service, click, ticket, case(), "decline", reason="Private reason")
+    await ReturnLauncher(service).deny.callback(click)
+    assert click.followup.send.await_args.args == ("Denied.",)
+    click.response.send_modal.assert_not_awaited()
+    await ReturnLauncher(service).approve.callback(click)
+    service.return_sync.assert_awaited_once()
     with database.connect() as db:
         assert state.current(db, 10, owner).status == "declined"
         assert not completion.load(db, ticket)
