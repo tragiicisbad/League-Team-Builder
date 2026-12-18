@@ -132,6 +132,19 @@ def next_team(d):
     return upcoming.pop() if len(upcoming) == 1 else None
 
 
+async def commit_pick(d, event, picks, summary):
+    """Commit an already checked move while holding the draft mutex."""
+    for _, t, u in picks:
+        d.teams[t].append(u)
+    left = rules.slots(d.order, d.teams)
+    d.turn = left[0] if left else len(d.order)
+    if not left:
+        for t in (0, 1):
+            d.complete_forced(t)
+    text = d.pick_prompt() if left else "Teams drafted. Review the locked roles and confirm your lineup."
+    await d.publish(event, "\n".join(summary)+"\n"+text, public=True)
+
+
 def controls(d, admin):
     _, moves = info(d)
 
@@ -178,15 +191,7 @@ def controls(d, admin):
             async def commit(event):
                 if selected is None or not current(event) or info(d)[1].get(selected) != picks:
                     return await event.followup.send("Reopen the current draft.", ephemeral=True)
-                for _, t, u in picks:
-                    d.teams[t].append(u)
-                left = rules.slots(d.order, d.teams)
-                d.turn = left[0] if left else len(d.order)
-                if not left:
-                    for t in (0, 1):
-                        d.complete_forced(t)
-                text = d.pick_prompt() if left else "Teams drafted. Review the locked roles and confirm your lineup."
-                await d.publish(event, "\n".join(summary)+"\n"+text, public=True)
+                await commit_pick(d, event, picks, summary)
                 menu.stop()
                 await event.edit_original_response(content="Picks saved.", view=None)
 

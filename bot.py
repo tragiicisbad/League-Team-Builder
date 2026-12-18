@@ -36,8 +36,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from weakref import WeakValueDictionary
 
-from discord_rank_roles import RANK_ROLE_NAMES, sync_member_rank_role
-from return_roles import QUEUE_ROLE_BY_SELECTION, QUEUE_ROLE_NAMES
+from discord_rank_roles import RANK_ROLE_NAMES, rank_role_name, sync_member_rank_role
 from pcl_roles import STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME
 import discord
 import self_management as self_mgmt
@@ -199,6 +198,15 @@ MAX_LANE_RATING_DIFF = 400
 EDIT_RATING_MIN = 0
 EDIT_RATING_MAX = 4800
 EDIT_RATING_STEP = 200
+QUEUE_ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support", "Fill"]
+QUEUE_ROLE_BY_SELECTION = {
+    "Top": "Top",
+    "Jungle": "Jungle",
+    "Mid": "Mid",
+    "ADC": "Bot",
+    "Support": "Support",
+    "Fill": "Fill"
+}
 ROLE_DISPLAY_NAMES = {
     "ADC": "Bot"
 }
@@ -2183,35 +2191,66 @@ class CaptainDraftView(pcl_ui.View):
                 if seen is not None and seen != self.assignments[side]:
                     return await interaction.followup.send(
                         "Roles changed while confirming. Review the current lineup and confirm again.", ephemeral=True)
-                revision = self.revision
-                fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
-                          "priority_captain", "first_pick_captain", "started", "invalid_ratings",
-                          "rating_lookup_failed", "eligibility_order", "participation", "fallback_pair", "auction")
-                previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
-                previous["roster"] = self.roster.copy()
-                try:
-                    await action(interaction)
-                except (Exception, asyncio.CancelledError) as exc:
-                    if self.revision != revision:
-                        # Public state is already authoritative even if the private edit failed.
-                        text = "Role saved. Reopen Assign Roles for an updated menu."
-                    elif not self.completed and not queue_locked:
-                        self.__dict__.update(previous)
-                        self.sync_role_controls()
-                        self.register_again()
-                        text = "Draft update failed. Retry on the current draft or ask staff to check the channel."
-                    else:
-                        self.completed = True
-                        self.stop()
-                        text = "Match setup advanced. Ask staff to check the teams post before continuing."
-                    if isinstance(exc, asyncio.CancelledError):
-                        raise
-                    logging.warning("Draft %s failed (%s)", action.__name__, type(exc).__name__)
-                    await interaction.followup.send(text, ephemeral=True)
+                await self.run_action(action, interaction)
 
         control.custom_id = "pcl:draft:" + control.custom_id
         control.callback = dispatch
         owner.add_item(control)
+
+    async def run_action(self, action, interaction):
+        """Shared rollback boundary for actions serialized by self.mutex."""
+        revision = self.revision
+        fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
+                  "priority_captain", "first_pick_captain", "started", "invalid_ratings",
+                  "rating_lookup_failed", "eligibility_order", "participation", "fallback_pair", "auction")
+        previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
+        previous["roster"] = self.roster.copy()
+        try:
+            return await action(interaction)
+        except (Exception, asyncio.CancelledError) as exc:
+            if self.revision != revision:
+                # Public state is already authoritative even if the private edit failed.
+                text = "Role saved. Reopen Assign Roles for an updated menu."
+            elif not self.completed and not queue_locked:
+                self.__dict__.update(previous)
+                self.sync_role_controls()
+                self.register_again()
+                text = "Draft update failed. Retry on the current draft or ask staff to check the channel."
+            else:
+                self.completed = True
+                self.stop()
+                text = "Match setup advanced. Ask staff to check the teams post before continuing."
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            logging.warning("Draft %s failed (%s)", action.__name__, type(exc).__name__)
+            if interaction is None:
+                raise
+            await interaction.followup.send(text, ephemeral=True)
+
+    async def confirm_lineup(self, side, interaction):
+        self.confirmed[side] = True
+        complete = all(self.confirmed)
+        if complete:
+            ctx = SimpleNamespace(send=self.channel.send, channel=self.channel, guild=self.channel.guild)
+            async with team_generation_lock:
+                if not self.auction_current() or self.is_finished() or self.completed:
+                    self.confirmed[side] = False
+                    return
+                if await generate_teams(ctx, drafted=self) is False:
+                    self.confirmed[side] = False
+                    if interaction is None:
+                        return False
+                    await interaction.followup.send("Resolve the match setup issue, then confirm again.", ephemeral=True)
+                    return
+            self.completed = True
+            edit = interaction.edit_original_response if interaction else self.message.edit
+            await edit(**pcl_ui.card(
+                split=True, content="Both captains confirmed. Match created.",
+                embed=await self.embed(), edit=True))
+            self.stop()
+        else:
+            await self.publish(interaction, "Waiting for the other captain to confirm.")
+        return True
 
     async def repair(self, resume):
         """Caller holds only the draft mutex. Never redraw captains or replay picks."""
@@ -2277,7 +2316,7 @@ class CaptainDraftView(pcl_ui.View):
                 self.refresh_controls()
             payload = pcl_ui.card(split=True, content=content, embed=embed, view=self, edit=True,
                                   allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
-            if private is None and not public:
+            if interaction is not None and private is None and not public:
                 await interaction.edit_original_response(**payload)
             else:
                 await self.message.edit(**payload)
@@ -2416,6 +2455,11 @@ class CaptainDraftView(pcl_ui.View):
         if self.auction and not self.auction["closed"]:
             import captain_auction as auction
             return auction.controls(self)
+        if self.started and self.guaranteed():
+            import os
+            origin = os.getenv("WEBSITE_PUBLIC_URL", "").rstrip("/")
+            if origin.startswith("https://"):
+                self.add_item(discord.ui.Button(label="Open Draft Room", url=origin + "/draft", row=2))
         remaining = self.remaining_players()
         if self.started and self.turn == len(self.order) and not remaining:
             self.role_controls = []
@@ -2441,25 +2485,7 @@ class CaptainDraftView(pcl_ui.View):
                         return await interaction.followup.send("Your team is already confirmed.", ephemeral=True)
                     if len(self.assignments[side]) != 5 or set(self.assignments[side].values()) != set(self.teams[side]):
                         await interaction.followup.send("Assign all five players to different roles first.",ephemeral=True); return
-                    self.confirmed[side] = True
-                    complete = all(self.confirmed)
-                    if complete:
-                        ctx = SimpleNamespace(send=self.channel.send, channel=self.channel, guild=self.channel.guild)
-                        async with team_generation_lock:
-                            if not await self.valid(interaction):
-                                self.confirmed[side] = False
-                                return
-                            if await generate_teams(ctx, drafted=self) is False:
-                                self.confirmed[side] = False
-                                await interaction.followup.send("Resolve the match setup issue, then confirm again.", ephemeral=True)
-                                return
-                        self.completed = True
-                        await interaction.edit_original_response(**pcl_ui.card(
-                            split=True, content="Both captains confirmed. Match created.",
-                            embed=await self.embed(), edit=True))
-                        self.stop()
-                    else:
-                        await self.publish(interaction, "Waiting for the other captain to confirm.")
+                    await self.confirm_lineup(side, interaction)
                 self.bind(self, confirm, confirm_team)
                 self.role_controls.append(confirm)
         elif not self.started and self.priority_captain is not None:
@@ -4377,7 +4403,7 @@ async def start_tournament_service():
         last_teams_message_id = state.get("teams_message_id")
         last_teams_embed_description = f"Tournament lobby code: `{game['code']}`"
         active_betting_id = state.get("betting_id")
-    tournament_service = riot.TournamentService(resolve_tournament_result, profile_scope=seasonal_scope, moderate=website_moderate, sync_roles=website_sync_roles, join_queue=website_join_queue, leave_queue=website_leave_queue, queue_status=website_queue_status, ready_queue=website_queue_ready, voice=website_voice_channels, activity=lambda: {
+    tournament_service = riot.TournamentService(resolve_tournament_result, draft_source=lambda: (captain_draft, game_number), profile_scope=seasonal_scope, moderate=website_moderate, sync_roles=website_sync_roles, join_queue=website_join_queue, leave_queue=website_leave_queue, queue_status=website_queue_status, ready_queue=website_queue_ready, voice=website_voice_channels, activity=lambda: {
         "queued": len(player_queue), "capacity": MAX_QUEUE_SIZE,
         "waitlist": len(waitlist_queue),
         "state": "In game" if queue_locked else "Ready check" if ready_check else "Queue open" if queue_message_id else "No active queue"
@@ -6245,16 +6271,14 @@ class ManageOPGGModal(discord.ui.Modal, title="Approve public OP.GG profile"):
 async def sync_return(member, actor_id, player):
     from pcl_ratings import normalized_preference
 
-    import return_roles
-
-    return_roles.required(member.guild, player)
     primary = normalized_preference(player["primary_role"])
-    if not await sync_member_rank_role(member, player["rating"]):
-        raise TicketError("Rank role sync failed. Check role hierarchy and Manage Roles.")
-    if not await sync_member_primary_queue_role(member, primary):
-        raise TicketError("Queue role sync failed. Check role hierarchy and Manage Roles.")
+    if (not await sync_member_rank_role(member, player["rating"])
+            or not await sync_member_primary_queue_role(member, primary)):
+        raise TicketError("Rank or queue role sync failed.")
     fresh = await member.guild.fetch_member(member.id)
-    return_roles.confirm(fresh, player, verified=False)
+    expected = {rank_role_name(rank_for_rating(player["rating"])), QUEUE_ROLE_BY_SELECTION[primary]}
+    if {r.name for r in fresh.roles if r.name in RANK_ROLE_NAMES or r.name in QUEUE_ROLE_NAMES} != expected:
+        raise TicketError("Managed roles could not be confirmed.")
     if fresh.id != member.id or fresh.joined_at != member.joined_at or fresh.is_timed_out():
         raise TicketError("Membership changed.")
     await assign_verified(fresh, actor_id)
