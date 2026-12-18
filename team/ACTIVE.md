@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## cxal-captain-draw-01 - Random eligible captain pairs
-- Owner and branch - @cxal-dev / cxal-dev/cxal-captain-draw-01
-- Status and last update - In progress / 2026-12-17
-- Scope - Captain setup in bot.py, captain_auction.py, draft_recovery.py, captain tests and docs.
-- Handoff - Pause new bidding, preserve existing games and settlements, and cap fixed pairs at 400 PCL.
