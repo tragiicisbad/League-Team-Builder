@@ -32,6 +32,7 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
         app.active_queue_type = "captains"
         app.player_queue.update(sim.roster(range(start, start+10)))
         app.bot.get_emoji = lambda uid: None
+        app.captain_participation = lambda ids: [list(ids), list(ids)]
         app.captain_ratings = lambda roster: {uid: 1000+uid for uid in roster}
         app.approved_profile_urls = lambda *args: {}
         await app.start_captain_draft(sim.channel, confirmed_ids=set(app.player_queue))

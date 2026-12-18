@@ -179,6 +179,7 @@ WINRATE_CHANNEL_NAME = "winrates"
 BETTING_WINDOW_SECONDS = 180
 MIN_BET_AMOUNT = 1000
 import captain_auction
+from captain_eligibility import load as captain_participation
 prediction_service = None
 
 COINS_ENABLED = False
@@ -2100,6 +2101,7 @@ class CaptainDraftView(pcl_ui.View):
         self.teams = [[], []]
         self.solo_ranks = {}
         self.eligibility_order = []
+        self.participation = None
         self.excused = set()
         self.invalid_ratings = []
         self.rating_lookup_failed = False
@@ -2196,7 +2198,7 @@ class CaptainDraftView(pcl_ui.View):
                 revision = self.revision
                 fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
                           "priority_captain", "first_pick_captain", "started", "invalid_ratings",
-                          "rating_lookup_failed", "eligibility_order", "auction")
+                          "rating_lookup_failed", "eligibility_order", "participation", "auction")
                 previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
                 previous["roster"] = self.roster.copy()
                 try:
@@ -2319,8 +2321,10 @@ class CaptainDraftView(pcl_ui.View):
     async def load_ratings(self):
         try:
             ratings = await asyncio.to_thread(captain_ratings, dict(self.roster))
+            self.participation = (None if queue_test_mode else
+                                  await asyncio.to_thread(captain_participation, tuple(self.roster)))
         except psycopg.Error:
-            logging.exception("Could not retrieve Captains Draft ratings")
+            logging.exception("Could not retrieve Captains Draft ratings or participation")
             self.rating_lookup_failed = True
             return
         self.rating_lookup_failed = False
@@ -2337,8 +2341,12 @@ class CaptainDraftView(pcl_ui.View):
 
     def available_pairs(self):
         import captain_auction
-        return captain_auction.eligible_pairs(self.roster, self.eligibility_order,
-                                              self.excused.union(self.captains))
+        excluded = self.excused.union(self.captains)
+        if self.participation is not None:
+            from captain_eligibility import pool
+            allowed, _ = pool(self.participation, excluded)
+            excluded = set(self.roster) - allowed
+        return captain_auction.eligible_pairs(self.roster, self.eligibility_order, excluded)
 
     choose_pair = staticmethod(random.choice)
 
@@ -2367,9 +2375,17 @@ class CaptainDraftView(pcl_ui.View):
         if self.auction and not self.auction["closed"]:
             return "Live captain bidding"
         if self.no_pair():
+            if self.participation is not None:
+                from captain_eligibility import pool
+                allowed, waived = pool(self.participation, self.excused)
+                if len(allowed) < 2:
+                    return "Captains Draft paused. Fewer than two players have 15 lifetime PCL games."
+                rule = "15 lifetime games" if waived else "15 lifetime games and 5 in the last 30 days"
+                return (f"Captains Draft paused. No fixed pair meets all requirements — {rule}, "
+                        "a gap of at most 400 PCL points and full role coverage.")
             return "Captains Draft paused. No eligible pair is within 400 PCL rating and able to draft both teams."
         if not self.captains:
-            return "Captains Draft paused. Staff can retry once the PCL ratings are available."
+            return "Captains Draft paused. Staff can retry once ratings and game history are available."
         return " ".join(self.draft_label(uid) for uid in self.captains)
 
     def remaining_players(self):
@@ -2501,11 +2517,11 @@ class CaptainDraftView(pcl_ui.View):
 
     def add_setup_controls(self):
         if not self.captains:
-            retry = discord.ui.Button(label="Retry Ratings", emoji="🔄", style=discord.ButtonStyle.primary)
+            retry = discord.ui.Button(label="Recheck eligibility", emoji="🔄", style=discord.ButtonStyle.primary)
 
             async def retry_ratings(interaction):
                 if not is_admin_member(interaction.user):
-                    await interaction.followup.send("Only staff can retry ratings.", ephemeral=True)
+                    await interaction.followup.send("Only staff can recheck eligibility.", ephemeral=True)
                     return
                 await self.load_ratings()
                 if self.captains:
@@ -2618,11 +2634,11 @@ class CaptainDraftView(pcl_ui.View):
             import captain_auction as auction
             return auction.panel(self)
         if not self.captains:
-            description = ("The PCL rating lookup failed. Staff can retry." if self.rating_lookup_failed else
-                           "Staff must correct these missing or invalid overall PCL ratings, then select **Retry Ratings**.")
+            description = ("The rating or game history lookup failed. Staff can retry." if self.rating_lookup_failed else
+                           "Staff must correct these missing or invalid overall PCL ratings, then select **Recheck eligibility**.")
             embed = discord.Embed(title=f"⚠️ Captains Draft Paused • Game #{globals().get('game_number', 1)}", description=description, color=COLOR_WARNING)
             if self.no_pair():
-                embed.description = (self.setup_content() + " Staff can retry after ratings change "
+                embed.description = (self.setup_content() + " Staff can retry after records change "
                                      "or reopen the queue for a different roster.")
             if self.invalid_ratings:
                 embed.add_field(name="Affected Players", value="\n".join(self.draft_label(uid) for uid in self.invalid_ratings))
@@ -2693,6 +2709,11 @@ class CaptainDraftView(pcl_ui.View):
         if self.priority_captain is None:
             description = ("Random pair from ranks 1/2, 3/4, 5/6, 7/8 or 9/10 within 400 PCL. "
                            "A separate draw decides who chooses first pick or map side.")
+            if self.participation is not None and not self.auction:
+                from captain_eligibility import pool
+                _, waived = pool(self.participation, self.excused)
+                description += ("\n**Eligibility** · 15 lifetime games. Recent activity waived for this draw."
+                                if waived else "\n**Eligibility** · 15 lifetime games, including 5 in the last 30 days.")
             if self.auction:
                 description = "Captain auction complete. First pick or side is drawn separately."
             if self.auction and self.auction["bids"]:

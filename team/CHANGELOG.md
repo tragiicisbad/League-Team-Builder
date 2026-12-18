@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-18 - cxal-captain-eligibility-01 - Captain experience requirements
+- By - @cxal-dev
+- Changed - Check both candidates at setup and preserve eligibility on redraw and recovery.
+- Public - Captains need 15 lifetime PCL games including 5 in the last 30 days. Only the recent activity rule can be waived when fewer than two active veterans remain.
+- Verified - 822 local tests, 59,049 participation combinations and six layout previews passed.
+- Follow-up - Verify live history and the next Discord draft after deployment.
+
 ## 2026-12-18 - cxal-open-swap-01 - Staff lane overrides in Open queue
 - By - @cxal-dev
 - Changed - Only the staff swap command bypasses both lane guards on the selected Open match. Keep dashboard checks and refund only that match's bets.

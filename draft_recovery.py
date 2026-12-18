@@ -13,6 +13,8 @@ def checkpoint(draft, panel, test):
     data.update(version=1, guild=draft.channel.guild.id, channel=draft.channel.id,
                 panel=panel, message=draft.message.id, test=test, roster=list(draft.roster),
                 excused=sorted(draft.excused), expires=time.time() + 900)
+    if getattr(draft, "participation", None) is not None:
+        data["participation"] = copy.deepcopy(draft.participation)
     if getattr(draft, "auction", None):
         data["auction"] = copy.deepcopy(draft.auction)
     return data
@@ -37,6 +39,16 @@ def restore(draft, data, panel, test, roles):
                 or type(data["revision"]) is not int or type(data["started"]) is not bool):
             return False
         excused = set(data["excused"])
+        participation = data.get("participation")
+        excluded = set()
+        if "participation" in data:
+            from captain_eligibility import pool, valid
+            if test or not valid(participation, draft.roster):
+                return False
+            allowed, _ = pool(participation, excused)
+            excluded = set(draft.roster) - allowed
+            if "auction" not in data and excluded.intersection(caps):
+                return False
         if caps:
             if (len(caps) != 2 or len(set(caps)) != 2 or excused.intersection(caps)
                     or not excused.issubset(draft.roster)
@@ -49,7 +61,7 @@ def restore(draft, data, panel, test, roles):
             from captain_auction import eligible_pairs
             ranked = data["eligibility_order"]
             if (excused or sorted(ranked) != sorted(draft.roster)
-                    or eligible_pairs(draft.roster, ranked)):
+                    or eligible_pairs(draft.roster, ranked, excluded)):
                 return False
         picked = teams[0] + teams[1]
         if len(set(picked)) != len(picked) or not set(picked).issubset(draft.roster):
@@ -83,6 +95,7 @@ def restore(draft, data, panel, test, roles):
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         return False
     draft.__dict__.update(fields)
+    draft.participation = participation
     draft.excused = excused
     if "auction" in data:
         import captain_auction
