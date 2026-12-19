@@ -174,6 +174,8 @@ removeunverifiedsignups|Strip Verified from members without registration.|Staff 
 rollback|Reverse the latest result since startup if still current.|Staff · immediate · no other game
 clearqueue|Clear the current signup and waitlist. Reply to the other match's history post to cancel it instead.|Staff · immediate
 """)
+    group("role_sync", "Restricted Administration", PRIVATE,
+          "syncroles|Recover Verified and clear retired markers.|preview|@player|apply @player|Administrator · preview required before writes")
     group("voice_controls", "Restricted Administration", PRIVATE,
           "resetvc|Close one game's rooms. Spectators without General access disconnect.|Administrator · confirmation preview · select via !vclobby for multiple games")
     group("opgg_management", "Restricted Administration", PRIVATE,
