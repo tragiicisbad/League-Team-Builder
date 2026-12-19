@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-ready-expiry-01 — Ready timeout recovery
+- By — @70xrightt
+- Changed — Sample delivery independently of signup latency and retry FIFO selection if the waitlist changes during expiry. Preserve outage exemptions and existing opt-in enforcement.
+- Public — Players who confirm keep their places when a ready check expires, even if someone joins the waitlist during recovery.
+- Verified — Python compilation and isolated before/after timeout simulations with mock Discord and storage. CI and live acceptance pending.
+- Follow-up — 70xrightt-queue-recovery-acceptance-01 for policy activation.
+
 ## 2026-12-19 — 70xrightt-twitch-entry-01 — Discord Twitch shortcuts
 - By — @70xrightt
 - Changed — Own profile cards keep Twitch links across tab changes. The !twitch reply uses the same website and reports when PCL Live is unavailable.
