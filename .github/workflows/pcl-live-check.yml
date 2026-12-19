@@ -6,25 +6,19 @@ permissions:
   contents: read
 jobs:
   suite:
-    strategy:
-      fail-fast: false
-      matrix:
-        revision: [a7c0fe0aee51e98256bbf29e2d19d19539edee76]
-        baseline: [standalone, with-212]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.revision }}
+          ref: 6227eab357ee63985d1f91bb10830d3d2ffee9f3
           persist-credentials: false
           fetch-depth: 0
-      - name: Check compatibility with PR 212 in runner only
-        if: matrix.baseline == 'with-212'
+      - name: Verify exact head and diff
         run: |
-          git diff b5e9dd6bfc0cdf39504bb55908498aeebfda88b4 eead045de4bde2660d025c87007b586df173de72 -- bot.py staff_audit.py staff_dashboard_analytics.py tests | git apply
-          git diff --check
-          git diff --stat
+          test "$(git rev-parse HEAD)" = "6227eab357ee63985d1f91bb10830d3d2ffee9f3"
+          git diff --check 1100843065ed5bb7cbe651a3f399ba56aba7e86f HEAD
+          git diff --stat 1100843065ed5bb7cbe651a3f399ba56aba7e86f HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
