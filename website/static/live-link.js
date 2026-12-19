@@ -87,6 +87,9 @@
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
       });
       const response = await fetch('/api/live/' + path, options);
+      if (response.ok && body && path !== 'link') {
+        window.pclLive?.sharingChanged?.();
+      }
       if (id !== generation) return;
       if (response.status === 401 || response.status === 404) {
         root.hidden = true;

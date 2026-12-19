@@ -14,6 +14,7 @@ window.pclLive = (() => {
   stage.tabIndex = -1;
   const angles = make('div', 'broadcast-angles');
   let page, watching, loading = false, enabled = false, available = null, streams = [];
+  let revision = 0;
 
   function close() {
     watching = null;
@@ -148,11 +149,13 @@ window.pclLive = (() => {
 
   async function refresh() {
     if (document.hidden || loading) return;
+    const started = revision;
     loading = true;
     try {
       const response = await fetch('/api/live', {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(10000)});
       if (!response.ok) throw new Error('Live unavailable');
       const body = await response.json();
+      if (started !== revision) return;
       if (!Array.isArray(body.streams)) throw new Error('Invalid list');
       enabled = body.enabled === true;
       available = true;
@@ -160,12 +163,20 @@ window.pclLive = (() => {
         typeof s.login === 'string' && typeof s.display_name === 'string' && Number.isInteger(s.viewer_count) &&
         (!s.match || (typeof s.match.mode === 'string' && /^[a-f0-9]{20}$/.test(s.match.id)))) : [];
     } catch {
+      if (started !== revision) return;
       available = false;
       streams = [];
     } finally {
-      loading = false;
+      if (started === revision) loading = false;
     }
     render();
+  }
+
+  function sharingChanged() {
+    // Do not let a response started before an opt-out reopen the old player.
+    revision++;
+    loading = false;
+    return refresh();
   }
 
   function navigate(next) {
@@ -180,5 +191,5 @@ window.pclLive = (() => {
   });
   document.addEventListener('visibilitychange', refresh);
   setInterval(refresh, 30000);
-  return {navigate};
+  return {navigate, sharingChanged};
 })();
