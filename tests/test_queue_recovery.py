@@ -61,6 +61,8 @@ def bot_functions():
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
     for node in nodes:
         node.decorator_list = []
+    nodes.append(next(node for node in tree.body if isinstance(node, ast.Assign)
+                      and getattr(node.targets[0], "id", None) == "READY_CHECK_SECONDS"))
     return compile(ast.Module(body=nodes, type_ignores=[]), "bot.py", "exec")
 
 
@@ -83,7 +85,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
                        ready_check=None, queue_locked=False, queue_test_mode=False,
                        active_queue_type="open", ready_retry=0, queue_message_id=44, queue_channel_id=8,
                        queue_expiration_timestamp=lambda: None, captain_draft=None, time=NS(time=self.clock),
-                       queue_heading=lambda: "PCL", queue_color=lambda: 123, READY_CHECK_SECONDS=300,
+                       queue_heading=lambda: "PCL", queue_color=lambda: 123,
                        MAX_QUEUE_SIZE=10, COLOR_WARNING=123, promotion_eligible=lambda *_: True,
                        bot=NS(get_channel=lambda _: self.channel, is_ready=lambda: True, user=NS(id=500)),
                        riot=NS(enabled=lambda: False), teams=NS(callback=AsyncMock()), start_captain_draft=AsyncMock(),
@@ -137,7 +139,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_discover_only_old_expired_bot_checks(self):
         check = await self.start()
-        self.clock.return_value += 305
+        self.clock.return_value = check["deadline"] + 5
         async def history(limit):
             for mid, author in ((50, 500), (49, 500), (48, 123)):
                 yield NS(id=mid, author=NS(id=author), components=self.message.components)
@@ -282,6 +284,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_recovery_persisted_before_new_signup_and_reconfirmation(self):
         check = await self.start()
+        self.assertEqual(check["deadline"], self.clock.return_value + 180)
         for uid in reversed(ORDER[1:]):
             await self.ns["confirm_ready"](check, uid)
         await self.expire(check)
@@ -294,7 +297,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Incomplete", str(self.message.edit.await_args.kwargs["view"].to_components()))
         self.channel.send.return_value = NS(id=51, edit=AsyncMock(), add_reaction=AsyncMock())
         fresh = await self.start()
-        self.assertEqual(fresh["deadline"], 1600)
+        self.assertEqual(fresh["deadline"], check["deadline"] + 180)
         self.assertNotEqual(check["id"], fresh["id"])
         self.message.add_reaction.assert_not_awaited()
         for event in ("on_raw_reaction_add", "on_raw_reaction_remove"):
