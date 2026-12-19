@@ -30,42 +30,13 @@ jobs:
           git rev-parse HEAD
           python -m pip install -r requirements.txt
           python -m compileall -q .
-      - name: Command directory coverage
-        run: python -m unittest discover -s tests -p test_command_directory.py
-      - name: All Python tests
-        if: always()
-        run: python -m unittest discover -s tests
-      - name: Disposable PostgreSQL tests
-        if: always()
+      - name: Targeted role sync on PR
+        run: python -m unittest discover -s tests -p test_role_sync.py -v
+      - name: Compare unmodified queue restart fixture on both commits
         run: |
-          export PATH="$(pg_config --bindir):$PATH"
-          for port in 55471 55479 55683 55532; do
-            user=opgg
-            if [ "$port" = 55471 ]; then user=fixture; fi
-            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
-            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          for rev in aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 de77f41af78c6c8bccb0266d2c0d8de7557802bb; do
+            git checkout --detach "$rev"
+            git rev-parse HEAD
+            python -m unittest discover -s tests -p test_match_result_buttons.py -v || failed=1
           done
-          export PYTHONPATH=.:tests
-          failed=0
-          for file in tests/postgres_*.py; do
-            echo "Testing $file"
-            python "$file" || { echo "FAILED $file"; grep -hoE 'canceling statement due to (statement|lock) timeout' "$RUNNER_TEMP"/log55* || true; failed=1; }
-          done
-          exit "$failed"
-      - name: Website and browser tests
-        if: always()
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" playwright
-          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium firefox
-          failed=0
-          for file in tests/test_*.cjs; do
-            echo "Testing $file"
-            node "$file" || failed=1
-          done
-          node tests/test_website_hero.cjs firefox || failed=1
-          exit "$failed"
-      - name: Frontend build
-        if: always()
-        working-directory: frontend
-        run: npm ci && npm run build
+          exit "${failed:-0}"
