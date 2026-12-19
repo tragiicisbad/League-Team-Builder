@@ -172,3 +172,25 @@ Pins and trial roles must leave a full assignment for both teams. The bot
 authorizes each actual pick individually and can assign forced picks.
 Preview swap checks both players and shows the sum of the five role ratings.
 Apply swap only changes the local form. Save and confirm remain separate.
+
+## PCL Live (70xrightt-pcl-live-01)
+
+When enabled, /live lists public Twitch broadcasts from GET /api/live. The
+browser requests this feed every 30 seconds while visible, without cookies.
+No offline directory is retained. The homepage rotates up to three League of
+Legends streams every five minutes. The navigation count covers all public
+streams. A failed refresh removes cards and closes the current player.
+
+Manage Twitch opens the existing Discord profile dialog. Match groups require
+explicit confirmation for that match. A link to /live?match=<id> puts the
+selected group first. Switching perspectives replaces the single player.
+Twitch receives preview image requests. The video player loads only on a
+viewer click, with autoplay off and the HTTPS parent hostname specified.
+Viewers with less than 400 pixels of usable width or an HTTP preview open
+Twitch directly. If adding a CSP, allow player.twitch.tv for frames and
+static-cdn.jtvnw.net for preview images over HTTPS.
+
+Run node tests/test_website_live.cjs and node tests/test_website_frontend.cjs.
+On HTTPS staging, verify the disabled state, sign-in and opt-out flow,
+two confirmed POVs, mobile fallback, player controls, and removal when
+a broadcaster goes offline. Synthetic tests do not verify Twitch playback.
