@@ -26,24 +26,24 @@ def content(inv, audience):
 
 
 class Layout(unittest.IsolatedAsyncioTestCase):
-    async def test_twitch_private_shortcut(self):
-        command = inventory().tree.get_command("twitch")
+    async def test_twitch_prefix_shortcut(self):
+        client = inventory()
+        command = client.get_command("twitch")
         import bot
-        self.assertTrue(command.guild_only)
+        self.assertIsNone(client.tree.get_command("twitch"))
         self.assertEqual(command.extras["directory"].access, catalog.PLAYER)
-        interaction = NS(response=AsyncMock())
+        ctx = NS(send=AsyncMock())
         with patch.object(bot, "tournament_service", None):
-            await command.callback(interaction)
-        send = interaction.response.send_message
-        send.assert_awaited_once()
-        self.assertTrue(send.await_args.kwargs["ephemeral"])
-        self.assertNotIn("view", send.await_args.kwargs)
-        send.reset_mock()
+            await command.callback(ctx)
+        ctx.send.assert_awaited_once()
+        disabled = ctx.send.await_args.kwargs["view"]
+        self.assertFalse(any(isinstance(b, discord.ui.Button) for b in disabled.walk_children()))
+        ctx.send.reset_mock()
         with patch.object(bot, "tournament_service", NS(live_origin="https://example.org")):
-            await command.callback(interaction)
-        send.assert_awaited_once()
-        self.assertTrue(send.await_args.kwargs["ephemeral"])
-        self.assertEqual([b.url for b in send.await_args.kwargs["view"].children],
+            await command.callback(ctx)
+        ctx.send.assert_awaited_once()
+        panel = ctx.send.await_args.kwargs["view"]
+        self.assertEqual([b.url for b in panel.walk_children() if isinstance(b, discord.ui.Button)],
                          ["https://example.org/#profile", "https://example.org/live"])
 
     async def test_every_visible_registration_and_alias_appears_once(self):
@@ -78,7 +78,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sum(" — " in line for line in raw.splitlines()), published)
         player = content(inv, "player")
         self.assertNotIn("Utilities", player)
-        for text in ("`!profile [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory ", "`/twitch`"):
+        for text in ("`!profile [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory ", "`!twitch`"):
             self.assertIn(text, player)
         games, people, admin = ["\n".join(p) for p in catalog.cards(inv, "staff").values()]
         self.assertIn("`!result blue`", games)
