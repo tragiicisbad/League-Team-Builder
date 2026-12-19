@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 06f6ddc147639a2b0eae4aa77a6a9786bbfa037a
+          ref: de77f41af78c6c8bccb0266d2c0d8de7557802bb
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact head and diff
         run: |
-          test "$(git rev-parse HEAD)" = "06f6ddc147639a2b0eae4aa77a6a9786bbfa037a"
-          git diff --check 55e5948e80250a8a959209f09f3bdfa91674f532 HEAD
-          git diff --stat 55e5948e80250a8a959209f09f3bdfa91674f532 HEAD
+          test "$(git rev-parse HEAD)" = "de77f41af78c6c8bccb0266d2c0d8de7557802bb"
+          git diff --check aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 HEAD
+          git diff --stat aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -49,7 +49,7 @@ jobs:
           failed=0
           for file in tests/postgres_*.py; do
             echo "Testing $file"
-            python "$file" || { echo "FAILED $file"; failed=1; }
+            python "$file" || { echo "FAILED $file"; grep -hoE 'canceling statement due to (statement|lock) timeout' "$RUNNER_TEMP"/log55* || true; failed=1; }
           done
           exit "$failed"
       - name: Website and browser tests
