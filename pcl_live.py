@@ -57,15 +57,18 @@ class Broadcasts:
             return []
         result = []
         for uid, (link, stream) in self.visible.items():
-            if uid not in verified:
+            if uid not in verified or not link.website:
                 continue
-            seat = match_for(snapshot, uid) if link.match else None
-            if not seat or link.match != seat["id"] or stream.get("game_name") != "League of Legends":
-                seat = None
+            # Read the roster on every request, even between Twitch polls. Only
+            # explicitly confirmed perspectives expose a team or grouping key.
+            seat = match_for(snapshot, uid) if stream.get("game_name") == "League of Legends" else None
+            pov = seat if seat and link.match == seat["id"] else None
             result.append(dict(login=stream["user_login"], display_name=stream["user_name"],
                                title=stream["title"], game_name=stream["game_name"],
                                viewer_count=stream["viewer_count"], thumbnail_url=stream["thumbnail_url"],
-                               match=seat))
+                               match=pov))
+            if seat and not pov:
+                result[-1]["active_game"] = {"number": seat["number"], "role": seat["role"]}
         return result
 
     async def poll(self):

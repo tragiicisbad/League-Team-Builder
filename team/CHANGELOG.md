@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-live-card-01 — Automatic role and match number on PCL Live
+- By — @70xrightt
+- Changed — Use existing website sharing for active League stream cards. Only confirmed perspectives expose team and match grouping. No relinking, new permissions or database changes.
+- Public — Your live card now shows your assigned role and match number during a PCL game when you share your League stream on the website.
+- Verified — See PR for simulated bot and browser checks. Live acceptance pending.
+- Follow-up — 70xrightt-pcl-live-acceptance-01
+
 ## 2026-12-19 — 70xrightt-staffopgg-recovery-01 — Recover Verified from staff OP.GG evidence
 - By — @70xrightt
 - Changed — Administrators can run !syncroles recover for a private bulk preview, then !syncroles apply recover in the same channel within five minutes. This scope skips unrelated removals. Ordinary sync also recognizes eligible cutoff errors. The bot checks the same membership, prior Verified status, pre-cutoff staff evidence and untouched review, then confirms Verified before closing the retirement record. No private links are published.

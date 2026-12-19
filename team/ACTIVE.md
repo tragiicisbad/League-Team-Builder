@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## 70xrightt-live-card-01 — Automatic active match labels on live cards
-- Owner and branch — @70xrightt • 70xrightt-live-card-01
-- Status and last update — In progress • 2026-12-19
-- Scope — pcl_live.py, website/static/live.js, live-link.js, focused tests and rollout docs. Existing website sharing only. Preserve POV confirmation.
-- Handoff — Verify automatic labels and reversion with a normal bot match.

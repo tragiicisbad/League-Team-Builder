@@ -57,15 +57,15 @@
         root.append(label);
         return box;
       };
-      const site = option(data.website, 'Show my live stream on the public PCL website');
+      const site = option(data.website, 'Show my live stream on the PCL website, including my role and match number during PCL games');
       const discord = option(data.discord, 'Show my live role and voice channel notices in Discord');
       actions.append(button('Save sharing', () => request('preferences', {
         website: site.checked, discord: discord.checked
       }), true));
       if (data.match) {
         const name = data.match.number != null ? 'match #' + data.match.number : 'this match';
-        root.append(el('p', 'Only confirm if your stream shows this PCL match. Your team and role will be public.'));
-        root.append(button((data.confirmed ? 'Stop sharing ' : 'Confirm I’m streaming ') + name,
+        root.append(el('p', 'Confirm only if you’re broadcasting this match. This adds your stream to the match group and shows your team. Leaving the group keeps your role and match number on your card.'));
+        root.append(button((data.confirmed ? 'Leave stream group for ' : 'Confirm I’m streaming ') + name,
           () => request('match', {match_id: data.confirmed ? null : data.match.id})));
       }
     } else {
