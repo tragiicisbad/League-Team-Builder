@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d8cadb62a40d82a241d2c825e4f8fa1bde94ab8e
+          ref: 44fd2508497c231b413e9b59a8944bbf0eb2b85c
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact head and diff
         run: |
-          test "$(git rev-parse HEAD)" = "d8cadb62a40d82a241d2c825e4f8fa1bde94ab8e"
-          git diff --check 4f9fbf6275a19285d9c44dbf310f51659e549f5e HEAD
-          git diff --stat 4f9fbf6275a19285d9c44dbf310f51659e549f5e HEAD
+          test "$(git rev-parse HEAD)" = "44fd2508497c231b413e9b59a8944bbf0eb2b85c"
+          git diff --check e17f94075e6aa52da8bb8a6e984a835e1eae1bd3 HEAD
+          git diff --stat e17f94075e6aa52da8bb8a6e984a835e1eae1bd3 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -30,7 +30,10 @@ jobs:
           git rev-parse HEAD
           python -m pip install -r requirements.txt
           python -m compileall -q .
+      - name: Command directory coverage
+        run: python -m unittest discover -s tests -p test_command_directory.py
       - name: All Python tests
+        if: always()
         run: python -m unittest discover -s tests
       - name: Disposable PostgreSQL tests
         if: always()
