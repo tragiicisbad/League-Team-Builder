@@ -1068,7 +1068,7 @@ class RejectModal(discord.ui.Modal, title="Reject OP.GG submission"):
         except PUBLIC_ERRORS as exc:
             await interaction.followup.send(error_text(exc), ephemeral=True)
             return
-        await interaction.followup.send("Submission rejected. The player can submit again.", ephemeral=True)
+        await interaction.followup.send("Submission rejected. The grace panel is closed.", ephemeral=True)
 
 
 class ReviewPanel(discord.ui.View):
@@ -1085,7 +1085,7 @@ class ReviewPanel(discord.ui.View):
         except PUBLIC_ERRORS as exc:
             await interaction.followup.send(error_text(exc), ephemeral=True)
             return
-        await interaction.followup.send("Approved. The submission channel access is being reconciled.", ephemeral=True)
+        await interaction.followup.send("Approved. The public profile is linked.", ephemeral=True)
 
     @discord.ui.button(label="Reject", style=discord.ButtonStyle.danger, custom_id="pcl_opgg_reject_v1")
     async def reject(self, interaction, button):

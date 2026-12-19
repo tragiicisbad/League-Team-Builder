@@ -6,17 +6,49 @@ import discord
 import pcl_ui
 from database import connect, membership_guild_id
 from opgg_migration import enroll
-from opgg_submissions import PANEL_MARK, PANEL_NAME, ROLE_NAME, panels
+from opgg_submissions import (PANEL_MARK, PANEL_NAME, ROLE_NAME, panels, board_work,
+                              SubmissionService, ReviewPanel, pending_list, reconcile_external_approvals)
 from ticketing import PANEL_MARKER
 
 REASON = "PCL OP.GG grace period ended"
 _task = None
+_reviews = None
 
 
 def start(app):
-    global _task
+    global _task, _reviews
+    if _reviews is None or _reviews.done():
+        _reviews = asyncio.create_task(finish_pending(app))
     if _task is None or _task.done():
         _task = asyncio.create_task(run(app))
+
+
+async def finish_pending(app):
+    """Only deliver decisions on pre-cutoff submissions. Never start intake or role sync."""
+    service = SubmissionService(app.bot, app.is_admin_member, app.STAFF_ROLE_NAMES, app.VERIFIED_ROLE_NAME)
+    registered = False
+    while True:
+        service.wakeup.clear()
+        try:
+            gid = membership_guild_id()
+            if not gid or not panels(gid):
+                return
+            guild = app.bot.get_guild(gid)
+            if guild and not guild.unavailable:
+                if not registered:
+                    app.bot.add_view(ReviewPanel(service))
+                    registered = True
+                await asyncio.to_thread(reconcile_external_approvals, gid)
+                if await asyncio.to_thread(board_work, gid):
+                    await service.deliver_reviews(guild, await service.config(guild))
+                if not await asyncio.to_thread(pending_list, gid, 0) and not await asyncio.to_thread(board_work, gid):
+                    return
+        except Exception as exc:
+            logging.warning("Outstanding OP.GG review delivery delayed (%s)", type(exc).__name__)
+        try:
+            await asyncio.wait_for(service.wakeup.wait(), timeout=60)
+        except asyncio.TimeoutError:
+            pass
 
 
 async def run(app):
@@ -89,7 +121,10 @@ async def retire(app):
         return False
     signup = await guild.fetch_channel(tickets.config.panel_id)
     message = await signup.fetch_message(signup_id)
-    if message.author.id != app.bot.user.id or not pcl_ui.marked(message, PANEL_MARKER):
+    access = signup.permissions_for(guild.default_role)
+    if (message.author.id != app.bot.user.id or not pcl_ui.marked(message, PANEL_MARKER)
+            or not access.view_channel or not access.read_message_history):
+        logging.error("Verify public signup panel visibility before retiring OP.GG access")
         return False
     roles = await guild.fetch_roles()
     marker = next((r for r in roles if r.id == panel.role_id and r.name == ROLE_NAME), None)
@@ -125,6 +160,10 @@ async def retire(app):
                 or channel.threads):
             logging.error("Preserving OP.GG channel with unconfirmed contents for staff review")
             return False
+        for private in (False, True):
+            async for _ in channel.archived_threads(limit=1, private=private):
+                logging.error("Preserving OP.GG channel with archived threads")
+                return False
         await channel.delete(reason=REASON)
     with connect() as db:
         db.execute("INSERT INTO opgg_sunset_done(guild_id) VALUES (%s) ON CONFLICT DO NOTHING", (gid,))

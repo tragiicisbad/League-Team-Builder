@@ -25,6 +25,15 @@ def enroll(db, member, verified: bool) -> bool:
     if member.bot:
         return False
     key = (member.guild.id, member.id)
+    # A stale marker must never override a submitted or approved account.
+    # The latest attempt wins over an older rejection. Unknown states fail safe.
+    if db.execute("SELECT 1 FROM approved_opgg_profiles WHERE discord_id=%s",
+                  (member.id,)).fetchone():
+        return False
+    latest = db.execute("""SELECT status FROM opgg_player_submissions
+        WHERE guild_id=%s AND player_id=%s ORDER BY id DESC LIMIT 1""", key).fetchone()
+    if latest and latest[0] != "rejected":
+        return False
     if not db.execute("SELECT 1 FROM players WHERE discord_id=%s FOR UPDATE", (member.id,)).fetchone():
         # No history to resume. A later ordinary signup must not inherit this cutoff.
         return True
