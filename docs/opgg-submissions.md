@@ -1,4 +1,16 @@
-# Verified-player OP.GG submissions
+# End of the Missing OP.GG grace period
+
+Deploy one worker during an idle queue. Verify the deployed revision independently of the merge. Leave the marker role intact. Legacy disable or sync commands can erase the marker without removing Verified.
+
+Only marked humans with no submission or a latest rejection and no approved link lose Verified. Pending, linked and approved accounts lose only the marker. This is a one-time cutoff. Later staff decisions do not trigger a new sweep. Existing private reviews remain actionable. Locked games defer affected members.
+
+Check worker counts and Discord role audit entries privately. Check secondary channel grants. Confirm a returning player can see signup but cannot see Verified channels or join queues. Confirm a pending player retains access and a review card. Check an unmarked player is unchanged. Require current ticket evidence, confirm preferences and compare ratings and match history after staff approval.
+
+Cleanup removes only the configured channel with one confirmed bot panel and no threads. Unexpected contents require staff review. Preserve the staff channel and records. Repair permissions or configuration and restart to resume. Keep opgg_retired_members and opgg_sunset_done intact. Stop the worker and reconcile against the private audit log before rollback. Do not restore a legacy sync worker.
+
+## Historical documentation only
+
+The instructions below describe the retired service. Do not run them in production.
 
 This opt-in workflow lets registered, verified players submit one main account for public linking after staff approval. It reuses the approved account shown in profiles, drafts, and supported leaderboards. Ratings, roles other than **Missing OP.GG**, verification, and match history are unaffected.
 
