@@ -29,3 +29,10 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
+
+
+## 70xrightt-pcl-live-01 — PCL Live streaming and match perspectives
+- Owner and branch — @70xrightt • 70xrightt-pcl-live-01
+- Status and last update — In progress • 2026-12-19
+- Scope — Twitch opt-in, polling, role and voice notices, read-only match POVs, website homepage and /live. New twitch_client.py, pcl_live*.py, live_matches.py, bot.py and riot_integration.py wiring, website/index.html and static app/live/live-link JS and CSS, tests and documentation.
+- Handoff — Keep prediction cards, result hooks, rating sync and standings untouched. Disabled until configured. Live acceptance pending.
