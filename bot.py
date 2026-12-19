@@ -5974,7 +5974,7 @@ async def syncrankroles(ctx):
     )
 
 
-@bot.command(aliases=["syncroles", "syncprimaryroles"])
+@bot.command(aliases=["syncprimaryroles"])
 async def syncqueueroles(ctx):
     if not await require_admin(ctx):
         return
