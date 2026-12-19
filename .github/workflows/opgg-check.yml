@@ -1,0 +1,56 @@
+name: OP.GG retirement verification
+on:
+  push:
+    branches: [70xrightt-opgg-sunset-01-tests]
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 89ffd05ed9003bc9d30f163712f1a23bd7f70476
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Dependencies
+        run: python -m pip install -r requirements.txt
+      - name: All Python tests
+        run: python -m unittest discover -s tests
+      - name: Disposable PostgreSQL suites
+        if: always()
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+          export PYTHONPATH=.:tests
+          failed=0
+          for file in tests/postgres_*.py; do
+            echo "Testing $file"
+            python "$file" || failed=1
+          done
+          exit "$failed"
+      - name: Website and browser suites
+        if: always()
+        run: |
+          node tests/test_website_frontend.cjs
+          npm install --prefix "$RUNNER_TEMP/browser" playwright
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium firefox
+          node tests/test_draft_room.cjs
+          node tests/test_website_hero.cjs chromium
+          node tests/test_website_hero.cjs firefox
+      - name: Frontend build
+        if: always()
+        working-directory: frontend
+        run: npm ci && npm run build
