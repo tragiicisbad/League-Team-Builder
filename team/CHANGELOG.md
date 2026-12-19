@@ -13,10 +13,10 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-19 — 70xrightt-twitch-entry-01 — Discord Twitch shortcuts
 - By — @70xrightt
-- Changed — Own profile cards keep Twitch links across tab changes. The private /twitch reply uses the same website and reports when PCL Live is unavailable.
-- Public — Link or manage Twitch from your own !profile card or use /twitch for a private shortcut.
+- Changed — Own profile cards keep Twitch links across tab changes. The !twitch reply uses the same website and reports when PCL Live is unavailable.
+- Public — Link or manage Twitch from your own !profile card or use !twitch for a shortcut.
 - Verified — See PR for command inventory, profile navigation, privacy and full suite results. Live Discord acceptance pending.
-- Follow-up — 70xrightt-pcl-live-acceptance-01. Confirm guild command sync with SYNC_SLASH_COMMANDS enabled at startup and test with a fresh card.
+- Follow-up — 70xrightt-pcl-live-acceptance-01. Test !twitch and a fresh !profile card in Discord.
 
 ## 2026-12-19 — 70xrightt-pcl-live-01 — PCL Live
 - By — @70xrightt
