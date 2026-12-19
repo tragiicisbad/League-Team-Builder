@@ -156,6 +156,7 @@ async def simulate():
                 draft = NS(
                     confirmed=[True, True],
                     roster=ids,
+                    teams=[ids[:5], ids[5:]],
                     captains=[ids[0], ids[5]],
                     assignments=[dict(zip(app.ROLES, ids[start:])) for start in (0, 5)],
                 )
@@ -306,7 +307,7 @@ if __name__ == "__main__":
             mayram_ratings.setup()
             for p in TEAM:
                 db.save_player(
-                    p["discord_id"], p["name"], "Silver IV", 800, "Mid", "ADC", "Jungle"
+                    p["discord_id"], p["name"], "Silver IV", 800, "Mid", "ADC", third_role="Fill"
                 )
             captain_auction.setup(db.connect)
             captain_auction.setup(db.connect)

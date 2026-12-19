@@ -17,6 +17,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public - The OP.GG grace period has ended. If you lost access, open a signup ticket and submit your current profile. Your ratings and history are saved.
 - Verified - Seven SQLite migration checks, four simulated role checks and three isolated ticket checks passed. Live acceptance pending.
 - Follow-up - 70xrightt-return-verify-live-01
+## 2026-12-19 - 70xrightt-baseline-repair-01 - Staff undo and test queue recovery
+- By - @70xrightt
+- Changed - Include the legacy avoided role in preference undo. Adjust one synthetic test player to allow valid pairing. Use explicit third preferences and current team rows in PostgreSQL checks.
+- Public - skip
+- Verified - Compared against four failures on unchanged main in Actions run 50520228956. Full suite required before merge.
+- Follow-up - Confirm test-filled voice flow in Discord.
 
 ## 2026-12-18 - cxal-draft-tools-01 - Private captain tools
 - By - @cxal-dev

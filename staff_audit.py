@@ -24,6 +24,7 @@ EDITS = {
         "primary_role",
         "secondary_role",
         "third_role",
+        "avoided_role",
         "rating",
     ),
     "Avoided role updated": ("avoided_role",),
@@ -294,6 +295,9 @@ def restore(app, db, uid, action, before, after):
             before.get("third_role"),
             transaction=db,
         )
+        # Preference changes clear legacy avoid settings. Restore the original
+        # value in this same transaction before verifying the full snapshot.
+        app.update_player_avoided_role_manual(uid, before["avoided_role"], transaction=db)
         app.update_overall_rating_from_selected_roles(uid, transaction=db)
     else:
         raise Conflict("Use the dedicated recovery workflow.")
