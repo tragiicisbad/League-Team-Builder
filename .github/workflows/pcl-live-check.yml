@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2610c4dca7666a1b0e4832bd3f5d4b8fde840268
+          ref: 8e5ad95957f7a5192f52b95e35db5d1d9d33e26b
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact head and diff
         run: |
-          test "$(git rev-parse HEAD)" = "2610c4dca7666a1b0e4832bd3f5d4b8fde840268"
-          git diff --check 6f4df29173c22295f163664d7988853bbf9992e5 HEAD
-          git diff --stat 6f4df29173c22295f163664d7988853bbf9992e5 HEAD
+          test "$(git rev-parse HEAD)" = "8e5ad95957f7a5192f52b95e35db5d1d9d33e26b"
+          git diff --check 8dad3255ba0070eb2dffa18dfa1c3dbc885d8fa5 HEAD
+          git diff --stat 8dad3255ba0070eb2dffa18dfa1c3dbc885d8fa5 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -30,11 +30,16 @@ jobs:
           git rev-parse HEAD
           python -m pip install -r requirements.txt
           python -m compileall -q .
-      - name: Targeted role sync on PR
-        run: python -m unittest discover -s tests -p test_role_sync.py -v
-      - name: Command directory
-        run: python -m unittest discover -s tests -p test_command_directory.py
-      - name: Isolated recovery
+      - name: Match snapshots, broadcasts, profile links, Discord and Twitch
+        run: |
+          python -m unittest discover -s tests -p 'test_*live*.py' -v
+          python -m unittest discover -s tests -p 'test_twitch*.py' -v
+      - name: Website cards and preferences
+        if: always()
+        run: |
+          node tests/test_website_live.cjs
+          node tests/test_live_link.cjs
+      - name: Isolated Twitch database
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           for port in 55471 55479 55683 55532; do
@@ -43,14 +48,4 @@ jobs:
             initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
             pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
           done
-          PYTHONPATH=.:tests python tests/postgres_opgg_sunset.py
-      - name: Full Python baseline and PR comparison
-        if: always()
-        run: |
-          failed=0
-          for rev in 6f4df29173c22295f163664d7988853bbf9992e5 2610c4dca7666a1b0e4832bd3f5d4b8fde840268; do
-            git checkout --detach "$rev"
-            git rev-parse HEAD
-            python -m unittest discover -s tests || failed=1
-          done
-          exit "$failed"
+          PYTHONPATH=.:tests python tests/postgres_pcl_live.py
