@@ -77,9 +77,11 @@ Use a test guild, separate bot and disposable database. Confirm the bot can post
 6. Add and remove a checkmark manually on both posts. Verify unchanged membership and progress. Try duplicate READY clicks and DECLINE. Check that every completed, interrupted or expired check has disabled controls.
 7. On a Captains signup, verify the drawn pair occupies one fixed rank bracket and is at most 400 PCL apart. Excuse the pair as staff and check both players remain draftable. Double-click Start Draft while delaying the test database. Confirm one draw and private feedback for stale or unauthorized clicks. Choose First Pick, let the other captain choose side, then draft eight players in snake order. Assign all five roles per side from private menus and confirm both teams. Verify one match. Repeat with a side choice first.
 
-## Optional enforcement
+## Queue enforcement
 
-Priority recovery works with enforcement disabled. Leave `PCL_QUEUE_ENFORCEMENT=false` until the team approves the schedule, the staff actions are installed and the private activity destination is verified. Enabling requires the existing configured membership guild. Set `PCL_QUEUE_COOLDOWNS=10,30,60` for the second through fourth misses in minutes. Three nondecreasing positive whole-minute values no greater than 1440 are supported. Invalid settings disable enforcement. Restart the worker after an approved configuration change.
+The PCL production bot defaults to enforcement when both Railway service and environment IDs match. Other services and environments default off. Explicit `PCL_QUEUE_ENFORCEMENT=true` or `false` takes precedence. Use `false` and restart the worker to disable enforcement without affecting priority recovery. After a service migration, check both IDs in `queue_enforcement.py`. Verify the effective policy privately with `!queuestatus @member` and confirm staff activity is private.
+
+Enabling requires the existing configured membership guild. Set `PCL_QUEUE_COOLDOWNS=10,30,60` for the second through fourth misses in minutes. Three nondecreasing positive whole-minute values no greater than 1440 are supported. Invalid settings disable enforcement. Restart the worker after an approved configuration change.
 
 Only enabled, uninterrupted three-minute checks in the configured guild count. The rolling window excludes events at or before 24 hours ago. One miss earns a private warning, the next three apply the configured cooldowns, and a fifth requires a staff decision. Automatic cooldowns expire at their UTC deadline. The review remains until resolved. Disabling enforcement stops recording and gating without erasing history. Re-enabling honors still-active restrictions without reconstructing disabled checks.
 
