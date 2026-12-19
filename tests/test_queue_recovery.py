@@ -52,6 +52,7 @@ def bot_functions():
     functions = set("""
         discover_expired_checks repair_ready_check retirement remember_retirement retry_retirements ReadyControls check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
+        monitor_ready_delivery persist_queue_loop
         queue_snapshot save_queue_snapshot flush_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
         QueueTeamsView website_join_queue prepare_queue_player place_queue_player add_to_queue_or_waitlist replace_missing_panel
@@ -60,6 +61,8 @@ def bot_functions():
     nodes = [node for node in tree.body if getattr(node, "name", None) in functions]
     for node in nodes:
         node.decorator_list = []
+    nodes.append(next(node for node in tree.body if isinstance(node, ast.Assign)
+                      and getattr(node.targets[0], "id", None) == "READY_CHECK_SECONDS"))
     return compile(ast.Module(body=nodes, type_ignores=[]), "bot.py", "exec")
 
 
@@ -82,7 +85,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
                        ready_check=None, queue_locked=False, queue_test_mode=False,
                        active_queue_type="open", ready_retry=0, queue_message_id=44, queue_channel_id=8,
                        queue_expiration_timestamp=lambda: None, captain_draft=None, time=NS(time=self.clock),
-                       queue_heading=lambda: "PCL", queue_color=lambda: 123, READY_CHECK_SECONDS=300,
+                       queue_heading=lambda: "PCL", queue_color=lambda: 123,
                        MAX_QUEUE_SIZE=10, COLOR_WARNING=123, promotion_eligible=lambda *_: True,
                        bot=NS(get_channel=lambda _: self.channel, is_ready=lambda: True, user=NS(id=500)),
                        riot=NS(enabled=lambda: False), teams=NS(callback=AsyncMock()), start_captain_draft=AsyncMock(),
@@ -136,7 +139,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_discover_only_old_expired_bot_checks(self):
         check = await self.start()
-        self.clock.return_value += 305
+        self.clock.return_value = check["deadline"] + 5
         async def history(limit):
             for mid, author in ((50, 500), (49, 500), (48, 123)):
                 yield NS(id=mid, author=NS(id=author), components=self.message.components)
@@ -281,6 +284,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_recovery_persisted_before_new_signup_and_reconfirmation(self):
         check = await self.start()
+        self.assertEqual(check["deadline"], self.clock.return_value + 180)
         for uid in reversed(ORDER[1:]):
             await self.ns["confirm_ready"](check, uid)
         await self.expire(check)
@@ -293,7 +297,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Incomplete", str(self.message.edit.await_args.kwargs["view"].to_components()))
         self.channel.send.return_value = NS(id=51, edit=AsyncMock(), add_reaction=AsyncMock())
         fresh = await self.start()
-        self.assertEqual(fresh["deadline"], 1600)
+        self.assertEqual(fresh["deadline"], check["deadline"] + 180)
         self.assertNotEqual(check["id"], fresh["id"])
         self.message.add_reaction.assert_not_awaited()
         for event in ("on_raw_reaction_add", "on_raw_reaction_remove"):
@@ -329,6 +333,53 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT)
         await self.ns["website_join_queue"](77)
         self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT + (77,))
+
+    async def test_slow_signup_tick_is_not_a_gateway_outage(self):
+        self.ns["waitlist_queue"].clear()
+        check = await self.start()
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
+        self.ns["time"].monotonic = Mock(side_effect=[0, 12])
+        self.ns["signup_sync"].tick = AsyncMock()
+        self.ns["asyncio"] = NS(sleep=AsyncMock(side_effect=asyncio.CancelledError),
+                                get_running_loop=asyncio.get_running_loop)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.ns["persist_queue_loop"]()
+        self.ns["asyncio"] = asyncio
+        self.assertFalse(check["uncertain"])
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1])
+        self.assertEqual(self.ns["penalties"].enforce.call_args.args[3], ORDER[-1:])
+
+    async def test_real_event_loop_stall_still_exempts_check(self):
+        check = await self.start()
+        self.ns["time"].monotonic = Mock(side_effect=[0, 12])
+        self.ns["asyncio"] = NS(sleep=AsyncMock(side_effect=[None, asyncio.CancelledError]))
+        with self.assertRaises(asyncio.CancelledError):
+            await self.ns["monitor_ready_delivery"]()
+        self.ns["asyncio"] = asyncio
+        self.assertTrue(check["uncertain"])
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        self.ns["penalties"].enforce.assert_not_called()
+
+    async def test_waitlist_join_during_eligibility_keeps_priority(self):
+        check = await self.start()
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
+        original = asyncio.to_thread
+
+        async def join_during_lookup(fn, *args, **kwargs):
+            if fn.__name__ == "evaluate":
+                self.ns["waitlist_queue"].update(roster([200]))
+            return await original(fn, *args, **kwargs)
+
+        from unittest.mock import patch
+        with patch.object(asyncio, "to_thread", join_during_lookup):
+            await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1] + WAIT[:1])
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT[1:] + (200,))
+        self.ns["penalties"].enforce.assert_called_once()
 
     async def test_join_during_reconciliation_stays_behind_waitlist(self):
         check = await self.start()
