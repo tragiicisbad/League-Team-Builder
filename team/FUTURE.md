@@ -14,32 +14,7 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
-#### 70xrightt-pcl-live-acceptance-01 — PCL Live rollout
-- Status — Planned
-- Goal — Verify independent opt-ins, Twitch playback, two live perspectives, Discord warnings and offline cleanup per PCL_LIVE.md.
-- Done when — Staging evidence, production deployment and live behavior separately verified. Coordinate any match-card work with the predictions owner. VODs, multiview, broadcaster priority and Riot telemetry remain future proposals.
-
-#### 70xrightt-return-verify-live-01 — Returning player Discord acceptance
-- Status — Live acceptance after review and integration
-- Goal — Confirm the running Railway revision separately from GitHub. Follow the [return runbook](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery).
-- Done when — A human confirms direct Approve and Deny on old and new tickets without forms, staff-only decisions, saved data, rating edits, rank and primary queue roles plus Verified, permission failure and restart recovery, private logs, cancellation, archive before deletion and unchanged new signup. Exercise failures in isolation only.
-
-#### 70xrightt-rematch-acceptance-01 — Instant rematch staging acceptance
-- Status — Live acceptance after implementation merges
-- Goal — Validate PCL-1a79810d in an isolated Discord guild with eligible accounts.
-- Done when — Complete the [acceptance checklist](../docs/rematches.md#isolated-discord-acceptance) including parallel signups, series totals, restart, voice, settlement and rollback. Record deployment and acceptance evidence separately.
-
-#### 70xrightt-missingopgg-acceptance-01 — Saved OP.GG publication
-- Status — Live acceptance after implementation merges
-- Goal — Verify saved ticket publication without separate consent, skipped unreviewed evidence and tracker refresh after approved deployment.
-- Done when — Complete the [isolated walkthrough](../docs/opgg-management.md#isolated-saved-link-acceptance) and record deployment and Discord evidence without player data.
-
-#### 70xrightt-proposed-changes-acceptance-01 — Proposed Changes live checks
-- Status — Live acceptance after implementation merges
-- Goal — Verify the shared voting panel and staff Results in an isolated guild.
-- Done when — [Suggestion checks](../docs/suggestions.md) confirm private ballots, one alert per result, shared review dismissal and restoration, recovery and outcome-only Dev Hour announcements.
-
-The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the [owner acceptance record](CHANGELOG.md#owner-acceptance-2026-12-15) for signed-off features. Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
+The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the owner acceptance records for [December 15](CHANGELOG.md#owner-acceptance-2026-12-15) and [December 19](CHANGELOG.md#owner-acceptance-2026-12-19). Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
 ### High priority — next projects
 
@@ -78,12 +53,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Status — Live acceptance
 - Goal — Validate PCL-5249b52a with an isolated guild and database before production activation.
 - Done when — [Dev Hour acceptance checks](../docs/dev-hour.md#isolated-acceptance) pass for private preview, approval, opt-in alerts, restarts and final poll decisions.
-
-#### 70xrightt-community-stats-acceptance-01 — Community Statistics
-- Status — Live acceptance
-- Goal — Validate private exploration and prospective activation in an isolated Discord guild before rollout.
-- Done when — [Community dashboard checks](../docs/community-statistics.md#isolated-discord-acceptance) pass for permissions, lifecycle, chart attachments and delivery recovery.
-- Notes — See DevHub 70xrightt-community-stats-01. No production rollover for testing.
 
 ### Low priority — future consideration
 
@@ -126,22 +95,6 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Goal — Verify spectator access in an isolated balanced match and Captains Draft after deployment.
 - Done when — Members with and without Verified can speak and watch streams in either room. Spectators cannot post, broadcast or use soundboards. Players cannot join the other side. Confirm repair, swap and empty-room cleanup, including a spectator denied General.
 - Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
-
-#### 70xrightt-queue-panel-acceptance-01 — Verify signup delivery and worker ownership
-- Status — Live acceptance pending deployment
-- Goal — Confirm a single bot gateway, durable registration and agreement between the signup and JOIN receipts.
-- Done when — Follow the [rollout checks](../docs/queue-recovery.md#railway-rollout-and-rollback). Exercise stale or deleted Discord posts in staging and confirm one ready generation across all queue modes.
-- Notes — Check the bot service, session-compatible PostgreSQL and prior deployment shutdown. Avoid active-game restarts.
-
-#### 70xrightt-queue-stability-acceptance-01 — Verify queue and draft recovery
-- Status — Live acceptance pending deployment
-- Goal — Confirm Game #3 incident conditions and test the Staff Dashboard recovery controls in isolation.
-- Done when — Verify one current ready panel, disabled older posts, acknowledged captain edits and exactly one match after simultaneous confirmations. Follow the [queue walkthrough](../docs/queue-recovery.md).
-- Notes — Check Railway bot logs and worker overlap around 2026-12-16 21:57 UTC. Preserve the paused rematch branch. No active-game restarts.
-
-#### 70xrightt-queue-recovery-acceptance-01 — Verify production ready penalties
-- Status — Production activation requested 2026-12-19. Live acceptance pending.
-- Done when — Staff confirm the enabled policy via private `!queuestatus @member`, verify private activity routing and check the first eligible miss. See the [queue walkthrough](../docs/queue-recovery.md).
 
 ### Captains Draft
 
@@ -204,6 +157,8 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Riot API and game integration
 
+PCL Live proposals still under consideration include VODs, multiview, broadcaster priority and Riot telemetry. Coordinate future match card changes with the predictions owner.
+
 #### 70xrightt-riot-results-01 — Investigate result detection for ordinary customs
 - Status — Technical investigation; implementation requires approval.
 - Goal — Determine whether ordinary custom games can be reliably associated with the correct bot match and a winner suggested or confirmed automatically.
@@ -236,37 +191,14 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ## Ticket verification follow-up
 
-#### 70xrightt-rollover-acceptance-01 — Verify archive compatibility and receipt state
-- Status — Live acceptance
-- Goal — Confirm the original exception and transaction state with authorized read-only Railway access.
-- Done when — Compare logs and archive metadata with the ending season, verify the additive migration and private Archives access, then check one receipt after the owner performs the authorized transition.
-- Notes — [Recovery checks](../docs/season-management.md#archive-upgrade-and-interrupted-confirmation). Never submit a live rollover as a test.
-
-#### 70xrightt-rating-sync-acceptance-01 — Confirm private recovery
-- Status — Awaiting production access and Discord verification.
-- Before recovery — Run the [private Masters+ audit](../docs/season-management.md#masters-role-audit) in the configured service. Check historical evidence privately and reconcile affected accounts. No live access during 70xrightt-masters-role-01.
-- Goal — Follow [rating sync recovery](../docs/season-management.md#unfinished-rating-writes) with an authorized administrator. Keep individual details private.
-- Done when — Confirm the specific operation, check the audit outcome and verify zero rating blockers with a fresh readiness check. Do not initiate rollover.
-
 #### cxal-ticket-peak-acceptance-01 — Check Master+ peak autofill in Discord
 - Goal — After deployment, run `!testsignup master` in isolation and check the [staff preview](../docs/native-tickets.md).
 - Done when — Confirm five proposed ratings and review gating. Check Master 200 and 201 LP, adjustment and cancellation with fictional data only.
-
-#### 70xrightt-voice-time-acceptance-01 — Verify community voice hours and private Wrapped
-- Status — Pending review and Discord acceptance.
-- Goal — Notify members about private counters before rollout. Follow [voice acceptance](../docs/community-statistics.md#voice-time) in isolation.
-- Done when — Confirm ordinary voice, AFK, moves, reconnects and rollover, aggregate-only panel and requester-only Wrapped. Never trigger a production rollover for testing.
 
 #### cxal-captain-mmr-acceptance-01 — Confirm captain standings after rollout
 - Owner — @cxal-dev
 - Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
 - Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.
-
-#### 70xrightt-web-hero-acceptance-01 — Opera GX desktop overlay check
-- Status — Live acceptance
-- Goal — Verify the animated homepage in desktop Opera GX with Video Popout and Video Skip enabled.
-- Done when — Hover the top edge and click Home and Leaderboard repeatedly at wide and narrow widths. Confirm no video toolbar covers the links, motion resumes after navigation and reduced motion shows still artwork.
-- Notes — Headless checks cover Opera GX playback and link clicks. Browser chrome needs a desktop check after deployment.
 
 #### cxal-coin-predictions-acceptance-01 — Validate PCL Coin predictions
 - Status — Planned · PCL-87b7d95b
