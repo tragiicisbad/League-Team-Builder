@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## 70xrightt-opgg-sunset-01 — End Missing OP.GG grace period
-- Owner and branch — @70xrightt • 70xrightt-opgg-sunset-01
-- Status and last update — In progress • 2026-12-19
-- Scope — Retire legacy intake, migrate role holders to returning review, preserve history. opgg_submissions.py, returning.py, ticketing.py, command metadata, onboarding hooks, tests and docs.
-- Handoff — Separate from Twitch wiring and rating sync. Discord acceptance pending.

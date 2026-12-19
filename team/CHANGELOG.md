@@ -15,8 +15,21 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - By — @70xrightt
 - Changed — Opt-in Twitch linking, live directory and homepage, confirmed match POVs, Discord roles and voice awareness behind a disabled flag. See PCL_LIVE.md.
 - Public — skip
-- Verified — 26 local Python tests, both Live Node checks and existing frontend regression. External integrations and deployment pending.
+- Verified — 34 focused Python tests and three Node checks passed. Run 50523274162 passed 878 Python tests, 27 PostgreSQL scripts, browser checks and build with #212 in the runner. Live acceptance and deployment pending.
 - Follow-up — 70xrightt-pcl-live-acceptance-01
+
+## 2026-12-19 - 70xrightt-opgg-sunset-01 - End the Missing OP.GG grace period
+- By - @70xrightt
+- Changed - Retired intake and role sync. Marked players without submissions or with a latest rejection enter return review. Pending and approved accounts retain access. Staff can resolve existing reviews.
+- Public - The OP.GG grace period has ended. If you lost access, open a signup ticket and submit your current profile. Your ratings and history are saved.
+- Verified - Seven SQLite migration checks, four simulated role checks and three isolated ticket checks passed. Live acceptance pending.
+- Follow-up - 70xrightt-return-verify-live-01
+## 2026-12-19 - 70xrightt-baseline-repair-01 - Staff undo and test queue recovery
+- By - @70xrightt
+- Changed - Include the legacy avoided role in preference undo. Adjust one synthetic test player to allow valid pairing. Use explicit third preferences and current team rows in PostgreSQL checks.
+- Public - skip
+- Verified - Compared against four failures on unchanged main in Actions run 50520228956. Full suite required before merge.
+- Follow-up - Confirm test-filled voice flow in Discord.
 
 ## 2026-12-18 - cxal-draft-tools-01 - Private captain tools
 - By - @cxal-dev

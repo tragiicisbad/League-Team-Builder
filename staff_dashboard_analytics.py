@@ -84,6 +84,9 @@ METRICS = """WITH events AS (
 
 def metrics(gid, actor, since):
     with store.connection() as db:
+        # The UNION and correlated checks can trigger costly cold JIT compilation.
+        # This connection is dedicated to one staff report. Keep its 3s timeout.
+        db.execute("SET jit = off")
         data = db.execute(METRICS, dict(gid=gid, actor=str(actor) if actor else None, since=since)).fetchall()
         current = db.execute("""SELECT count(*) pending FROM native_tickets WHERE guild_id=%s
             AND status='open' AND claimed_by IS NOT NULL AND (%s::bigint IS NULL OR claimed_by=%s)""",

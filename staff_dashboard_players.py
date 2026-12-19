@@ -185,30 +185,19 @@ async def player(page, i, uid):
 
 async def opgg(page, i):
     a, g, uid = page.app, page.guild, page.actor
-    svc = a.opgg_submission_service
-    actor = await svc.actor(g, uid)
+    svc = submissions.SubmissionService(a.bot, a.is_admin_member, a.STAFF_ROLE_NAMES, a.VERIFIED_ROLE_NAME)
+    await svc.actor(g, uid)
     try:
         state = await accounts(a, g)
         pending_count = sum(review and not linked for linked, review in state.values())
         page.embed.description = registration(state) + f"\nVerified members awaiting review · {pending_count}"
     except Denied as exc:
         page.embed.description = str(exc)
-    panels = await asyncio.to_thread(store.rows, """SELECT enabled,channel_id,message_id,last_sync,
-        sync_error IS NOT NULL failed FROM opgg_submission_panels WHERE guild_id=%s""", g.id)
     totals = await asyncio.to_thread(store.rows, """SELECT status,count(*) n FROM opgg_player_submissions
         WHERE guild_id=%s AND status IN ('pending','rejected') GROUP BY status""", g.id)
     counts = {r["status"]: r["n"] for r in totals}
     page.embed.add_field(name="Submissions", value=f"Pending {counts.get('pending',0)} · Rejected {counts.get('rejected',0)}")
-    if panels:
-        cfg = panels[0]
-        page.embed.add_field(name="Intake enabled" if cfg["enabled"] else "Intake disabled",
-            value=f"Last sync {cfg['last_sync'] or 'unknown'} · Error {cfg['failed']}")
-        dest = g.get_channel(cfg["channel_id"])
-        if dest and dest.permissions_for(actor).view_channel and cfg["message_id"]:
-            page.add_item(discord.ui.Button(label="Panel", row=1,
-                url=f"https://discord.com/channels/{g.id}/{dest.id}/{cfg['message_id']}"))
-    else:
-        page.embed.add_field(name="Panel", value="Not configured")
+    page.embed.add_field(name="Grace period ended", value="Use signup tickets for returning players.")
 
     async def pending(j):
         view = submissions.PendingView(svc, g, uid)
@@ -223,44 +212,11 @@ async def opgg(page, i):
         view = links.BatchLauncher(g, uid, a.is_admin_member)
         view.message = await private(j, "Review proposed account changes before applying.", view=view)
 
-    async def action(j, name):
-        async def apply(k):
-            await svc.actor(g, uid, administrator=name != "Sync roles")
-            await svc.config(g)
-            if name == "Disable":
-                async with svc.lock(g.id), submissions.discord_operation(g.id, "role sync"):
-                    await asyncio.to_thread(submissions.execute,
-                        "UPDATE opgg_submission_panels SET enabled=FALSE WHERE guild_id=%s", (g.id,))
-                svc.changed(g.id)
-                return "Intake disabled. Existing reviews remain available."
-            if name == "Refresh panel":
-                await asyncio.to_thread(submissions.execute, """UPDATE opgg_player_submissions SET render_pending=TRUE
-                    WHERE guild_id=%s AND status='pending'""", (g.id,))
-            result = await svc.sync(g)
-            svc.changed(g.id)
-            return submissions.sync_summary(result)
-        await page.confirm(j, name, f"{name} for {g.name}?", apply, g.id)
-
     page.member(lambda j, who: player(child(page, "Players"), j, who))
-    page.button("Pending reviews", pending, 1)
+    if counts.get("pending"):
+        page.button("Pending reviews", pending, 1)
     page.button("Missing", missing, 1)
     page.button("Bulk import", bulk, 1)
-    if panels:
-        page.button("Sync roles", lambda j: action(j, "Sync roles"), 1)
-    if actor.guild_permissions.administrator:
-        async def diagnose(j):
-            await svc.actor(g, uid, administrator=True)
-            await private(j, embed=await svc.report(g, "diagnose"))
-
-        async def setup(j):
-            await svc.actor(g, uid, administrator=True)
-            await private(j, "Create missing resources, enable the panel and reconcile role access?",
-                          view=submissions.ConfirmSetup(svc, g, uid))
-        page.button("Configure", setup, 2)
-        page.button("Diagnostics", diagnose, 2)
-        if panels:
-            page.button("Refresh panel", lambda j: action(j, "Refresh panel"), 2)
-            page.button("Disable submissions", lambda j: action(j, "Disable"), 2)
     await page.show(i)
 
 

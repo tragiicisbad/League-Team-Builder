@@ -57,7 +57,7 @@ from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, approved_profile_urls
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
-from opgg_submissions import register_submission_commands
+import opgg_sunset
 import seasonal_title_discord
 from history_recovery_discord import register_history
 from relationship_discord import register_relationships
@@ -1588,7 +1588,7 @@ def fill_queue_with_test_players():
         {"discord_id": 900003, "name": "TestMid", "rank": "Gold II", "rating": 1400, "role_ratings": {"Top": 1150, "Jungle": 1150, "Mid": 1400, "ADC": 1300, "Support": 1150}, "primary_role": "Mid", "secondary_role": "ADC", "wins": 0, "losses": 0, "streak": 0},
         {"discord_id": 900004, "name": "TestADC", "rank": "Silver III", "rating": 900, "role_ratings": {"Top": 650, "Jungle": 650, "Mid": 650, "ADC": 900, "Support": 800}, "primary_role": "ADC", "secondary_role": "Support", "wins": 0, "losses": 0, "streak": 0},
         {"discord_id": 900005, "name": "TestSupport", "rank": "Platinum I", "rating": 1900, "role_ratings": {"Top": 1650, "Jungle": 1800, "Mid": 1650, "ADC": 1650, "Support": 1900}, "primary_role": "Support", "secondary_role": "Jungle", "wins": 0, "losses": 0, "streak": 0},
-        {"discord_id": 900006, "name": "TestFill1", "rank": "Iron IV", "rating": 0, "role_ratings": {"Top": 0, "Jungle": 0, "Mid": 0, "ADC": 0, "Support": 0}, "primary_role": "Fill", "secondary_role": "Top", "wins": 0, "losses": 0, "streak": 0},
+        {"discord_id": 900006, "name": "TestFill1", "rank": "Platinum IV", "rating": 1600, "role_ratings": dict.fromkeys(ROLES, 1600), "primary_role": "Fill", "secondary_role": "Top", "wins": 0, "losses": 0, "streak": 0},
         {"discord_id": 900007, "name": "TestFill2", "rank": "Diamond IV", "rating": 2400, "role_ratings": {"Top": 2400, "Jungle": 2300, "Mid": 2150, "ADC": 2150, "Support": 2150}, "primary_role": "Top", "secondary_role": "Jungle", "wins": 0, "losses": 0, "streak": 0},
         {"discord_id": 900008, "name": "TestFill3", "rank": "Gold III", "rating": 1300, "role_ratings": {"Top": 1050, "Jungle": 1050, "Mid": 1300, "ADC": 1050, "Support": 1200}, "primary_role": "Mid", "secondary_role": "Support", "wins": 0, "losses": 0, "streak": 0},
         {"discord_id": 900009, "name": "TestFill4", "rank": "Silver II", "rating": 1000, "role_ratings": {"Top": 900, "Jungle": 750, "Mid": 750, "ADC": 1000, "Support": 750}, "primary_role": "ADC", "secondary_role": "Top", "wins": 0, "losses": 0, "streak": 0},
@@ -4265,7 +4265,6 @@ async def on_ready():
         bot.add_dynamic_items(rematch_discord.Choice)
     start_native_tickets()
     start_membership_monitor()
-    opgg_submission_service.start()
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView(volunteer=True))
         bot.add_view(ReadyControls())
@@ -4274,6 +4273,7 @@ async def on_ready():
         bot.add_view(MatchResultView())
         persistent_views_registered = True
     await restore_queue_snapshot()
+    opgg_sunset.start(sys.modules[__name__])
     if captain_auction.enabled() and queue_snapshot_restored and prediction_service is None:
         from coin_predictions import Service
         service = Service(
@@ -6286,7 +6286,6 @@ async def sync_return(member, actor_id, player):
 
 
 async def refresh_return(guild):
-    opgg_submission_service.changed(guild.id)
     if membership_monitor:
         membership_monitor.refresh_pending = True
         await membership_monitor.flush(guild)
@@ -7896,7 +7895,6 @@ staff_dashboard.register(bot, sys.modules[__name__])
 voice_controls.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
-opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 wrapped_discord.register(bot)
 import season_center
 season_center.register(bot, sys.modules[__name__])

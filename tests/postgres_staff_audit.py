@@ -193,6 +193,8 @@ def exercise():
         with check.assertRaises(audit.Conflict):
             audit.reverse(bot, guild, NS(id=123, roles=[]), 123, ref, n + 200, None)
         audit.reverse(bot, guild, actor, 123, ref, n + 300, None)
+        if name == 'Role preferences updated':
+            assert database.get_player(123)['avoided_role'] == 'Jungle'
         assert database.get_player(123) == original
     second = edit(102, 1200)
     with database.connect() as db:

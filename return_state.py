@@ -8,6 +8,8 @@ import self_management as self_mgmt
 
 
 def setup(db):
+    import opgg_migration
+    opgg_migration.setup(db)
     db.execute("""CREATE TABLE IF NOT EXISTS pcl_moderation_signals (
         guild_id BIGINT NOT NULL, discord_id BIGINT NOT NULL, kind TEXT NOT NULL,
         observed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
