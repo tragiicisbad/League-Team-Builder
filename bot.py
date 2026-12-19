@@ -5229,23 +5229,24 @@ async def changeroles(ctx):
             view=RoleChangeView(player)))
 
 
-@bot.tree.command(name="twitch", description="Link your Twitch account or manage PCL Live sharing")
-@discord.app_commands.guild_only()
-async def twitch(interaction: discord.Interaction):
+@bot.command()
+@commands.guild_only()
+async def twitch(ctx):
+    """Show generic Twitch links. The website authenticates each visitor separately."""
     from profile_card import twitch_buttons
 
     origin = getattr(tournament_service, "live_origin", None)
     if not origin:
-        await interaction.response.send_message("PCL Live is currently unavailable.", ephemeral=True)
+        await ctx.send(**pcl_ui.card(content="PCL Live is currently unavailable."))
         return
     view = discord.ui.View(timeout=300)
     for button in twitch_buttons(origin):
         view.add_item(button)
-    await interaction.response.send_message(
-        "Open your PCL profile and sign in with your verified Discord account. "
-        "Link Twitch there, then choose whether to share on the website, in Discord, or both.",
-        view=view, ephemeral=True,
-    )
+    await ctx.send(**pcl_ui.card(
+        content="### PCL Live\nSign in with your verified Discord account and choose **Connect Twitch** "
+                "in your PCL profile. You can share on the website, in Discord, or both.",
+        view=view,
+    ))
 
 
 @bot.command()
@@ -5292,7 +5293,7 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
     except Exception:
         logging.warning("Captain profile unavailable")
     return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
-                       live_origin=getattr(tournament_service, "live_origin", None),
+                       live_origin=getattr(globals().get("tournament_service"), "live_origin", None),
                        rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
                        url=url, honours=honours, lookup=approved_profile_url,
                        load_records=load_player_matches if lazy else None,
