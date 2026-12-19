@@ -15,8 +15,16 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - By — @70xrightt
 - Changed — Opt-in Twitch linking, live directory and homepage, confirmed match POVs, Discord roles and voice awareness behind a disabled flag. See PCL_LIVE.md.
 - Public — skip
-- Verified — 34 focused Python tests and three Node checks passed. Run 50523274162 passed 878 Python tests, 27 PostgreSQL scripts, browser checks and build with #212 in the runner. Live acceptance and deployment pending.
+- Verified — Run 50525079468 passed 892 Python tests, 28 PostgreSQL scripts, five JS scripts, browser checks and build with simulated services. See #210 for the post-#213 rerun. Live acceptance pending.
 - Follow-up — 70xrightt-pcl-live-acceptance-01
+
+## 2026-12-19 - 70xrightt-syncroles-01 - Administrator role recovery
+- Compatibility - The old !syncroles queue alias moves to private Verified previews. Use !syncqueueroles or !syncprimaryroles for queue maintenance.
+- By - @70xrightt
+- Changed - Run !syncroles preview or !syncroles @player for a private plan. Use !syncroles apply with the same optional target in the same channel within five minutes. Only Verified and the retired marker are in scope. Staff and active players are protected. Discord audit reasons identify the operator.
+- Public - skip
+- Verified - Eight isolated policy and role-operation tests passed locally. See PR for full CI and PostgreSQL results. Live Discord testing is owner-run.
+- Follow-up - Check preview, single-player repair and repeat preview in Discord.
 
 ## 2026-12-19 - 70xrightt-opgg-sunset-01 - End the Missing OP.GG grace period
 - By - @70xrightt

@@ -58,6 +58,7 @@ from profile_accounts import ProfileLinkError, approve_profile, approved_profile
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
 import opgg_sunset
+import role_sync
 import seasonal_title_discord
 from history_recovery_discord import register_history
 from relationship_discord import register_relationships
@@ -5980,7 +5981,7 @@ async def syncrankroles(ctx):
     )
 
 
-@bot.command(aliases=["syncroles", "syncprimaryroles"])
+@bot.command(aliases=["syncprimaryroles"])
 async def syncqueueroles(ctx):
     if not await require_admin(ctx):
         return
@@ -7895,6 +7896,7 @@ staff_dashboard.register(bot, sys.modules[__name__])
 voice_controls.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
+role_sync.register(bot, sys.modules[__name__])
 wrapped_discord.register(bot)
 import season_center
 season_center.register(bot, sys.modules[__name__])
