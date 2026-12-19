@@ -2927,6 +2927,18 @@ def rotate_signup(panel_id, channel_id, mode, number):
     active_betting_id = voice_game = None
 
 
+def queue_opening_mentions(channel, mode):
+    name = "Chuds" if mode == "emerald" else VERIFIED_ROLE_NAME
+    roles = [role for role in getattr(getattr(channel, "guild", None), "roles", ())
+             if role.name.casefold() == name.casefold()]
+    if len(roles) != 1:
+        logging.warning("Skipping queue ping: expected one %s role, found %s", name, len(roles))
+        return {}
+    role = roles[0]
+    return dict(content=role.mention, allowed_mentions=discord.AllowedMentions(
+        everyone=False, users=False, roles=[role], replied_user=False))
+
+
 async def open_second_queue(channel, queue_type):
     """Caller holds result, generation and start locks. Never clear the running match."""
     if other_game:
@@ -2945,7 +2957,7 @@ async def open_second_queue(channel, queue_type):
         panel = await channel.send(**pcl_ui.card(
             embed=discord.Embed(title=f"PCL | {QUEUE_TYPES[queue_type]} • Game #{number}",
                                 description="Opening registration…", colour=pcl_ui.TEAL),
-            view=QueueTeamsView()))
+            view=QueueTeamsView(), **queue_opening_mentions(channel, queue_type)))
         try:
             rotate_signup(panel.id, channel.id, queue_type, number)
         except Exception:
@@ -3760,8 +3772,12 @@ async def create_queue_message_unlocked(channel, replace_existing=True, duration
 
     # Reposts and rollback keep their existing identity. A promoted waitlist
     # becomes a new signup once the old match is released.
+    # Explicit starts and fresh queuepost only. Recovery and waitlist promotion are silent.
+    mentions = {}
     if queue_message_id is None and not queue_locked:
         game_number = reserve_game_number()
+        if queue_type is not None or replace_existing:
+            mentions = queue_opening_mentions(channel, active_queue_type)
     if replace_existing and queue_message_id is not None:
         await delete_queue_message()
 
@@ -3771,7 +3787,7 @@ async def create_queue_message_unlocked(channel, replace_existing=True, duration
     queue_expire_at = now + timedelta(seconds=duration_seconds) if duration_seconds else None
 
     msg = await channel.send(**pcl_ui.card(embed=build_queue_embed(),
-        view=QueueTeamsView()))
+        view=QueueTeamsView(), **mentions))
     queue_message_id = msg.id
     queue_channel_id = channel.id
 
