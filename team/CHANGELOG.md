@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 - 70xrightt-syncroles-01 - Administrator role recovery
+- By - @70xrightt
+- Changed - Run !syncroles preview or !syncroles @player for a private plan. Use !syncroles apply with the same optional target in the same channel within five minutes. Only Verified and the retired marker are in scope. Staff and active players are protected. Discord audit reasons identify the operator.
+- Public - skip
+- Verified - Eight isolated policy and role-operation tests passed locally. See PR for full CI and PostgreSQL results. Live Discord testing is owner-run.
+- Follow-up - Check preview, single-player repair and repeat preview in Discord.
+
 ## 2026-12-19 - 70xrightt-opgg-sunset-01 - End the Missing OP.GG grace period
 - By - @70xrightt
 - Changed - Retired intake and role sync. Marked players without submissions or with a latest rejection enter return review. Pending and approved accounts retain access. Staff can resolve existing reviews.
