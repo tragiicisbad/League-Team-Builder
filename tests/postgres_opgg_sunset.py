@@ -39,7 +39,7 @@ async def exercise():
                fetch_member=AsyncMock(side_effect=members.__getitem__))
     store = TicketStore()
     store.panel = lambda gid: 10
-    app = NS(bot=NS(get_guild=lambda gid: guild, user=panel.author),
+    app = NS(bot=NS(get_guild=lambda gid: guild, user=panel.author), VERIFIED_ROLE_NAME="Verified",
              native_tickets=NS(store=store, config=NS(guild_id=42, panel_id=50)),
              queue_snapshot_restored=True, queue_locked=True, player_queue={1: {}},
              other_game=None, refresh_return=AsyncMock())
