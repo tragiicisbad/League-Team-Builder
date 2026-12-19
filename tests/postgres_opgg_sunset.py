@@ -10,6 +10,7 @@ import psycopg
 
 import database
 import opgg_sunset as sunset
+import role_sync
 import riot_integration
 from ticketing import TicketStore
 
@@ -38,6 +39,7 @@ async def exercise():
                fetch_members=lambda **kw: stream(members.values()),
                fetch_member=AsyncMock(side_effect=members.__getitem__))
     store = TicketStore()
+    store.setup()
     store.panel = lambda gid: 10
     app = NS(bot=NS(get_guild=lambda gid: guild, user=panel.author), VERIFIED_ROLE_NAME="Verified",
              native_tickets=NS(store=store, config=NS(guild_id=42, panel_id=50)),
@@ -75,6 +77,10 @@ async def exercise():
             (1, "pending"), (2, "pending")]
         assert db.execute("SELECT enabled FROM opgg_submission_panels").fetchone() == (False,)
         assert db.execute("SELECT count(*) FROM opgg_player_submissions").fetchone() == (3,)
+    states = role_sync.evidence(42, [1, 2, 3, 4, 5, 6])
+    assert states[1].retired and states[2].review == "pending"
+    assert states[3].submission == "pending" and states[4].submission == "approved"
+    assert states[5].finished and states[5].marker_id == 7 and not states[6].registered
     print("OP.GG retirement cutoff, access, preserved data, safe deletion and retry passed")
 
 
