@@ -4401,6 +4401,7 @@ async def start_tournament_service():
         "waitlist": len(waitlist_queue),
         "state": "In game" if queue_locked else "Ready check" if ready_check else "Queue open" if queue_message_id else "No active queue"
     })
+    tournament_service.live_source = (bot, lambda: queue_snapshot() if queue_snapshot_restored else {})
     await tournament_service.start()
 
 
@@ -5271,11 +5272,17 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
         player = dict(player, captain=await asyncio.to_thread(captain_standings.profile, member.id))
     except Exception:
         logging.warning("Captain profile unavailable")
-    return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
+    card = ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
                        rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
                        url=url, honours=honours, lookup=approved_profile_url,
                        load_records=load_player_matches if lazy else None,
                        load_mayram=mayram_ratings.get_rating if lazy else None)
+    origin = getattr(globals().get("tournament_service"), "live_origin", None)
+    if origin and actor_id == member.id:
+        card.add_item(discord.ui.ActionRow(
+            discord.ui.Button(label="Link or manage Twitch", url=origin + "/#profile"),
+            discord.ui.Button(label="Watch PCL Live", url=origin + "/live")))
+    return card
 
 
 async def open_player_card(ctx, member, tab, board="Overview"):

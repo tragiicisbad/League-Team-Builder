@@ -126,18 +126,19 @@ async function refreshHistory() {
 function route() {
   const hash = location.hash;
   const board = ['#leaderboard','#standings'].includes(hash) || (!hash && /^\/standings\/?$/.test(location.pathname));
-  const pages = {'#matches':'history','#updates':'updates','#moderator':'moderator','#season':'season'};
-  const page = board ? 'board' : season.target() ? 'season' : pages[hash] || 'home';
+  const pages = {'#live':'live','#matches':'history','#updates':'updates','#moderator':'moderator','#season':'season'};
+  const page = board ? 'board' : season.target() ? 'season' : pages[hash] || (!hash && /^\/live\/?$/.test(location.pathname) ? 'live' : 'home');
   $('homepage').hidden = page !== 'home';
   $('history-page').hidden = page !== 'history';
   const modPage = $('moderator-page'); if (modPage) modPage.hidden = page !== 'moderator';
-  for (const [id,on] of [['home-link',page==='home'],['standings-link',board||page==='history'],['season-link',page==='season' && !season.target()],['updates-link',page==='updates']]) {
+  for (const [id,on] of [['home-link',page==='home'],['live-link',page==='live'],['standings-link',board||page==='history'],['season-link',page==='season' && !season.target()],['updates-link',page==='updates']]) {
     $(id).classList.toggle('is-active', on);
     $(id).setAttribute('aria-current',on ? 'page' : 'false');
   }
   $('nav-links').classList.remove('is-open'); $('menu-button').setAttribute('aria-expanded', 'false');
   historyRequest++; $('matches').replaceChildren();
   league.navigate(page);
+  window.pclLive?.navigate(page);
   if (page === 'history') refreshHistory();
   if (hash !== '#how-it-works') window.scrollTo({top: 0, behavior: 'instant'});
 }

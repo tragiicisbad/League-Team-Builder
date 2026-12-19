@@ -14,6 +14,11 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-pcl-live-acceptance-01 — PCL Live rollout
+- Status — Planned
+- Goal — Verify independent opt-ins, Twitch playback, two live perspectives, Discord warnings and offline cleanup per PCL_LIVE.md.
+- Done when — Staging evidence, production deployment and live behavior separately verified. Coordinate any match-card work with the predictions owner. VODs, multiview, broadcaster priority and Riot telemetry remain future proposals.
+
 #### 70xrightt-return-verify-live-01 — Returning player Discord acceptance
 - Status — Live acceptance after review and integration
 - Goal — Confirm the running Railway revision separately from GitHub. Follow the [return runbook](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery).

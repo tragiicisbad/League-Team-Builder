@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-pcl-live-01 — PCL Live
+- By — @70xrightt
+- Changed — Opt-in Twitch linking, live directory and homepage, confirmed match POVs, Discord roles and voice awareness behind a disabled flag. See PCL_LIVE.md.
+- Public — skip
+- Verified — Run 50525079468 passed 892 Python tests, 28 PostgreSQL scripts, five JS scripts, browser checks and build with simulated services. See #210 for the post-#213 rerun. Live acceptance pending.
+- Follow-up — 70xrightt-pcl-live-acceptance-01
+
 ## 2026-12-19 - 70xrightt-syncroles-01 - Administrator role recovery
 - Compatibility - The old !syncroles queue alias moves to private Verified previews. Use !syncqueueroles or !syncprimaryroles for queue maintenance.
 - By - @70xrightt
