@@ -37,12 +37,35 @@ class BroadcastTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_match_requires_current_confirmation_and_league(self):
         await self.live.poll()
-        seat = {"id": "confirmed"}
+        seat = {"id": "confirmed", "number": 42, "role": "Mid"}
         with patch("pcl_live.match_for", return_value=seat):
             self.assertEqual([s["match"] for s in self.live.public()], [seat, None])
             self.rows["11"]["game_name"] = "Other"
             self.assertIsNone(self.live.public()[0]["match"])
         self.assertIsNone(self.live.public()[0]["match"])
+
+    async def test_website_opt_in_tracks_live_roster_without_confirming_pov(self):
+        players = [dict(discord_id=i, assigned_role="Mid") for i in range(1, 11)]
+        game = dict(locked=True, test_mode=False, queue_type="open", game_number=42,
+                    teams_message=101, revision=0, blue=players[:5], red=players[5:])
+        snapshot = {"other_game": game}
+        self.live.snapshot = lambda: snapshot
+        self.links[0] = self.links[0]._replace(match=None)
+        await self.live.poll()
+        cards = self.live.public()
+        self.assertEqual([c["login"] for c in cards], ["a", "c"])
+        for card in cards:  # No confirmation and stale confirmation both get labels only.
+            self.assertIsNone(card["match"])
+            self.assertEqual(card["active_game"], {"number": 42, "role": "Mid"})
+        players[0]["assigned_role"] = "Support"
+        game["revision"] += 1
+        self.assertEqual(self.live.public()[0]["active_game"]["role"], "Support")
+        self.rows["11"]["game_name"] = "Chess"
+        self.assertNotIn("active_game", self.live.public()[0])
+        self.rows["11"]["game_name"] = "League of Legends"
+        snapshot["pending_results"] = {"101": {}}
+        self.assertTrue(all("active_game" not in c for c in self.live.public()))
+        self.client.get_streams.assert_awaited_once()
 
     async def test_unlink_during_network_request(self):
         async def racing(ids):
