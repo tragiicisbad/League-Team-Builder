@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-pcl-live-01 — PCL Live
+- By — @70xrightt
+- Changed — Opt-in Twitch linking, live directory and homepage, confirmed match POVs, Discord roles and voice awareness behind a disabled flag. See PCL_LIVE.md.
+- Public — skip
+- Verified — 26 local Python tests, both Live Node checks and existing frontend regression. External integrations and deployment pending.
+- Follow-up — 70xrightt-pcl-live-acceptance-01
+
 ## 2026-12-18 - cxal-draft-tools-01 - Private captain tools
 - By - @cxal-dev
 - Changed - Local trial picks, side-by-side comparison, same-role results and eligible role swap previews. Existing pick and confirmation flow retained.
