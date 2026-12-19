@@ -48,3 +48,4 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — staff_audit.py role undo, bot.py synthetic test roster, PostgreSQL match, rematch, audit and voice coverage.
 - Handoff — Separate prerequisite to #211. No Twitch, rating sync or production matchmaking changes.
+- Testing — PR #212. Also addressing repeat cold staff metrics timeouts in staff_dashboard_analytics.py on both test runs.
