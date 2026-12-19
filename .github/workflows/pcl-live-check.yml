@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: de77f41af78c6c8bccb0266d2c0d8de7557802bb
+          ref: 2610c4dca7666a1b0e4832bd3f5d4b8fde840268
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact head and diff
         run: |
-          test "$(git rev-parse HEAD)" = "de77f41af78c6c8bccb0266d2c0d8de7557802bb"
-          git diff --check aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 HEAD
-          git diff --stat aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 HEAD
+          test "$(git rev-parse HEAD)" = "2610c4dca7666a1b0e4832bd3f5d4b8fde840268"
+          git diff --check 6f4df29173c22295f163664d7988853bbf9992e5 HEAD
+          git diff --stat 6f4df29173c22295f163664d7988853bbf9992e5 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -32,11 +32,25 @@ jobs:
           python -m compileall -q .
       - name: Targeted role sync on PR
         run: python -m unittest discover -s tests -p test_role_sync.py -v
-      - name: Compare unmodified queue restart fixture on both commits
+      - name: Command directory
+        run: python -m unittest discover -s tests -p test_command_directory.py
+      - name: Isolated recovery
         run: |
-          for rev in aa2e1ced1b9f3abc56934778c2176f3d8dfd7209 de77f41af78c6c8bccb0266d2c0d8de7557802bb; do
+          export PATH="$(pg_config --bindir):$PATH"
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+          PYTHONPATH=.:tests python tests/postgres_opgg_sunset.py
+      - name: Full Python baseline and PR comparison
+        if: always()
+        run: |
+          failed=0
+          for rev in 6f4df29173c22295f163664d7988853bbf9992e5 2610c4dca7666a1b0e4832bd3f5d4b8fde840268; do
             git checkout --detach "$rev"
             git rev-parse HEAD
-            python -m unittest discover -s tests -p test_match_result_buttons.py -v || failed=1
+            python -m unittest discover -s tests || failed=1
           done
-          exit "${failed:-0}"
+          exit "$failed"
