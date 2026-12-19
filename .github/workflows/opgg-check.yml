@@ -1,4 +1,4 @@
-name: OP.GG baseline verification
+name: OP.GG retirement verification
 on:
   push:
     branches: [70xrightt-opgg-sunset-01-tests]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b5e9dd6bfc0cdf39504bb55908498aeebfda88b4
+          ref: 62a128a66076a4e4cce7a9c18022da71c419a00c
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -40,3 +40,17 @@ jobs:
             python "$file" || failed=1
           done
           exit "$failed"
+      - name: Website and browser suites
+        if: always()
+        run: |
+          node tests/test_website_frontend.cjs
+          npm install --prefix "$RUNNER_TEMP/browser" playwright
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium firefox
+          node tests/test_draft_room.cjs
+          node tests/test_website_hero.cjs chromium
+          node tests/test_website_hero.cjs firefox
+      - name: Frontend build
+        if: always()
+        working-directory: frontend
+        run: npm ci && npm run build
