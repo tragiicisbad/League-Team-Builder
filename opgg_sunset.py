@@ -6,6 +6,7 @@ import discord
 import pcl_ui
 from database import connect, membership_guild_id
 from opgg_migration import enroll
+from profile_accounts import lock_account_links
 from opgg_submissions import (PANEL_MARK, PANEL_NAME, ROLE_NAME, panels, board_work,
                               SubmissionService, ReviewPanel, pending_list, reconcile_external_approvals)
 from ticketing import PANEL_MARKER
@@ -77,6 +78,7 @@ async def revoke(guild, uid, marker, verified, tickets, app):
         if active(app, uid) or not tickets.store.panel(guild.id):
             return False
         with connect() as db:
+            lock_account_links(db)
             revoke_verified = enroll(db, member, verified in member.roles)
         # The transaction must commit before Discord changes. Keep the marker
         # through partial failures so a later pass can find the member again.
