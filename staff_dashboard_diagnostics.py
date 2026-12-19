@@ -25,7 +25,6 @@ def workers(s):
         "Ticket recovery & reminders": getattr(tickets, "recovery_task", None),
         "Completion": getattr(tickets, "completion_task", None),
         "Membership": getattr(a.membership_monitor, "task", None),
-        "OP.GG": getattr(a.opgg_submission_service, "task", None),
         "Queue snapshots": a.queue_snapshot_task, "Panel": s.task,
     }
     if hasattr(s.bot, "community_stats"):
