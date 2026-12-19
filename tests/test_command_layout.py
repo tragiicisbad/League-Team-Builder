@@ -33,7 +33,10 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
         for retired in ("opggpanel", "syncopggroles", "pendingopgg"):
             self.assertIsNone(bot.get_command(retired))
-        self.assertEqual(inv.total, 103)
+        self.assertEqual(inv.total, 104)
+        self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
+        self.assertIs(bot.get_command("syncprimaryroles"), bot.get_command("syncqueueroles"))
+        self.assertIsNot(bot.get_command("syncroles"), bot.get_command("syncqueueroles"))
         expected = {key: [] for key in inv.entries}
         for prefix, commands_ in (("!", bot.walk_commands()), ("/", bot.tree.walk_commands())):
             for cmd in commands_:
@@ -43,7 +46,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 21, 1), ("staff", 56, 3), ("restricted", 16, 1)):
+        for key, published, panels in (("player", 21, 1), ("staff", 56, 3), ("restricted", 17, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)
