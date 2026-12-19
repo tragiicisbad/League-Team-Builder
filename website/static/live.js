@@ -88,7 +88,10 @@ window.pclLive = (() => {
     }
     preview.append(make('span', 'broadcast-pill', 'LIVE'),
       make('span', 'broadcast-viewers', s.viewer_count.toLocaleString() + (s.viewer_count === 1 ? ' viewer' : ' viewers')));
-    const meta = s.match ? 'Match #' + s.match.number + ' · ' + perspective(s) : s.game_name;
+    const game = s.match || s.active_game;
+    const meta = game && Number.isSafeInteger(game.number) && game.number > 0
+      ? [s.match ? perspective(s) : game.role, 'Match #' + game.number].filter(Boolean).join(' · ')
+      : s.game_name;
     link.append(preview, make('strong', '', s.display_name), make('span', 'broadcast-title', s.title),
       make('span', 'broadcast-meta', meta || 'Twitch'), make('span', 'broadcast-watch', '▶ Watch stream'));
     return link;
