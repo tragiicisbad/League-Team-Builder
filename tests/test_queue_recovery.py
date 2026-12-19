@@ -52,6 +52,7 @@ def bot_functions():
     functions = set("""
         discover_expired_checks repair_ready_check retirement remember_retirement retry_retirements ReadyControls check_current ready_check_embed close_check_post cancel_ready_check confirm_ready
         finish_ready_check start_ready_check website_queue_ready website_leave_queue
+        monitor_ready_delivery persist_queue_loop
         queue_snapshot save_queue_snapshot flush_queue_snapshot promote_next_waitlisted_player
         refill_active_queue_from_waitlist interrupt_ready_check retire_interrupted
         QueueTeamsView website_join_queue prepare_queue_player place_queue_player add_to_queue_or_waitlist replace_missing_panel
@@ -329,6 +330,53 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT)
         await self.ns["website_join_queue"](77)
         self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT + (77,))
+
+    async def test_slow_signup_tick_is_not_a_gateway_outage(self):
+        self.ns["waitlist_queue"].clear()
+        check = await self.start()
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
+        self.ns["time"].monotonic = Mock(side_effect=[0, 12])
+        self.ns["signup_sync"].tick = AsyncMock()
+        self.ns["asyncio"] = NS(sleep=AsyncMock(side_effect=asyncio.CancelledError),
+                                get_running_loop=asyncio.get_running_loop)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.ns["persist_queue_loop"]()
+        self.ns["asyncio"] = asyncio
+        self.assertFalse(check["uncertain"])
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1])
+        self.assertEqual(self.ns["penalties"].enforce.call_args.args[3], ORDER[-1:])
+
+    async def test_real_event_loop_stall_still_exempts_check(self):
+        check = await self.start()
+        self.ns["time"].monotonic = Mock(side_effect=[0, 12])
+        self.ns["asyncio"] = NS(sleep=AsyncMock(side_effect=[None, asyncio.CancelledError]))
+        with self.assertRaises(asyncio.CancelledError):
+            await self.ns["monitor_ready_delivery"]()
+        self.ns["asyncio"] = asyncio
+        self.assertTrue(check["uncertain"])
+        await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER)
+        self.ns["penalties"].enforce.assert_not_called()
+
+    async def test_waitlist_join_during_eligibility_keeps_priority(self):
+        check = await self.start()
+        for uid in ORDER[:-1]:
+            await self.ns["confirm_ready"](check, uid)
+        original = asyncio.to_thread
+
+        async def join_during_lookup(fn, *args, **kwargs):
+            if fn.__name__ == "evaluate":
+                self.ns["waitlist_queue"].update(roster([200]))
+            return await original(fn, *args, **kwargs)
+
+        from unittest.mock import patch
+        with patch.object(asyncio, "to_thread", join_during_lookup):
+            await self.expire(check)
+        self.assertEqual(tuple(self.ns["player_queue"]), ORDER[:-1] + WAIT[:1])
+        self.assertEqual(tuple(self.ns["waitlist_queue"]), WAIT[1:] + (200,))
+        self.ns["penalties"].enforce.assert_called_once()
 
     async def test_join_during_reconciliation_stays_behind_waitlist(self):
         check = await self.start()
