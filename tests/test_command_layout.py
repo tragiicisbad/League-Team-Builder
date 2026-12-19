@@ -35,6 +35,8 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(bot.get_command(retired))
         self.assertEqual(inv.total, 104)
         self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
+        self.assertIs(bot.get_command("syncprimaryroles"), bot.get_command("syncqueueroles"))
+        self.assertIsNot(bot.get_command("syncroles"), bot.get_command("syncqueueroles"))
         expected = {key: [] for key in inv.entries}
         for prefix, commands_ in (("!", bot.walk_commands()), ("/", bot.tree.walk_commands())):
             for cmd in commands_:
