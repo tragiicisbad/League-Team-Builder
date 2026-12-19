@@ -1,4 +1,4 @@
-name: OP.GG integration verification
+name: OP.GG retirement verification
 on:
   push:
     branches: [70xrightt-opgg-sunset-01-tests]
@@ -11,13 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fbe7838d5129e4b82c0cce6376006f77a7035821
+          ref: 5cad98d8630988cb227036766c069dd6f2113cab
           persist-credentials: false
-          fetch-depth: 0
-      - name: Combine the two reviewed code changes for pre-merge testing
-        run: |
-          git diff b5e9dd6bfc0cdf39504bb55908498aeebfda88b4 7e6e2f6b9077e0c710d8c8493fd9d042bafc07ac -- . ':!team' | git apply --index
-          git diff --cached --stat
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
