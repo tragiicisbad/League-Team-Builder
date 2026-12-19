@@ -50,6 +50,7 @@ def bind(bot):
 
     group("bot", "Profiles & Statistics", PLAYER, """
 profile|View player statistics.||@player
+/twitch|Manage Twitch privately when PCL Live is enabled.
 history|Browse recent or player matches.||@player
 myhistory|Your match history.|2
 playerhistory|A player's match history.|@player 2
