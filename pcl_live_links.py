@@ -194,7 +194,7 @@ def install(app, auth, profile_scope, client, on_change, current_match):
             raise web.HTTPForbidden(headers=_HEADERS)
         result = await asyncio.to_thread(_finish, owner, proof, identity)
         if result == "linked":
-            on_change()
+            on_change(owner[1])
         response = web.HTTPFound(auth.origin + "/?twitch=" + ("failed" if failed else result)
                                  + "#profile", headers=_HEADERS)
         response.set_cookie(_COOKIE, "", secure=True, httponly=True, samesite="Lax",
@@ -203,8 +203,10 @@ def install(app, auth, profile_scope, client, on_change, current_match):
 
     async def update(req):
         owner, verified = await identify(req)
+        stop_discord = False
         if req.path == "/api/live/unlink":
             await asyncio.to_thread(_unlink, owner)
+            stop_discord = True
         else:
             try:
                 body = await req.json()
@@ -219,6 +221,7 @@ def install(app, auth, profile_scope, client, on_change, current_match):
                 if not verified and any(flags):
                     raise web.HTTPForbidden(headers=_HEADERS)
                 saved = await asyncio.to_thread(_preferences, owner, *flags)
+                stop_discord = not flags[1]
             else:
                 requested = body.get("match_id", False)
                 if requested is not None:
@@ -228,7 +231,7 @@ def install(app, auth, profile_scope, client, on_change, current_match):
                 saved = await asyncio.to_thread(_confirm, owner, requested)
             if not saved:
                 raise web.HTTPConflict(headers=_HEADERS)
-        on_change()
+        on_change(owner[1], stop_discord=stop_discord)
         return await respond(owner, verified)
 
     app.router.add_get("/api/live/me", me)

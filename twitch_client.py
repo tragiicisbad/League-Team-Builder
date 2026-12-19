@@ -142,5 +142,10 @@ class TwitchClient:
                         raise TwitchError()
                     if not isinstance(row.get("user_login"), str) or not re.fullmatch("[a-z0-9_]+", row["user_login"]):
                         raise TwitchError()
+                    # Reject incomplete Helix records before the directory consumes them.
+                    if (not all(isinstance(row.get(field), str) for field in
+                                ("user_name", "game_name", "title", "thumbnail_url"))
+                            or type(row.get("viewer_count")) is not int or row["viewer_count"] < 0):
+                        raise TwitchError()
                     live[uid] = row
         return live

@@ -20,14 +20,25 @@ class Broadcasts:
         self.links, self.client, self.discord = links, client, discord
         self.blocked = set(blocked)
         self.visible = {}
+        self.announced = set()
+        self.cleanup_pending = False
         self.updated = None
+        self.guild_id = None
         self.generation = 0
         self.refresh = asyncio.Event()
 
-    def invalidate(self):
+    def invalidate(self, uid=None, *, stop_discord=False):
         # A preference change must also defeat any earlier in-flight fetch.
         self.generation += 1
-        self.visible = {}
+        if uid is None:
+            self.visible.clear()
+            self.announced.clear()
+            self.cleanup_pending = True
+        else:
+            self.visible.pop(uid, None)
+            if stop_discord:
+                self.announced.discard(uid)
+                self.cleanup_pending = True
         self.refresh.set()
 
     def current_match(self, uid):
@@ -37,7 +48,10 @@ class Broadcasts:
         if not self.visible or time.monotonic() - self.updated > 125:
             return []
         try:
-            verified = set(self.scope()[2])
+            gid, _, members = self.scope()
+            if gid != self.guild_id:
+                return []
+            verified = set(members)
             snapshot = self.snapshot()
         except Exception:
             return []
@@ -55,19 +69,56 @@ class Broadcasts:
         return result
 
     async def poll(self):
+        # An unlink must take effect even if the next Twitch request fails.
+        if self.cleanup_pending:
+            await self.reconcile()
         generation = self.generation
         gid, _, verified = self.scope()
         allowed = set(verified) - self.blocked
         links = [link for link in await asyncio.to_thread(self.links, gid)
                  if link.discord_id in allowed and (link.website or link.discord)]
+        if generation != self.generation:
+            return
         streams = await self.client.get_streams([link.twitch_id for link in links]) if links else {}
         if generation != self.generation:
             return
+        current_gid, _, members = self.scope()
+        allowed.intersection_update(members if current_gid == gid else ())
         live = {link.discord_id: (link, streams[link.twitch_id]) for link in links
-                if link.twitch_id in streams}
+                if link.discord_id in allowed and link.twitch_id in streams}
         self.visible = {uid: pair for uid, pair in live.items() if pair[0].website}
         self.updated = time.monotonic()
-        await self.discord.sync({uid for uid, (link, _) in live.items() if link.discord})
+        self.guild_id = gid
+        self.announced = {uid for uid, (link, _) in live.items() if link.discord}
+        await self.reconcile()
+
+    async def reconcile(self):
+        self.cleanup_pending = True
+        generation = self.generation
+        await self.discord.sync(self.announced.copy())
+        if generation == self.generation:
+            self.cleanup_pending = False
+
+    async def recover(self):
+        # Discord-only streams deserve the same short grace period as website streams.
+        if self.updated is None or time.monotonic() - self.updated > 125:
+            self.visible.clear()
+            self.announced.clear()
+            self.cleanup_pending = True
+        elif self.announced:
+            try:
+                gid, _, members = self.scope()
+                eligible = set(members) if gid == self.guild_id else set()
+            except Exception:
+                eligible = set()
+            if not self.announced.issubset(eligible):
+                self.announced.intersection_update(eligible)
+                self.cleanup_pending = True
+        if self.cleanup_pending:
+            try:
+                await asyncio.wait_for(self.reconcile(), 20)
+            except Exception:
+                log.warning("PCL Live cleanup pending")
 
     async def run(self):
         while True:
@@ -76,12 +127,7 @@ class Broadcasts:
                 await asyncio.wait_for(self.poll(), 50)
             except Exception as exc:
                 log.warning("PCL Live refresh unavailable (%s)", type(exc).__name__)
-                if self.updated is None or time.monotonic() - self.updated > 125 or not self.visible:
-                    self.visible = {}
-                    try:
-                        await asyncio.wait_for(self.discord.sync(set()), 20)
-                    except Exception:
-                        log.warning("PCL Live cleanup pending")
+                await self.recover()
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.refresh.wait(), 60)
 
