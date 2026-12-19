@@ -148,13 +148,9 @@ Check effective permissions at each destination and on the worker's bot member, 
 
 Example: a synced archive shows a private lock because `@everyone` is denied, but a Helpers role inherited View Channel. Remove the role allow on the archive or on its staff-only parent if appropriate, and remove stale individual grants. Grant access to the configured support roles and the bot member or matching managed role. Verify the bot can read history, send, embed and attach files. Run `!ticketpanel publish` to recheck the archive. For an activity-only failure, fix the log channel separately and wait for the next delivery cycle. Do not weaken privacy validation or point the archive at a public channel.
 
-## OP.GG panel diagnostics
+## OP.GG grace period retirement
 
-Start with [the Discord troubleshooting guide](opgg-submissions.md#troubleshoot-from-discord). OP.GG panel setup is independent of the native ticket enable flag. The previous generic response cannot identify the live cause. Neither successful prefix commands nor Administrator access proves the OP.GG worker started.
-
-After approval, deploy the reviewed worker with the existing database and normal schema privileges. No new variables are required. Core startup creates `opgg_setup_attempts` alongside the submission tables. Check that core database, Mayrams and Riot initialization completed before the submission worker started. Use a writable PostgreSQL primary supporting `hashtextextended(text,bigint)` and transaction advisory locks. Setup holds a dedicated transaction for Discord serialization and needs another available connection for application queries. Transaction pooling must retain a backend for the transaction. Avoid statement pooling and check idle transaction limits for long reconciliations.
-
-Run `!opggpanel diagnose` and `!opggpanel status` with administrator DMs enabled. The worker reads grants and schema without making test writes. On failure, use the private stage, safe code and reference. Search worker output for that same reference if escalation is needed. The JSON records include UTC time, operation, stage, exception class, safe codes, resource state and retry guidance. Never share raw exception bodies, connection details or private submissions. A database outage can prevent durable history. Recheck after recovery and use confirmed setup to resume. Preserve the additive table on rollback.
+Follow [retirement checks](opgg-submissions.md) before rollout. The worker needs schema creation rights, matching membership and ticket guild, a public signup panel, Server Members intent, hierarchy above Verified and Missing OP.GG, and channel management permissions. No new variables are required.
 
 ## PostgreSQL startup and read-only checks
 

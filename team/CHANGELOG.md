@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 - 70xrightt-opgg-sunset-01 - End the Missing OP.GG grace period
+- By - @70xrightt
+- Changed - Retired intake and role sync. Marked players without submissions or with a latest rejection enter return review. Pending and approved accounts retain access. Staff can resolve existing reviews.
+- Public - The OP.GG grace period has ended. If you lost access, open a signup ticket and submit your current profile. Your ratings and history are saved.
+- Verified - Seven SQLite migration checks, four simulated role checks and three isolated ticket checks passed. Live acceptance pending.
+- Follow-up - 70xrightt-return-verify-live-01
 ## 2026-12-19 - 70xrightt-baseline-repair-01 - Staff undo and test queue recovery
 - By - @70xrightt
 - Changed - Include the legacy avoided role in preference undo. Adjust one synthetic test player to allow valid pairing. Use explicit third preferences and current team rows in PostgreSQL checks.
