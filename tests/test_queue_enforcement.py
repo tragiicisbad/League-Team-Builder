@@ -13,6 +13,18 @@ NOW = datetime(2026, 12, 15, tzinfo=timezone.utc)
 
 
 class PolicyTests(unittest.TestCase):
+    def test_production_default_is_scoped_and_overridable(self):
+        production = dict(RAILWAY_SERVICE_ID=penalties.PCL_SERVICE,
+                          RAILWAY_ENVIRONMENT_ID=penalties.PCL_ENVIRONMENT,
+                          PCL_MEMBERSHIP_GUILD_ID="10")
+        with patch.dict(os.environ, production, clear=True):
+            self.assertEqual(penalties.policy(), penalties.Policy(True))
+        for change in (dict(RAILWAY_SERVICE_ID="other"), dict(RAILWAY_ENVIRONMENT_ID="preview"),
+                       dict(PCL_QUEUE_ENFORCEMENT="false"), dict(PCL_QUEUE_ENFORCEMENT=""),
+                       dict(PCL_MEMBERSHIP_GUILD_ID=""), dict(PCL_QUEUE_COOLDOWNS="bad")):
+            with self.subTest(change=change), patch.dict(os.environ, dict(production, **change), clear=True):
+                self.assertFalse(penalties.policy().enabled)
+
     def test_off_by_default_and_invalid_config(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(penalties.policy().enabled)

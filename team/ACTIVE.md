@@ -35,9 +35,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — PCL-abe5af6c. Staff evidence in role_sync.py, cutoff safeguards, command catalog, tests and docs. No rating or Twitch changes.
 - Handoff — Administrator preview and apply only. No production role changes by the agent.
-
-## 70xrightt-queue-recovery-acceptance-01 — Production ready penalties
-- Owner and branch — @70xrightt • 70xrightt-queue-recovery-acceptance-01
-- Status and last update — In progress • 2026-12-19
-- Scope — queue_enforcement.py policy default, tests and queue documentation.
-- Handoff — Verify production-only activation and retain outage exemptions.

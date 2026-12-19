@@ -139,10 +139,9 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Done when — Verify one current ready panel, disabled older posts, acknowledged captain edits and exactly one match after simultaneous confirmations. Follow the [queue walkthrough](../docs/queue-recovery.md).
 - Notes — Check Railway bot logs and worker overlap around 2026-12-16 21:57 UTC. Preserve the paused rematch branch. No active-game restarts.
 
-#### 70xrightt-queue-recovery-acceptance-01 — Decide queue enforcement policy
-- Status — Feature accepted by the owner on 2026-12-15. Policy decision required.
-- Goal — Agree on the rolling warning, cooldown and mandatory-review schedule. Keep enforcement off by default.
-- Done when — Record the team decision and any separate authorization to enable enforcement. See the [queue walkthrough](../docs/queue-recovery.md).
+#### 70xrightt-queue-recovery-acceptance-01 — Verify production ready penalties
+- Status — Production activation requested 2026-12-19. Live acceptance pending.
+- Done when — Staff confirm the enabled policy via private `!queuestatus @member`, verify private activity routing and check the first eligible miss. See the [queue walkthrough](../docs/queue-recovery.md).
 
 ### Captains Draft
 
