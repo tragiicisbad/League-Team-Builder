@@ -1,0 +1,66 @@
+name: PCL Live verification
+on:
+  push:
+    branches: [70xrightt-pcl-live-01-tests]
+permissions:
+  contents: read
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [391340dd6365a1d2a9622c2ac26f7db3b7cf02a9, main]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install and compile
+        run: |
+          git rev-parse HEAD
+          python -m pip install -r requirements.txt
+          python -m compileall -q .
+      - name: All Python tests
+        run: python -m unittest discover -s tests
+      - name: Disposable PostgreSQL tests
+        if: always()
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+          export PYTHONPATH=.:tests
+          failed=0
+          for file in tests/postgres_*.py; do
+            echo "Testing $file"
+            python "$file" || { echo "FAILED $file"; failed=1; }
+          done
+          exit "$failed"
+      - name: Website and browser tests
+        if: always()
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" playwright
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium firefox
+          failed=0
+          for file in tests/test_*.cjs; do
+            echo "Testing $file"
+            node "$file" || failed=1
+          done
+          node tests/test_website_hero.cjs firefox || failed=1
+          exit "$failed"
+      - name: Frontend build
+        if: always()
+        working-directory: frontend
+        run: npm ci && npm run build
