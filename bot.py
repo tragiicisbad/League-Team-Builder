@@ -5276,7 +5276,7 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
                        url=url, honours=honours, lookup=approved_profile_url,
                        load_records=load_player_matches if lazy else None,
                        load_mayram=mayram_ratings.get_rating if lazy else None)
-    origin = getattr(tournament_service, "live_origin", None)
+    origin = getattr(globals().get("tournament_service"), "live_origin", None)
     if origin and actor_id == member.id:
         card.add_item(discord.ui.ActionRow(
             discord.ui.Button(label="Link or manage Twitch", url=origin + "/#profile"),
