@@ -12,6 +12,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ```
 
 ## 2026-12-19 - 70xrightt-syncroles-01 - Administrator role recovery
+- Compatibility - The old !syncroles queue alias moves to private Verified previews. Use !syncqueueroles or !syncprimaryroles for queue maintenance.
 - By - @70xrightt
 - Changed - Run !syncroles preview or !syncroles @player for a private plan. Use !syncroles apply with the same optional target in the same channel within five minutes. Only Verified and the retired marker are in scope. Staff and active players are protected. Discord audit reasons identify the operator.
 - Public - skip
