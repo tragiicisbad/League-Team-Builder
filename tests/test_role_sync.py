@@ -123,3 +123,76 @@ class RoleSync(IsolatedAsyncioTestCase):
             await run(ctx, request="apply 2")
             await run(ctx, request="apply 2")
             write.assert_awaited_once()
+
+    def cutoff(self):
+        return replace(self.state, retired=True, review="pending", recovery_cycle="first", joined=2)
+
+    def test_cutoff_protection_and_membership(self):
+        self.state = self.cutoff()
+        self.assertEqual(self.ops(), ("restore",))
+        for change in (dict(registered=False), dict(review="declined"), dict(review="hold"),
+                       dict(submission="rejected"), dict(submission="pending"), dict(restricted=True),
+                       dict(present=False), dict(joined=1), dict(finished=False), dict(recovery_cycle=None)):
+            self.assertEqual(self.ops(**change), ())
+        self.member.roles.append(self.v)
+        self.assertEqual(self.ops(), ("resolve",))
+        self.app.in_active_game = lambda uid: True
+        self.assertEqual(self.ops(), ())
+
+    async def test_recovery_failure_never_finishes_review(self):
+        state = self.cutoff()
+        expected = sync.decision(self.member, state, *self.pair)
+        with (patch.object(sync, "evidence", return_value={2:state}),
+              patch.object(sync, "complete_recovery", return_value=False) as finish):
+            async def run(cycle):
+                return await sync.apply_one(self.app, self.guild, 3, 2, expected, self.pair, cycle)
+            self.assertEqual(await run("stale"), "changed, skipped")
+            self.member.add_roles.assert_not_awaited()
+            self.assertIn("unconfirmed", await run("first"))
+            finish.assert_not_called()
+            self.member.add_roles.side_effect = lambda r, **kw: self.member.roles.append(r)
+            self.member.remove_roles.side_effect = lambda r, **kw: self.member.roles.remove(r)
+            with self.assertRaises(RuntimeError):
+                await run("first")
+            self.assertNotIn(self.v, self.member.roles)
+
+    async def test_bulk_recovery_bound_to_preview_and_excludes_removals(self):
+        import discord
+        from discord.ext import commands
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+        sync.register(bot, self.app)
+        actor = NS(id=3, guild_permissions=NS(administrator=True))
+        ctx = NS(guild=self.guild, author=actor, send=AsyncMock(), channel=NS(id=4))
+        roster = {uid: NS(**dict(vars(self.member), id=uid, roles=[], add_roles=AsyncMock()))
+                  for uid in (2, 5, 6, 7)}
+        for m in roster.values():
+            m.add_roles.side_effect = lambda role, m=m, **kw: m.roles.append(role)
+        roster[6].roles.append(self.v)
+        roster[7].add_roles.side_effect = RuntimeError("Discord unavailable")
+        states = {uid: replace(self.cutoff(), recovery_cycle=str(uid)) for uid in roster}
+        states[6] = replace(self.state, review="declined")
+        async def members(**kw):
+            for m in roster.values():
+                yield m
+        self.guild.fetch_members = members
+        self.guild.fetch_roles = AsyncMock(return_value=list(self.pair))
+        self.guild.fetch_member.side_effect = {**roster, 3:actor}.__getitem__
+        with (patch.object(sync, "membership_guild_id", return_value=1),
+              patch.object(sync, "roles", return_value=self.pair),
+              patch.object(sync, "evidence", return_value=states),
+              patch.object(sync, "report", AsyncMock()) as report,
+              patch.object(sync, "complete_recovery", return_value=True) as finish):
+            run = bot.get_command("syncroles").callback
+            await run(ctx, request="recover")
+            self.assertIn("apply recover", report.await_args.args[1])
+            await run(ctx, request="apply")
+            await run(ctx, request="preview")
+            await run(ctx, request="apply recover")
+            finish.assert_not_called()
+            await run(ctx, request="preview recover")
+            self.assertFalse(roster[2].roles)
+            await run(ctx, request="apply recover")
+            await run(ctx, request="apply recover")
+            self.assertEqual([c.args[1] for c in finish.call_args_list], [2, 5])
+            self.assertEqual([m.roles for m in roster.values()], [[self.v], [self.v], [self.v], []])
+            self.member.remove_roles.assert_not_awaited()

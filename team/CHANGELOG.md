@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-staffopgg-recovery-01 — Recover Verified from staff OP.GG evidence
+- By — @70xrightt
+- Changed — Administrators can run !syncroles recover for a private bulk preview, then !syncroles apply recover in the same channel within five minutes. This scope skips unrelated removals. Ordinary sync also recognizes eligible cutoff errors. The bot checks the same membership, prior Verified status, pre-cutoff staff evidence and untouched review, then confirms Verified before closing the retirement record. No private links are published.
+- Public — skip
+- Verified — See PR for isolated command, Discord simulation and PostgreSQL checks. Production acceptance pending.
+- Follow-up — Run a recovery-only preview again after applying. Review held or conflicting cases separately.
+
 ## 2026-12-19 — 70xrightt-queue-recovery-acceptance-01 — Production ready penalties
 - By — @70xrightt
 - Changed — Enable the existing policy by default on the PCL production worker only. Explicit overrides, guild validation and interruption exemptions still apply.

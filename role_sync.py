@@ -26,17 +26,57 @@ class Evidence:
     verified: bool
     marker_id: int | None
     finished: bool
+    recovery_cycle: str | None = None
+    joined: object = None
 
 
 def evidence(gid, ids):
+    with connect() as db:
+        return _read(db, gid, ids)
+
+
+def _read(db, gid, ids):
     # One read-only snapshot for preview. Re-read each affected player under
     # the native signup guard before applying their exact proposed change.
-    with connect() as db:
-        rows = db.execute("""
+    rows = db.execute("""
             SELECT u.uid, p.discord_id IS NOT NULL, m.present, m.checked_at,
                    r.status, r.moderation='restricted', x.completed IS FALSE,
                    s.status, EXISTS (SELECT 1 FROM approved_opgg_profiles a WHERE a.discord_id=u.uid),
-                   t.id, t.created_at, i.verified_by IS NOT NULL, panel.role_id, done.guild_id IS NOT NULL
+                   t.id, t.created_at, i.verified_by IS NOT NULL, panel.role_id, done.guild_id IS NOT NULL,
+                   -- Only a pristine cutoff-created review can be repaired. The cutoff
+                   -- and its new cycle were inserted in the same PostgreSQL transaction.
+                   CASE WHEN x.completed IS FALSE AND r.previous_verified AND r.status='pending'
+                     AND r.updated_at=x.created_at AND r.version=0 AND r.departed IS NULL
+                     AND r.ticket_id IS NULL AND r.reviewer IS NULL AND r.moderation='unchecked'
+                     AND NOT r.reassess AND NOT r.undo_verified AND r.sync_attempts=0
+                     AND r.joined <= x.created_at AND s.status IS NULL
+                     AND NOT EXISTS (SELECT FROM pcl_moderation_signals sig
+                         WHERE sig.guild_id=g.guild_id AND sig.discord_id=u.uid)
+                     AND (t.id IS NULL OR (t.created_at BETWEEN r.joined AND x.created_at
+                         AND i.verified_by IS NOT NULL AND i.verified_by<>u.uid
+                         AND NOT EXISTS (SELECT FROM native_ticket_waits w
+                             WHERE w.ticket_id=t.id AND w.state='hold')))
+                     AND EXISTS (
+                         SELECT FROM staff_opgg_evidence e
+                         WHERE e.player_id=u.uid AND e.submitted_by<>u.uid
+                           AND e.submitted_at BETWEEN r.joined AND x.created_at
+                           AND btrim(e.game_name)<>'' AND btrim(e.tag_line)<>''
+                           AND btrim(e.profile_url)<>''
+                           AND (e.ticket_scope=0 OR (e.ticket_scope=t.id AND EXISTS (
+                               SELECT FROM ticket_profiles tp LEFT JOIN ticket_profile_sources src
+                                 ON src.ticket_id=tp.ticket_id AND src.message_id=tp.message_id
+                               WHERE tp.ticket_id=t.id AND tp.identity=e.identity
+                                 AND tp.profile_url=e.profile_url AND tp.submitted_at<=x.created_at
+                                 AND NOT COALESCE(src.edited OR src.deleted,FALSE))))
+                           AND NOT EXISTS (SELECT FROM approved_opgg_profiles a
+                               WHERE a.discord_id<>u.uid AND a.game_name_key=lower(e.game_name)
+                                 AND a.tag_line_key=lower(e.tag_line))
+                           AND NOT EXISTS (SELECT FROM riot_accounts ra WHERE ra.discord_id<>u.uid
+                               AND lower(ra.game_name)=lower(e.game_name) AND lower(ra.tag_line)=lower(e.tag_line))
+                           AND NOT EXISTS (SELECT FROM staff_opgg_evidence other
+                               WHERE other.player_id=u.uid AND other.ticket_scope IN (0,t.id)
+                                 AND other.submitted_at>=r.joined AND other.identity<>e.identity)
+                     ) THEN r.cycle END, r.joined
             FROM unnest(%s::bigint[]) AS u(uid)
             CROSS JOIN (SELECT %s::bigint AS guild_id) g
             LEFT JOIN players p ON p.discord_id=u.uid
@@ -64,6 +104,11 @@ def decision(member, state, verified, marker):
     cleanup = ("clear",) if marked else ()
     if state.review in ("away", "syncing"):
         return (), "membership transition"
+    if (state.recovery_cycle and state.retired and state.finished and state.registered
+            and state.review == "pending" and not state.restricted and state.submission is None
+            and state.present is not False and member.joined_at and member.joined_at == state.joined
+            and (not state.checked or state.checked >= member.joined_at)):
+        return (("resolve",) if has else ("restore",)) + cleanup, "staff OP.GG verified before cutoff"
     if state.retired or state.restricted or state.review in ("pending", "declined", "hold"):
         return (("remove",) if has else ()) + cleanup, "return review or restriction"
     if state.review not in (None, "approved"):
@@ -134,7 +179,30 @@ def plan_for(app, member, state, pair):
     return decision(member, state, *pair)
 
 
-async def apply_one(app, guild, actor, uid, expected, pair):
+def complete_recovery(gid, uid, actor, cycle, member, pair):
+    """Record both changes atomically, only after Discord confirms Verified."""
+    from profile_accounts import lock_account_links
+    with connect() as db:
+        lock_account_links(db)
+        db.execute("""SELECT 1 FROM pcl_return_reviews WHERE guild_id=%s AND discord_id=%s
+                      AND cycle=%s AND current_cycle FOR UPDATE""", (gid, uid, cycle))
+        fresh = _read(db, gid, [uid])[uid]
+        actions, _ = decision(member, fresh, *pair)
+        if fresh.recovery_cycle != cycle or not actions or actions[0] != "resolve":
+            return False
+        if db.execute("""UPDATE pcl_return_reviews SET status='approved', reviewer=%s,
+                         version=version+1, updated_at=CURRENT_TIMESTAMP
+                         WHERE cycle=%s AND current_cycle AND version=0 AND status='pending'""",
+                      (actor, cycle)).rowcount != 1:
+            raise RuntimeError("Review changed")
+        if db.execute("""UPDATE opgg_retired_members SET completed=TRUE
+                         WHERE guild_id=%s AND discord_id=%s AND NOT completed""",
+                      (gid, uid)).rowcount != 1:
+            raise RuntimeError("Retirement changed")
+    return True
+
+
+async def apply_one(app, guild, actor, uid, expected, pair, cycle=None):
     tickets = app.native_tickets
     with tickets.store.guard(guild.id):
         member = await guild.fetch_member(uid)
@@ -142,6 +210,25 @@ async def apply_one(app, guild, actor, uid, expected, pair):
         if not app.queue_snapshot_restored or plan_for(app, member, state[uid], pair) != expected:
             return "changed, skipped"
         actions, reason = expected
+        if actions[0] in ("restore", "resolve"):
+            if not cycle or state[uid].recovery_cycle != cycle:
+                return "changed, skipped"
+            added = actions[0] == "restore"
+            if added:
+                await member.add_roles(pair[0], reason=f"PCL syncroles by {actor} - {reason}")
+            try:
+                member = await guild.fetch_member(uid)
+                if pair[0] not in member.roles:
+                    return "role unconfirmed, preview again"
+                if (not app.queue_snapshot_restored or protected(member, tickets) or app.in_active_game(uid)
+                        or not await asyncio.to_thread(complete_recovery, guild.id, uid, actor, cycle, member, pair)):
+                    raise RuntimeError("Recovery changed")
+            except Exception:
+                if added and member.joined_at == state[uid].joined:
+                    await member.remove_roles(pair[0], reason="PCL role recovery could not be confirmed")
+                raise
+            logging.info("syncroles recovered staff verification guild=%s member=%s actor=%s", guild.id, uid, actor)
+            actions = actions[1:]
         for action in actions:
             role = pair[1] if action == "clear" else pair[0]
             method = member.add_roles if action == "add" else member.remove_roles
@@ -178,9 +265,10 @@ def register(bot, app):
                 or not tickets or tickets.config.guild_id != guild.id or not app.queue_snapshot_restored):
             return await ctx.send("Role recovery needs the configured server, Administrator and ready signup service.")
         try:
-            mode, target = parse(request)
+            recovery = request.strip() in ("recover", "preview recover", "apply recover")
+            mode, target = parse(request.replace("recover", "").strip() if recovery else request)
         except ValueError:
-            return await ctx.send("Usage: !syncroles preview [@player] or !syncroles apply [@player]")
+            return await ctx.send("Usage: !syncroles preview [@player or recover] or !syncroles apply [@player or recover]")
         if lock.locked():
             return await ctx.send("Role recovery is busy. Try again shortly.")
         async with lock:
@@ -195,29 +283,33 @@ def register(bot, app):
                     changes, rows = {}, []
                     for m in members:
                         ops, reason = plan_for(app, m, states[m.id], pair)
+                        if recovery and (not ops or ops[0] not in ("restore", "resolve")):
+                            if states[m.id].retired:
+                                rows.append(f"{m.id}: skipped - {reason}")
+                            continue
                         if ops:
-                            changes[m.id] = (ops, reason)
+                            changes[m.id] = ((ops, reason), states[m.id].recovery_cycle)
                         if ops or target or reason in ("legacy record without decision", "conflicting account evidence",
                                                         "retirement incomplete or marker mismatch", "unknown review state"):
                             rows.append(f"{m.id}: {', '.join(ops) or 'unchanged'} - {reason}")
-                    scope = f" {target}" if target else ""
+                    scope = " recover" if recovery else (f" {target}" if target else "")
                     title = (f"{len(changes)} proposed member changes. Add/remove affects Verified. "
-                             "Clear removes Missing OP.GG.")
+                             "Restore adds Verified and closes the cutoff review. Resolve closes it for an already Verified member. Clear removes Missing OP.GG.")
                     if changes:
                         title += f" Within 5 minutes run !syncroles apply{scope} in the same channel."
                     await report(author, title, rows)
                     if changes:
-                        previews[key] = (time.monotonic()+300, ctx.channel.id, target, pair, changes)
+                        previews[key] = (time.monotonic()+300, ctx.channel.id, target, pair, changes, recovery)
                     return await ctx.send("Private role preview sent. No roles changed.")
-                if not saved or time.monotonic() >= saved[0] or saved[1:4] != (ctx.channel.id, target, pair):
+                if not saved or saved[5] != recovery or time.monotonic() >= saved[0] or saved[1:4] != (ctx.channel.id, target, pair):
                     return await ctx.send("Run a fresh preview for this scope in this channel first.")
                 rows = []
-                for uid, expected in saved[4].items():
+                for uid, (expected, cycle) in saved[4].items():
                     if (not (await guild.fetch_member(author.id)).guild_permissions.administrator
                             or roles(guild, guild.roles) != pair):
                         break
                     try:
-                        outcome = await apply_one(app, guild, author.id, uid, expected, pair)
+                        outcome = await apply_one(app, guild, author.id, uid, expected, pair, cycle)
                     except Exception as exc:
                         logging.warning("syncroles member=%s error=%s", uid, type(exc).__name__)
                         outcome = "incomplete, preview again"
