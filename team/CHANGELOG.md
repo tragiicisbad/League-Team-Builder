@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 - 70xrightt-baseline-repair-01 - Staff undo and test queue recovery
+- By - @70xrightt
+- Changed - Include the legacy avoided role in preference undo. Adjust one synthetic test player to allow valid pairing. Use explicit third preferences and current team rows in PostgreSQL checks.
+- Public - skip
+- Verified - Compared against four failures on unchanged main in Actions run 50520228956. Full suite required before merge.
+- Follow-up - Confirm test-filled voice flow in Discord.
+
 ## 2026-12-18 - cxal-draft-tools-01 - Private captain tools
 - By - @cxal-dev
 - Changed - Local trial picks, side-by-side comparison, same-role results and eligible role swap previews. Existing pick and confirmation flow retained.

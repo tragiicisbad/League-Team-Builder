@@ -34,7 +34,7 @@ async def exercise():
     db.setup_database()
     riot.setup()
     voice_store.setup()
-    db.save_player(10, "Fixture", "Silver IV", 800, "Mid", "ADC", "Jungle")
+    db.save_player(10, "Fixture", "Silver IV", 800, "Mid", "ADC", third_role="Jungle")
     before = competitive()
     server = Server()
     server.staff.id = 10
@@ -80,7 +80,8 @@ async def exercise():
             synthetic = {
                 uid for uid, p in app.player_queue.items() if p.get("test_player")
             }
-            await app.generate_teams(server.context(server.queues))
+            assert await app.generate_teams(server.context(server.queues)) is not False
+            assert app.last_match_history_message_id is not None
             mid = app.last_teams_message_id
             post = server.history.posts[app.last_match_history_message_id]
             await f.svc.tick(g, True)
