@@ -22,8 +22,18 @@ class Policy:
         return json.dumps(vars(self))
 
 
+# Public deployment identifiers from the PCL bot's GitHub deployment status.
+# Match both so forks, preview environments and sibling services stay opt-in.
+PCL_SERVICE = "5efa954f-8741-41f3-8c42-713dd90f8c16"
+PCL_ENVIRONMENT = "38e525fd-1664-4fab-9c23-845ce92e9633"
+
+
 def policy():
-    if os.getenv("PCL_QUEUE_ENFORCEMENT", "").strip().lower() != "true":
+    enabled = os.getenv("PCL_QUEUE_ENFORCEMENT")
+    if enabled is None:
+        enabled = ("true" if os.getenv("RAILWAY_SERVICE_ID") == PCL_SERVICE
+                   and os.getenv("RAILWAY_ENVIRONMENT_ID") == PCL_ENVIRONMENT else "false")
+    if enabled.strip().lower() != "true":
         return Policy()
     try:
         minutes = tuple(int(m) for m in os.getenv("PCL_QUEUE_COOLDOWNS", "10,30,60").split(","))
