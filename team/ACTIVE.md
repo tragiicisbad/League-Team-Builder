@@ -35,3 +35,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — Team roadmap and changelog only. Preserve other owners and unmerged work.
 - Handoff — Retain links to the original acceptance checks.
+
+## 70xrightt-queue-ping-01 — First queue opening role ping
+- Owner and branch — @70xrightt • 70xrightt-queue-ping-01
+- Status and last update — In progress • 2026-12-19
+- Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
+- Handoff — Check refresh and recovery do not repeat the ping.
