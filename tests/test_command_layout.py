@@ -4,7 +4,7 @@ from copy import deepcopy
 import re
 from types import SimpleNamespace as NS
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import discord
 from discord.ext import commands
@@ -26,6 +26,26 @@ def content(inv, audience):
 
 
 class Layout(unittest.IsolatedAsyncioTestCase):
+    async def test_twitch_private_shortcut(self):
+        command = inventory().tree.get_command("twitch")
+        import bot
+        self.assertTrue(command.guild_only)
+        self.assertEqual(command.extras["directory"].access, catalog.PLAYER)
+        interaction = NS(response=AsyncMock())
+        with patch.object(bot, "tournament_service", None):
+            await command.callback(interaction)
+        send = interaction.response.send_message
+        send.assert_awaited_once()
+        self.assertTrue(send.await_args.kwargs["ephemeral"])
+        self.assertNotIn("view", send.await_args.kwargs)
+        send.reset_mock()
+        with patch.object(bot, "tournament_service", NS(live_origin="https://example.org")):
+            await command.callback(interaction)
+        send.assert_awaited_once()
+        self.assertTrue(send.await_args.kwargs["ephemeral"])
+        self.assertEqual([b.url for b in send.await_args.kwargs["view"].children],
+                         ["https://example.org/#profile", "https://example.org/live"])
+
     async def test_every_visible_registration_and_alias_appears_once(self):
         bot = inventory()
         inv = catalog.discover(bot, tickets=True, riot=True)
@@ -33,7 +53,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
         for retired in ("opggpanel", "syncopggroles", "pendingopgg"):
             self.assertIsNone(bot.get_command(retired))
-        self.assertEqual(inv.total, 104)
+        self.assertEqual(inv.total, 105)
         self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
         self.assertIs(bot.get_command("syncprimaryroles"), bot.get_command("syncqueueroles"))
         self.assertIsNot(bot.get_command("syncroles"), bot.get_command("syncqueueroles"))
@@ -46,7 +66,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 21, 1), ("staff", 56, 3), ("restricted", 17, 1)):
+        for key, published, panels in (("player", 22, 1), ("staff", 56, 3), ("restricted", 17, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)
@@ -58,7 +78,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sum(" — " in line for line in raw.splitlines()), published)
         player = content(inv, "player")
         self.assertNotIn("Utilities", player)
-        for text in ("`!profile [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory "):
+        for text in ("`!profile [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory ", "`/twitch`"):
             self.assertIn(text, player)
         games, people, admin = ["\n".join(p) for p in catalog.cards(inv, "staff").values()]
         self.assertIn("`!result blue`", games)
