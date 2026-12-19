@@ -36,3 +36,10 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — Twitch opt-in, polling, role and voice notices, read-only match POVs, website homepage and /live. New twitch_client.py, pcl_live*.py, live_matches.py, bot.py and riot_integration.py wiring, website/index.html and static app/live/live-link JS and CSS, tests and documentation.
 - Handoff — Keep prediction cards, result hooks, rating sync and standings untouched. Disabled until configured. Live acceptance pending.
+
+
+## 70xrightt-syncroles-01 — Admin Verified role recovery
+- Owner and branch — @70xrightt • 70xrightt-syncroles-01
+- Status and last update — In progress • 2026-12-19
+- Scope — role_sync.py, command registration in bot.py, command metadata, tests and team docs. Verified and retired marker only.
+- Handoff — Preview and confirmed apply, no Twitch, rating or signup edits. Owner handles Discord testing.
