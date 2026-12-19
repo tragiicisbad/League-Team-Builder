@@ -29,9 +29,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
-
-## 70xrightt-twitch-entry-01 — Discord Twitch linking shortcuts
-- Owner and branch — @70xrightt • 70xrightt-twitch-entry-01
-- Status and last update — In progress • 2026-12-19
-- Scope — PCL-e4789a06. Own profile Twitch button, private /twitch fallback, command catalog, tests and docs. Preserve wallet and rating work.
-- Handoff — Use existing website authorization. No changes to consent or streaming roles.
