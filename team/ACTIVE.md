@@ -36,9 +36,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — Twitch opt-in, polling, role and voice notices, read-only match POVs, website homepage and /live. New twitch_client.py, pcl_live*.py, live_matches.py, bot.py and riot_integration.py wiring, website/index.html and static app/live/live-link JS and CSS, tests and documentation.
 - Handoff — Keep prediction cards, result hooks, rating sync and standings untouched. Disabled until configured. Live acceptance pending.
-
-## 70xrightt-opgg-sunset-01 — End Missing OP.GG grace period
-- Owner and branch — @70xrightt • 70xrightt-opgg-sunset-01
-- Status and last update — In progress • 2026-12-19
-- Scope — Retire legacy intake, migrate role holders to returning review, preserve history. opgg_submissions.py, returning.py, ticketing.py, command metadata, onboarding hooks, tests and docs.
-- Handoff — Separate from Twitch wiring and rating sync. Discord acceptance pending.
