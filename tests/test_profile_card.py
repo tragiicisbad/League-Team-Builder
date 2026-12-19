@@ -18,7 +18,7 @@ from pcl_ratings import ROLES
 URL = "https://op.gg/lol/summoners/na/Fixture-NA1"
 
 
-def card(actor=1, n=12, avatar=True):
+def card(actor=1, n=12, avatar=True, live_origin=None):
     people = {i: NS(id=i, display_name=f"Player {i}") for i in range(1, 11)}
     guild = NS(id=100, get_member=people.get)
     member = people[7]
@@ -46,6 +46,7 @@ def card(actor=1, n=12, avatar=True):
         role_icon=lambda key: f"<:{key}:123456789012345671>",
         lookup=Mock(return_value=URL),
         url=URL,
+        live_origin=live_origin,
         honours="Season 1 — 👑 The Champion · 2,450 MMR",
         mayram=dict(rating=1000, wins=0, losses=0, streak=0),
     )
@@ -93,6 +94,24 @@ NAV = "Explore player statistics"
 
 
 class Cards(unittest.IsolatedAsyncioTestCase):
+    async def test_twitch_links_survive_profile_navigation_only_for_self(self):
+        origin = "https://example.org"
+
+        def links(view):
+            return [item.url for item in view.walk_children()
+                    if isinstance(item, discord.ui.Button) and item.url and item.url.startswith(origin)]
+
+        self.assertEqual(links(card(actor=7)), [])
+        self.assertEqual(links(card(actor=1, live_origin=origin)), [])
+        own = card(actor=7, live_origin=origin)
+        expected = [origin + "/#profile", origin + "/live"]
+        self.assertEqual(links(own), expected)
+        for tab in ("Role Statistics", "Match History", "Overview"):
+            own.switch(tab)
+            own.render()
+            self.assertEqual(links(own), expected)
+            self.assertLessEqual(own.total_children_count, 40)
+
     def setUp(self):
         self.boards = self.enterContext(
             patch("seasonal_title_discord.boards", AsyncMock(return_value=[board(i) for i in range(42)]))
