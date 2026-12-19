@@ -81,6 +81,46 @@ async def exercise():
     assert states[1].retired and states[2].review == "pending"
     assert states[3].submission == "pending" and states[4].submission == "approved"
     assert states[5].finished and states[5].marker_id == 7 and not states[6].registered
+    # Recreate a previously Verified signup with private staff evidence only.
+    member = members[1]
+    with database.connect() as db:
+        ticket = db.execute("""INSERT INTO native_tickets(guild_id,owner_id,kind,status,created_at)
+                            VALUES(42,1,'signup','closed',%s) RETURNING id""", (member.joined_at,)).fetchone()[0]
+        db.execute("INSERT INTO ticket_intake(ticket_id,verified_by) VALUES(%s,99)", (ticket,))
+        url = "https://op.gg/lol/summoners/na/Fixture-NA1"
+        db.execute("""INSERT INTO ticket_profiles(ticket_id,identity,original_url,profile_url,region,
+                   game_name,tag_line,message_id,submitted_at) VALUES(%s,'test',%s,%s,'na','Fixture','NA1',70,%s)""",
+                   (ticket, url, url, member.joined_at))
+        db.execute("""INSERT INTO staff_opgg_evidence(player_id,ticket_scope,identity,original_url,
+                   profile_url,region,game_name,tag_line,submitted_by,submitted_at)
+                   VALUES(1,%s,'test',%s,%s,'na','Fixture','NA1',99,%s),
+                         (2,0,'rejected',%s,%s,'na','Rejected','NA1',99,%s)""",
+                   (ticket, url, url, member.joined_at, url, url, members[2].joined_at))
+    states = role_sync.evidence(42, [1, 2])
+    cycle = states[1].recovery_cycle
+    assert cycle and not states[2].recovery_cycle
+    assert role_sync.decision(member, states[1], verified, marker)[0] == ("restore",)
+    assert not role_sync.complete_recovery(42, 1, 99, cycle, member, (verified, marker))
+    with database.connect() as db:
+        db.execute("UPDATE staff_opgg_evidence SET submitted_at=now() WHERE player_id=1")
+    assert not role_sync.evidence(42, [1])[1].recovery_cycle
+    with database.connect() as db:
+        db.execute("UPDATE staff_opgg_evidence SET submitted_at=%s,ticket_scope=0 WHERE player_id=1",
+                   (member.joined_at,))
+        db.execute("UPDATE pcl_return_reviews SET version=1 WHERE cycle=%s", (cycle,))
+    assert not role_sync.evidence(42, [1])[1].recovery_cycle
+    with database.connect() as db:
+        db.execute("UPDATE pcl_return_reviews SET version=0 WHERE cycle=%s", (cycle,))
+    member.roles.append(verified)
+    assert role_sync.complete_recovery(42, 1, 99, cycle, member, (verified, marker))
+    assert not role_sync.complete_recovery(42, 1, 99, cycle, member, (verified, marker))
+    after = role_sync.evidence(42, [1, 2])
+    assert not after[1].retired and after[1].review == "approved" and after[2].retired
+    assert role_sync.decision(member, after[1], verified, marker)[0] == ()
+    with database.connect() as db:
+        assert not db.execute("SELECT 1 FROM approved_opgg_profiles").fetchone()
+        assert db.execute("SELECT * FROM players ORDER BY discord_id").fetchall() == originals
+    print("Staff recovery, rejection protection, stable repeat and private evidence passed")
     print("OP.GG retirement cutoff, access, preserved data, safe deletion and retry passed")
 
 
