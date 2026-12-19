@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-queue-ping-01 — Queue opening notifications
+- By — @70xrightt
+- Changed — Restrict each new signup mention to one matching role. Skip missing or ambiguous roles, reposts and recovery.
+- Public — Emerald and Below queues ping Chuds when they open. Other new queues ping Verified.
+- Verified — Python compilation and five focused mocked tests passed. Discord delivery unverified.
+- Follow-up — Confirm one notification per opening and silent reposts in Discord.
+
 ## 2026-12-19 — 70xrightt-live-card-01 — Automatic role and match number on PCL Live
 - By — @70xrightt
 - Changed — Use existing website sharing for active League stream cards. Only confirmed perspectives expose team and match grouping. No relinking, new permissions or database changes.
