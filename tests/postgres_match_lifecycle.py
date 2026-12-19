@@ -132,7 +132,7 @@ async def simulate():
             assert len(card.fields) == (2 if mode == "mayram" else 3)
             if mode != "mayram":
                 for field in card.fields[:2]:
-                    assert [row.split("**")[1] for row in field.value.split("\n\n")] == app.ROLES
+                    assert [row.split("**")[1] for row in field.value.splitlines()] == app.ROLES
             mid = app.last_match_history_message_id
             assert len(server.history.posts) == index
             post = server.history.posts[mid]
@@ -294,7 +294,7 @@ if __name__ == "__main__":
             mayram_ratings.setup()
             for p in TEAM:
                 db.save_player(
-                    p["discord_id"], p["name"], "Silver IV", 800, "Mid", "ADC", "Jungle"
+                    p["discord_id"], p["name"], "Silver IV", 800, "Mid", "ADC", third_role="Fill"
                 )
             # Start at a genuine synthetic rollover and check the same result
             # paths used by manual, draft, automated, cancelled and test games.
