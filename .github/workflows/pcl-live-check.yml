@@ -11,14 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 372a5072183a201dce708f5ccf26d6168f891434
+          ref: fde1da9a6a25b5e2ee22c4a670e9aa57d588218d
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact head and diff
         run: |
-          test "$(git rev-parse HEAD)" = "372a5072183a201dce708f5ccf26d6168f891434"
-          git diff --check e17f94075e6aa52da8bb8a6e984a835e1eae1bd3 HEAD
-          git diff --stat e17f94075e6aa52da8bb8a6e984a835e1eae1bd3 HEAD
+          test "$(git rev-parse HEAD)" = "fde1da9a6a25b5e2ee22c4a670e9aa57d588218d"
+          git diff --check 125838ccdcfe4a2dd7b748537fad25d8c3125d52 HEAD
+          git diff --stat 125838ccdcfe4a2dd7b748537fad25d8c3125d52 HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
