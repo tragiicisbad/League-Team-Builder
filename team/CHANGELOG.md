@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-queue-recovery-acceptance-01 — Production ready penalties
+- By — @70xrightt
+- Changed — Enable the existing policy by default on the PCL production worker only. Explicit overrides, guild validation and interruption exemptions still apply.
+- Public — A missed ready check starts with a private warning. Repeated misses within 24 hours can trigger cooldowns and staff review.
+- Verified — Isolated policy tests. Staff confirmation of the live setting and private delivery remains pending.
+
 ## 2026-12-19 — 70xrightt-ready-expiry-01 — Ready timeout recovery
 - By — @70xrightt
 - Changed — Sample delivery independently of signup latency and retry FIFO selection if the waitlist changes during expiry. Preserve outage exemptions and existing opt-in enforcement.
