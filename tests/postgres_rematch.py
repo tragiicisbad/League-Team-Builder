@@ -156,6 +156,7 @@ async def simulate():
                 draft = NS(
                     confirmed=[True, True],
                     roster=ids,
+                    teams=[ids[:5], ids[5:]],
                     captains=[ids[0], ids[5]],
                     assignments=[dict(zip(app.ROLES, ids[start:])) for start in (0, 5)],
                 )
