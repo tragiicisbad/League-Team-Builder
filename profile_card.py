@@ -80,7 +80,7 @@ class CardState(relationships.PlayerView):
 
 
 def twitch_buttons(origin):
-    """Fresh link buttons for each card render or private slash response."""
+    """Fresh link buttons for each card render or !twitch response."""
     return (
         ui.Button(label="Link or manage Twitch", url=origin + "/#profile"),
         ui.Button(label="Watch PCL Live", url=origin + "/live"),
