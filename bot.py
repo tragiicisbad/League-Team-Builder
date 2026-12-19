@@ -1020,7 +1020,7 @@ committed_match = None
 queue_locked = False
 ready_check = None
 ready_retry = 0
-READY_CHECK_SECONDS = 300
+READY_CHECK_SECONDS = 180
 last_blue_team = []
 last_red_team = []
 voice_game = None
@@ -1575,7 +1575,7 @@ def build_queue_embed(ranks=None):
     if len(waiting) > len(lines):
         lines.append(f"+ {len(waiting)-len(lines)} more in order")
     embed.add_field(name=f"Waitlist · {len(waiting)}", value="\n".join(lines) or "No players waiting.")
-    embed.set_footer(text="Select JOIN on the signup post. Once ten fit, everyone confirms within five minutes. "
+    embed.set_footer(text="Select JOIN on the signup post. Once ten fit, everyone confirms within three minutes. "
                           "Confirmed players keep priority after a timeout. Activity resets the one-hour idle timer.")
     return embed
 
@@ -3050,7 +3050,7 @@ async def publish_launcher(repost):
                        "and #9 faces #10. Other winners face the closest eligible rating. No bids keeps the two "
                        "lowest. First pick or side is drawn separately.")
         actions["pcl_queue_" + key] = details
-    embed.set_footer(text="Complete signup to join. All ten players must pass a five-minute ready check.")
+    embed.set_footer(text="Complete signup to join. All ten players must pass a three-minute ready check.")
     payload = pcl_ui.card(embed, QueueLauncherView(), actions=actions, marker="PCL queue launcher")
     previous = None
     if row:
