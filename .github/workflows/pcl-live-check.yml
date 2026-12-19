@@ -17,6 +17,12 @@ jobs:
         with:
           ref: ${{ matrix.revision }}
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check compatibility with PR 212 in runner only
+        run: |
+          git diff 6a3df073084161ad48575aaf2778347c74d6ecc6 f7ced96d109006d629db2c1d6b8c0b4429cb0fd5 -- bot.py staff_audit.py tests | git apply
+          git diff --check
+          git diff --stat
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
