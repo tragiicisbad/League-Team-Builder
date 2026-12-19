@@ -14,7 +14,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 ## 2026-12-19 — 70xrightt-ready-expiry-01 — Ready timeout recovery
 - By — @70xrightt
 - Changed — Sample delivery independently of signup latency and retry FIFO selection if the waitlist changes during expiry. Preserve outage exemptions and existing opt-in enforcement.
-- Public — Players who confirm keep their places when a ready check expires, even if someone joins the waitlist during recovery.
+- Public — Ready checks now last three minutes. Players who confirm keep their places when the check expires, even if someone joins the waitlist during recovery.
 - Verified — Python compilation and isolated before/after timeout simulations with mock Discord and storage. CI and live acceptance pending.
 - Follow-up — 70xrightt-queue-recovery-acceptance-01 for policy activation.
 
