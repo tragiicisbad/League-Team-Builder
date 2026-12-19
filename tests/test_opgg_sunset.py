@@ -21,6 +21,7 @@ class Cleanup(IsolatedAsyncioTestCase):
             self.member.roles.remove(role)
         self.member.remove_roles = AsyncMock(side_effect=remove)
         self.enterContext(patch.object(sunset, "connect", return_value=nullcontext(None)))
+        self.enterContext(patch.object(sunset, "lock_account_links"))
         self.enroll = self.enterContext(patch.object(sunset, "enroll",
             side_effect=lambda *args: self.order.append("checkpoint") or True))
 
