@@ -14,7 +14,20 @@ VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
 
 def live(uid):
-    return {"user_id": uid, "type": "live", "user_login": "player_" + uid}
+    return {"user_id": uid, "type": "live", "user_login": "player_" + uid,
+            "user_name": "Player", "title": "Game", "game_name": "League of Legends",
+            "thumbnail_url": "", "viewer_count": 0}
+
+
+class StreamPayloadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bad_card_fields_do_not_reach_the_public_directory(self):
+        for key, value in (("title", None), ("game_name", 9), ("viewer_count", True),
+                           ("viewer_count", -1), ("user_name", []), ("thumbnail_url", {})):
+            client = TwitchClient("fixture", "fixture")
+            with self.subTest(key=key, value=value), patch.object(
+                client, "_batch", return_value=[live("1") | {key: value}]
+            ), self.assertRaises(TwitchError):
+                await client.get_streams(["1"])
 
 
 class TwitchTests(unittest.IsolatedAsyncioTestCase):

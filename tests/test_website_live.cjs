@@ -79,6 +79,20 @@ function click(link) {
   assert.equal(links.length,2);
   assert(click(links[1]));
   assert.match(directory.stage.children[1].src,/channel=charlie/);
+  // A slow request from before an opt-out cannot restore a removed channel.
+  let finish;
+  const previous = body;
+  context.fetch = () => new Promise(done => {finish = done;});
+  const inFlight = refresh();
+  context.fetch = fetch;
+  body = {enabled:true,streams:[row]};
+  await window.pclLive.sharingChanged();
+  assert.equal(directory.stage,null);
+  assert.equal(get('pcl-live-count').textContent,'1');
+  finish({ok:true,json:async()=>previous});
+  await inFlight;
+  assert.equal(get('pcl-live-count').textContent,'1');
+  assert.equal(directory.children[1].children[0].href,'https://www.twitch.tv/alpha');
   body = {enabled:true,streams:[]};
   await refresh();
   assert.equal(directory.stage,null);

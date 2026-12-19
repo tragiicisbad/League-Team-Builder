@@ -130,3 +130,6 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await post("preferences", website=False, discord=False))["website"])
         self.assertFalse((await post("unlink"))["linked"])
         self.assertEqual(change.call_count, 6)
+        change.assert_called_with(2, stop_discord=True)
+        self.assertEqual(change.call_args_list[0].args, (2,))
+        self.assertFalse(change.call_args_list[2].kwargs["stop_discord"])

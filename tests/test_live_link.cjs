@@ -21,7 +21,7 @@ test('Twitch sharing is private until saved and a late response cannot survive s
   const reset = {disabled: true};
   const nodes = {'pcl-live-link': root, 'profile-dialog': dialog, 'profile-reset': reset};
   const calls = [];
-  let sync, resolve;
+  let sync, resolve, refreshes = 0;
   const fetch = (url, options) => {
     calls.push({url, options});
     return new Promise(done => { resolve = data => done({ok: true, json: async () => data}); });
@@ -29,6 +29,7 @@ test('Twitch sharing is private until saved and a late response cannot survive s
   const flush = () => new Promise(done => setImmediate(done));
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../website/static/live-link.js'), 'utf8'), {
     URL, AbortSignal, fetch, location: {href: 'https://example.test/#profile'},
+    window: {pclLive: {sharingChanged() { refreshes++; }}},
     document: {getElementById: id => nodes[id], createElement: tag => new Element(tag)},
     MutationObserver: class { constructor(fn) { sync = fn; } observe() {} }
   });
@@ -49,6 +50,7 @@ test('Twitch sharing is private until saved and a late response cannot survive s
   assert.deepEqual(JSON.parse(calls[1].options.body), {website: true, discord: false});
   resolve({...profile, website: true, match: {number: 7, id: 'seat'}});
   await flush();
+  assert.equal(refreshes, 1);
   root.querySelectorAll('button').find(b => b.textContent.includes('#7')).click();
   assert.equal(calls[2].url, '/api/live/match');
   assert.deepEqual(JSON.parse(calls[2].options.body), {match_id: 'seat'});
@@ -56,6 +58,7 @@ test('Twitch sharing is private until saved and a late response cannot survive s
   sync();
   resolve(profile);
   await flush();
+  assert.equal(refreshes, 2);
   assert.equal(root.hidden, true);
   assert.equal(root.children.length, 0);
 });
