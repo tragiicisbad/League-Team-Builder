@@ -255,6 +255,8 @@ class TournamentService:
         self.sync_roles = sync_roles
         self.resolve = resolve
         self.profile_scope = profile_scope
+        self.live_source = (None, None)
+        self.live_origin = None
         self.activity = activity
         self.voice = voice
         self.runner = None
@@ -321,6 +323,10 @@ class TournamentService:
         if auth.configured:
             auth.setup()
         auth.routes(app)
+        from pcl_live import install as install_live
+        self.live_origin = install_live(app, auth, self.profile_scope, *self.live_source)
+        app.router.add_get("/live", self.home)
+        app.router.add_get("/live/", self.home)
         if self.draft_source:
             from website_draft import install
             install(app, auth, self.profile_scope, self.draft_source)
