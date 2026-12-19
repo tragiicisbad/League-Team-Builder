@@ -57,7 +57,7 @@ from dotenv import load_dotenv
 from profile_accounts import ProfileLinkError, approve_profile, approved_profile_url, approved_profile_urls
 from opgg_profiles import league_of_graphs_url
 from opgg_management import register_opgg_commands
-from opgg_submissions import register_submission_commands
+import opgg_sunset
 import seasonal_title_discord
 from history_recovery_discord import register_history
 from relationship_discord import register_relationships
@@ -4265,7 +4265,6 @@ async def on_ready():
         bot.add_dynamic_items(rematch_discord.Choice)
     start_native_tickets()
     start_membership_monitor()
-    opgg_submission_service.start()
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView(volunteer=True))
         bot.add_view(ReadyControls())
@@ -4274,6 +4273,7 @@ async def on_ready():
         bot.add_view(MatchResultView())
         persistent_views_registered = True
     await restore_queue_snapshot()
+    opgg_sunset.start(sys.modules[__name__])
     if captain_auction.enabled() and queue_snapshot_restored and prediction_service is None:
         from coin_predictions import Service
         service = Service(
@@ -6279,7 +6279,6 @@ async def sync_return(member, actor_id, player):
 
 
 async def refresh_return(guild):
-    opgg_submission_service.changed(guild.id)
     if membership_monitor:
         membership_monitor.refresh_pending = True
         await membership_monitor.flush(guild)
@@ -7889,7 +7888,6 @@ staff_dashboard.register(bot, sys.modules[__name__])
 voice_controls.register(bot, sys.modules[__name__])
 queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
-opgg_submission_service = register_submission_commands(bot, is_admin_member, STAFF_ROLE_NAMES, VERIFIED_ROLE_NAME)
 wrapped_discord.register(bot)
 import season_center
 season_center.register(bot, sys.modules[__name__])

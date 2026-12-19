@@ -1563,6 +1563,8 @@ class TicketService:
             approved = not any(profile[2] for profile in profiles) and bool(public_url)
             review = return_state.bind(conn, ticket) if rendered.status == "open" and player else None
             if review:
+                from returning import retirement_evidence
+                evidence = retirement_evidence(conn, ticket)
                 reminders.stop(conn, ticket, "Returning player review")
                 completion.supersede(conn, ticket, "New return cycle")
                 # A still-open ticket may carry verification from the previous membership.
@@ -1599,7 +1601,7 @@ class TicketService:
                                           marker=completion.marker(ticket), edit=True)
                     if not pcl_ui.current(prior, pending["view"]):
                         await prior.edit(**pending)
-            embed = welcome(ticket, player, review, public_url, verified)
+            embed = welcome(ticket, player, review, public_url, verified, evidence=evidence)
             view = TicketView(self)
             view.remove_item(view.signup)
             view.remove_item(view.verify)
@@ -1977,10 +1979,26 @@ class TicketService:
             if ticket.id != expected.id or not self.signup_is_open(interaction, ticket):
                 raise TicketError("Only the owner of this open, unverified ticket can submit a profile.")
             with connect() as conn:
-                if return_state.blocked(conn, ticket.guild_id, ticket.owner_id):
-                    raise TicketError("Use Review Return for this ticket.")
+                review = return_state.current(conn, ticket.guild_id, ticket.owner_id)
+                if review and review.status != "approved":
+                    from returning import retirement_evidence
+                    if (review.ticket_id != ticket.id or review.status not in ("pending", "hold")
+                            or retirement_evidence(conn, ticket) is None):
+                        raise TicketError("Use Review Return for this ticket.")
             changed = save_submission(ticket, interaction, modal_url=profile.url,
                                       existing_verified=any(r.name == "Verified" for r in interaction.user.roles))
+            if not changed and review and review.status != "approved":
+                # The same identity may already exist on a still-open ticket from before
+                # retirement. A fresh owner modal can reconfirm it without deleting history.
+                with connect() as conn:
+                    if retirement_evidence(conn, ticket) is False:
+                        changed = conn.execute("""UPDATE ticket_profiles SET message_id=%s, submitted_at=%s
+                            WHERE ticket_id=%s AND identity=%s AND profile_url=%s AND submitted_at < %s""",
+                            (interaction.id, interaction.created_at, ticket.id, profile.identity,
+                             profile.url, interaction.created_at)).rowcount
+                        if changed:
+                            conn.execute("UPDATE ticket_intake SET revision=revision+1 WHERE ticket_id=%s", (ticket.id,))
+                            ticket_event(conn, ticket, f"reconfirm:{interaction.id}", "Owner reconfirmed OP.GG")
         if changed:
             await self.signup_saved(ticket.owner_id)
         return ("OP.GG received." if changed else "This profile is already recorded."), None

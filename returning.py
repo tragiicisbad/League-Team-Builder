@@ -42,14 +42,33 @@ def preferences(player, emoji=lambda _: ""):
     return "\n".join(lines)
 
 
-def welcome(ticket, player, review, url, verified):
+def retirement_evidence(db, ticket):
+    """None for ordinary returns, otherwise whether this ticket has fresh evidence."""
+    row = db.execute("""SELECT EXISTS (
+            SELECT 1 FROM ticket_profiles p
+            LEFT JOIN ticket_profile_sources s ON s.ticket_id=p.ticket_id AND s.message_id=p.message_id
+            WHERE p.ticket_id=%s AND p.submitted_at >= m.created_at
+            AND p.profile_url IS NOT NULL AND p.game_name IS NOT NULL AND p.tag_line IS NOT NULL
+            AND NOT COALESCE(s.edited,FALSE) AND NOT COALESCE(s.deleted,FALSE))
+        FROM opgg_retired_members m WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed""",
+        (ticket.id, ticket.guild_id, ticket.owner_id)).fetchone()
+    return bool(row[0]) if row else None
+
+
+def welcome(ticket, player, review, url, verified, *, evidence=None):
     embed = discord.Embed(title="🔄 Welcome Back to PCL!", color=discord.Color.blue(),
         description="We found your previous PCL registration. Your ratings, statistics and match history "
                     "have been preserved. Staff will review your registration before restoring access.")
     embed.add_field(name="Previous Registration", inline=False, value=(
         f"Overall — {label(player['rating'])}\n{preferences(player)}\n"
         + (f"[OP.GG]({url})" if url else "OP.GG — Not linked")))
-    embed.add_field(name="Time Away", value=duration(review), inline=False)
+    if evidence is None:
+        embed.add_field(name="Time Away", value=duration(review), inline=False)
+    elif review.status != "declined":
+        embed.add_field(name="Account verification", inline=False, value=(
+            "OP.GG received. Confirm your role preferences with staff here." if evidence else
+            "The OP.GG grace period ended. Use **Submit OP.GG** to share your current profile "
+            "in this private ticket and confirm your role preferences with staff."))
     status = {
         "declined": "Return denied.",
         "hold": "Return on hold.",
@@ -70,6 +89,7 @@ class Case:
     history: tuple
     restricted: bool
     prior_ticket: bool
+    retirement_evidence: bool | None = None
 
     @property
     def key(self):
@@ -79,6 +99,8 @@ class Case:
     def approval_blockers(self):
         r, player = self.review, self.context[0]
         result = []
+        if self.retirement_evidence is False:
+            result.append("A fresh OP.GG profile is required in this ticket before access can be restored.")
         if self.prior_ticket:
             result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
@@ -125,7 +147,8 @@ def read_case(db, ticket, member):
     prior_ticket = player["verified_by"] or db.execute(
         "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s AND state<>'superseded'", (ticket.id,)).fetchone()
     return Case(r, context, conflict, bool(pending), bool(held), tuple(row[0] for row in history),
-                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket))
+                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket),
+                retirement_evidence(db, ticket))
 
 
 def card(service, case):
@@ -293,6 +316,9 @@ def finish(db, ticket, member, actor, checkpoint, expected):
     completion.schedule(db, ticket, actor, after[0], fingerprint(after), returning=True)
     db.execute("""UPDATE pcl_return_reviews SET status='approved',undo_verified=FALSE,version=version+1,
                   updated_at=CURRENT_TIMESTAMP WHERE cycle=%s""", (checkpoint.cycle,))
+    if case.retirement_evidence is True:
+        db.execute("""UPDATE opgg_retired_members SET completed=TRUE
+            WHERE guild_id=%s AND discord_id=%s AND NOT completed""", (ticket.guild_id, ticket.owner_id))
     saved = state.current(db, ticket.guild_id, member.id)
     state.log(db, saved, "Returning player approved", actor)
     if checkpoint.sync_attempts > 1:

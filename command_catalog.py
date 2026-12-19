@@ -117,12 +117,6 @@ missingopgg|Find missing accounts and confirm public linking of staff-reviewed s
 setopgg|Link a profile or preview a replacement.|@player <OP.GG link>
 removeopgg|Preview removal of an approved link.|@player
 """)
-    group("opgg_submissions", "OP.GG Management", STAFF, """
-syncopggroles|Sync missing-account roles.
-pendingopgg|Open pending submissions privately after setup.
-""")
-    group("opgg_submissions", "OP.GG Management", ADMIN,
-          "opggpanel|Setup, publish, status, diagnose or disable.|setup|diagnose")
     group("bot", "Native Tickets", ADMIN, "ticketpanel|Publish or disable signup intake.|publish|disable")
     group("queue_commands", "Queue Moderation", STAFF, """
 queuestatus|Check a player's eligibility privately.|@player
