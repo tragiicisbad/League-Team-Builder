@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-19 — 70xrightt-twitch-entry-01 — Discord Twitch shortcuts
+- By — @70xrightt
+- Changed — Own profile cards keep Twitch links across tab changes. The !twitch reply uses the same website and reports when PCL Live is unavailable.
+- Public — Link or manage Twitch from your own !profile card or use !twitch for a shortcut.
+- Verified — See PR for command inventory, profile navigation, privacy and full suite results. Live Discord acceptance pending.
+- Follow-up — 70xrightt-pcl-live-acceptance-01. Test !twitch and a fresh !profile card in Discord.
+
 ## 2026-12-19 — 70xrightt-pcl-live-01 — PCL Live
 - By — @70xrightt
 - Changed — Opt-in Twitch linking, live directory and homepage, confirmed match POVs, Discord roles and voice awareness behind a disabled flag. See PCL_LIVE.md.

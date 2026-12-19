@@ -79,6 +79,14 @@ class CardState(relationships.PlayerView):
         self.menu("Filter by season", options, self.season, choose)
 
 
+def twitch_buttons(origin):
+    """Fresh link buttons for each card render or !twitch response."""
+    return (
+        ui.Button(label="Link or manage Twitch", url=origin + "/#profile"),
+        ui.Button(label="Watch PCL Live", url=origin + "/live"),
+    )
+
+
 class ProfileCard(ui.LayoutView):
     def __init__(
         self,
@@ -90,6 +98,7 @@ class ProfileCard(ui.LayoutView):
         mayram=None,
         honours="",
         url=None,
+        live_origin=None,
         rank_icon=lambda _: "",
         role_icon=lambda _: "",
         role_label=str,
@@ -113,6 +122,7 @@ class ProfileCard(ui.LayoutView):
             board=board,
         )
         self.rank_icon, self.role_icon, self.role_label = rank_icon, role_icon, role_label
+        self.live_origin = live_origin if actor == member.id else None
         self.mayram, self.honours, self.url, self.lookup = mayram, honours, url, lookup
         self.load_records, self.load_mayram = load_records, load_mayram
         self.message = None
@@ -375,6 +385,8 @@ class ProfileCard(ui.LayoutView):
             box.add_item(ui.ActionRow(*buttons))
         self.clear_items()
         self.add_item(box)
+        if self.live_origin:
+            self.add_item(ui.ActionRow(*twitch_buttons(self.live_origin)))
 
     def callback(self, item, change):
         async def handle(i):

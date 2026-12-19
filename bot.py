@@ -5230,6 +5230,26 @@ async def changeroles(ctx):
 
 
 @bot.command()
+@commands.guild_only()
+async def twitch(ctx):
+    """Show generic Twitch links. The website authenticates each visitor separately."""
+    from profile_card import twitch_buttons
+
+    origin = getattr(tournament_service, "live_origin", None)
+    if not origin:
+        await ctx.send(**pcl_ui.card(content="PCL Live is currently unavailable."))
+        return
+    view = discord.ui.View(timeout=300)
+    for button in twitch_buttons(origin):
+        view.add_item(button)
+    await ctx.send(**pcl_ui.card(
+        content="### PCL Live\nSign in with your verified Discord account and choose **Connect Twitch** "
+                "in your PCL profile. You can share on the website, in Discord, or both.",
+        view=view,
+    ))
+
+
+@bot.command()
 async def profile(ctx, member: discord.Member = None):
     member = member or ctx.author
     player = await asyncio.to_thread(get_player, member.id)
@@ -5272,17 +5292,12 @@ async def build_player_analytics(member, player, actor_id, *, initial="Overview"
         player = dict(player, captain=await asyncio.to_thread(captain_standings.profile, member.id))
     except Exception:
         logging.warning("Captain profile unavailable")
-    card = ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
+    return ProfileCard(actor_id, member, player=player, records=records, mayram=mayram,
+                       live_origin=getattr(globals().get("tournament_service"), "live_origin", None),
                        rank_icon=rank_emoji, role_icon=role_emoji, role_label=role_display_name,
                        url=url, honours=honours, lookup=approved_profile_url,
                        load_records=load_player_matches if lazy else None,
                        load_mayram=mayram_ratings.get_rating if lazy else None)
-    origin = getattr(globals().get("tournament_service"), "live_origin", None)
-    if origin and actor_id == member.id:
-        card.add_item(discord.ui.ActionRow(
-            discord.ui.Button(label="Link or manage Twitch", url=origin + "/#profile"),
-            discord.ui.Button(label="Watch PCL Live", url=origin + "/live")))
-    return card
 
 
 async def open_player_card(ctx, member, tab, board="Overview"):
