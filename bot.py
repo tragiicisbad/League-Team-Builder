@@ -3644,14 +3644,20 @@ async def finish_ready_check(check, channel):
                 raise ValueError("Eligibility changed")
             return recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
 
-        result = await asyncio.to_thread(evaluate)
-        # Wait for accepted clicks to finish writing. Never overwrite the
-        # evidence used by recovery.commit to detect a stale confirmation set.
-        async with bot.queue_write_lock:
-            pass
-        if (not check_current(check) or check["uncertain"] or not bot.is_ready()
-                or tuple(waiting.items()) != tuple(waitlist_queue.items())):
-            raise ValueError("Roster or connection changed")
+        # JOIN/LEAVE can change the waitlist during database lookups. Recompute
+        # promotions against the new order without restarting all ten players.
+        for attempt in range(3):
+            result = await asyncio.to_thread(evaluate)
+            async with bot.queue_write_lock:
+                pass
+            if (not check_current(check) or check["uncertain"] or not bot.is_ready()
+                    or tuple(roster.items()) != tuple(player_queue.items())):
+                raise ValueError("Roster or connection changed")
+            if tuple(waiting.items()) == tuple(waitlist_queue.items()):
+                break
+            waiting = dict(waitlist_queue)
+        else:
+            raise ValueError("Waitlist still changing")
         # No yields from final validation through durable commit and roster swap.
         remember_retirement(retirement(check, "Ready Check Expired"))
 
@@ -4506,21 +4512,39 @@ async def deliver_queue_notices():
         await asyncio.sleep(5)
 
 
+async def monitor_ready_delivery():
+    # Measure gateway responsiveness independently of slow signup API calls,
+    # rank refreshes and database work in the persistence loop.
+    last = time.monotonic()
+    while True:
+        check = ready_check
+        await asyncio.sleep(2)
+        now = time.monotonic()
+        stalled = now - last > 10
+        last = now
+        if not check or check is not ready_check or check.get("passed"):
+            continue
+        try:
+            if stalled or not bot.is_ready():
+                check["uncertain"] = True
+            if check.get("policy"):
+                channel = bot.get_channel(queue_channel_id)
+                if not channel or channel.guild.unavailable:
+                    check["uncertain"] = True
+                else:
+                    check["eligible"].intersection_update(
+                        penalties.opportunity(channel, check["roster"]))
+        except Exception as exc:
+            check["uncertain"] = True
+            logging.warning("Ready monitoring interrupted (%s)", type(exc).__name__)
+
+
 async def persist_queue_loop():
     last = time.monotonic()
     while True:
         try:
             now = time.monotonic()
             bot.queue_tick_ms = round((now - last) * 1000)
-            if ready_check and (now - last > 10 or not bot.is_ready()):
-                ready_check["uncertain"] = True
-            if ready_check and ready_check.get("policy"):
-                channel = bot.get_channel(queue_channel_id)
-                if not channel or channel.guild.unavailable:
-                    ready_check["uncertain"] = True
-                else:
-                    ready_check["eligible"].intersection_update(
-                        penalties.opportunity(channel, ready_check["roster"]))
             last = now
             if getattr(bot, "pending_ready_edits", None):
                 await retry_retirements()
@@ -4732,6 +4756,7 @@ async def restore_queue_snapshot():
                     refill_active_queue_from_waitlist()
                 restart_queue_expire_task()
                 await update_queue_message()
+    bot.ready_delivery_task = asyncio.create_task(monitor_ready_delivery())
     queue_snapshot_task = asyncio.create_task(persist_queue_loop())
     if penalties.policy().enabled:
         asyncio.create_task(deliver_queue_notices())
