@@ -9,7 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        revision: [d60312dcc7029fba2206d09373bbc8ea2fe4fdd9]
+        revision: [a7c0fe0aee51e98256bbf29e2d19d19539edee76]
+        baseline: [standalone, with-212]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -19,8 +20,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Check compatibility with PR 212 in runner only
+        if: matrix.baseline == 'with-212'
         run: |
-          git diff 6a3df073084161ad48575aaf2778347c74d6ecc6 f7ced96d109006d629db2c1d6b8c0b4429cb0fd5 -- bot.py staff_audit.py tests | git apply
+          git diff b5e9dd6bfc0cdf39504bb55908498aeebfda88b4 eead045de4bde2660d025c87007b586df173de72 -- bot.py staff_audit.py staff_dashboard_analytics.py tests | git apply
           git diff --check
           git diff --stat
       - uses: actions/setup-python@v5
