@@ -41,9 +41,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
-
-## cxal-recover-result-01 — Cleared match recovery
-- Owner and branch — @cxal-dev • cxal-dev/cxal-recover-result-01-handoff
-- Status and last update — In progress • 2026-12-20
-- Scope — Follow up on PR #222. Verify interrupted team handoff in cleared_match.py with targeted tests.
-- Handoff — Verify the signed-in preview before recording. Preserve active queues and void predictions.
