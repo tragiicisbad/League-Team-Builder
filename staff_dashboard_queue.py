@@ -116,7 +116,7 @@ async def queue(page, i):
             if action == "Refresh Queue Panel":
                 await a.update_queue_message(refresh_only=True)
                 return "Queue panel updated"
-            if a.last_teams_message_id or a.captain_draft:
+            if a.last_teams_message_id or a.captain_draft or getattr(a, "pending_team_post", None):
                 raise Denied("A draft or game is in progress.")
             if action == "Start ready check":
                 await a.start_ready_check(dest)
@@ -171,7 +171,7 @@ async def queue(page, i):
             page.embed.add_field(name="Priority history", value="⚪ unavailable")
         for label in ("Refresh Queue Panel", "Clear"):
             page.button(label, lambda j, label=label: request(j, label), 1)
-        if not a.last_teams_message_id and not a.captain_draft:
+        if not a.last_teams_message_id and not a.captain_draft and not getattr(a, "pending_team_post", None):
             action = "Unlock" if a.queue_locked else "Lock"
             page.button(action, lambda j: request(j, action), 1)
             if not a.queue_locked:
@@ -297,6 +297,9 @@ async def matches(page, i):
         page.embed = a.build_teams_embed(title=label)
         page.embed.add_field(name=a.QUEUE_TYPES[a.active_queue_type],
                              value=f"#{mid} · Generated <t:{int(discord.utils.snowflake_time(mid).timestamp())}:R>")
+    elif getattr(a, "pending_team_post", None):
+        page.embed.description = (f"Game #{number} · Teams locked. The bot is checking #queues and will retry "
+                                  "automatically. Check channel history permissions before clearing a played game.")
     elif a.captain_draft:
         page.embed = await a.captain_draft.embed()
         check(a, expected)

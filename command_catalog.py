@@ -91,9 +91,9 @@ leaderboard3|Covered by the paged leaderboard.
     group("discord.ext.commands.help", "Directory exclusions", OMIT, "help|Separate built-in help system.")
     group("bot", "Queue & Match Management", STAFF, """
 queuepost|Refresh signup before a match. No staff check.|30m
-setqueuetime|Set the active queue duration.|90m
+setqueuetime|Set duration before teams are set.|90m
 lockqueue|Lock the active queue.
-unlockqueue|Unlock the queue.
+unlockqueue|Unlock before teams are set.
 teams|Ready check or generate teams. No staff check.
 swap|Swap outside rematches. Open bypasses role and lane MMR limits. Refund match bets.|@blue @red
 result|Reply to the game's #match-history post with the winning side.|blue|red

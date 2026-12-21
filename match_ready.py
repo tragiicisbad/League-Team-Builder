@@ -76,3 +76,33 @@ async def restore(post):
             root.add_item(child)
     view.stop()
     await post.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
+
+
+def _lineups(embed):
+    """Compare the assignments independently of optional rank links and column breaks."""
+    sides = {"🔵 BLUE TEAM": [], "🔴 RED TEAM": []}
+    for field in embed.fields:
+        side, _, total = field.name.partition("\n")
+        if side in sides:
+            if total:
+                sides[side].append(total)
+            sides[side].extend(line.split(" — ", 1)[0].removesuffix(" · Emergency Fill +20")
+                               for line in field.value.splitlines())
+    return sides
+
+
+async def find_teams(channel, panel, expected):
+    """A send can succeed even if the worker never receives Discord's message ID."""
+    member = channel.guild.me
+    access = channel.permissions_for(member)
+    if not access.view_channel or not access.read_message_history:
+        raise ValueError("Cannot verify the teams post")
+    found = None
+    async for post in channel.history(limit=None, after=discord.Object(id=panel)):
+        if (post.id <= panel or post.author.id != member.id or getattr(post, "webhook_id", None)
+                or not post.embeds or post.embeds[0].title != expected.title):
+            continue
+        if found or _lineups(post.embeds[0]) != _lineups(expected):
+            raise ValueError("Conflicting teams posts for the same game")
+        found = post
+    return found
