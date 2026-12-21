@@ -354,3 +354,99 @@ class Duels(unittest.TestCase):
             self.assertEqual([b.custom_id for b in view.children],
                              ['pcl:duel:ready', 'pcl:duel:decline', 'pcl:duel:rank'])
         asyncio.run(render())
+
+    def test_idle_deadline_activity_and_restart(self):
+        self.panel()
+        db = self.db
+        with patch('time.time', return_value=100):
+            self.join(3)
+            self.assertTrue(store.bind_board(db, 4, None, 700))
+            self.assertFalse(store.bind_board(db, 4, None, 701))
+            self.assertEqual(store.board(db, 4), (700, 3700, 0, 88, [(3, 100, 1000)]))
+        with patch('time.time', return_value=200):
+            with self.assertRaises(ValueError):
+                self.join(3)
+            self.assertEqual(store.board(db, 4)[1], 3700)
+            store.queue_action(db, 4, 6, 700, 4, True)
+            self.assertEqual(store.board(db, 4)[1], 3800)
+        with patch('time.time', return_value=300):
+            store.queue_action(db, 4, 6, 700, 4, False)
+            store.setup(db)
+            self.assertEqual(store.board(db, 4)[1], 3900)
+        with patch('time.time', return_value=3899):
+            self.assertEqual(store.waiting(db, 4), [3])
+        with patch('time.time', return_value=3900):
+            self.assertEqual(store.board(db, 4), (700, None, 1, 88, []))
+            with self.assertRaises(ValueError):
+                store.queue_action(db, 4, 6, 700, 5, True)
+            self.assertTrue(store.bind_board(db, 4, 700, None))
+            self.join(5)
+            self.assertEqual(store.waiting(db, 4), [5])
+            with self.assertRaises(ValueError):
+                store.queue_action(db, 4, 6, 700, 6, True)
+
+    def test_idle_isolation_and_restored_priority(self):
+        self.panel()
+        db = self.db
+        self.accept()
+        store.predict(db, self.d, 11, 'blue', 10)
+        self.join(3, 4, 5)
+        checking = self.match()
+        store.act(db, checking, 3, 'ready')
+        db.execute('UPDATE duel_waiting_board SET deadline=1 WHERE guild=4')
+        self.assertTrue(store.expire_queue(db, 4))
+        self.assertFalse(store.waiting(db, 4))
+        self.assertEqual(store.load(db, 4, checking.post).state, 'ready_a')
+        self.assertEqual(store.load(db, 4, 100).state, 'open')
+        self.assertEqual(coins.available(db, 4, 11), 90)
+        store.act(db, checking, 4, 'decline')
+        self.assertEqual(store.waiting(db, 4), [3])
+        self.assertAlmostEqual(store.board(db, 4)[1], time.time()+3600, delta=2)
+
+    def test_upgrade_expires_legacy_queue(self):
+        self.panel()
+        self.db.execute('INSERT INTO duel_queue VALUES(4,3,100,NULL)')
+        self.db.execute('INSERT INTO duel_queue VALUES(4,4,200,NULL)')
+        self.db.execute('INSERT INTO duel_queue VALUES(5,9,300,NULL)')
+        with patch('time.time', return_value=3800):
+            store.setup(self.db)
+            self.assertFalse(store.waiting(self.db, 4))
+            self.assertEqual(store.waiting(self.db, 5), [9])
+
+    def test_live_waiting_card_and_expiry(self):
+        from unittest.mock import AsyncMock
+        async def exercise():
+            async def run(fn, *args):
+                return fn(self.db, *args)
+            self.panel()
+            self.join(3)
+            self.db.execute('INSERT INTO duel_ranks VALUES (4,3,1016,1,0)')
+            room = SimpleNamespace(id=6, send=AsyncMock(), get_partial_message=Mock())
+            message = SimpleNamespace(id=700, edit=AsyncMock(), delete=AsyncMock())
+            room.send.return_value = room.get_partial_message.return_value = message
+            s = ui.Service(SimpleNamespace(bot=Mock(), membership_guild_id=lambda: 4))
+            with patch.object(ui, 'run', run):
+                await s.update_board(room)
+                await s.update_board(room)
+                room.send.assert_awaited_once()
+                card = room.send.call_args.kwargs['embed']
+                self.assertIn('1/2 registered', card.description)
+                self.assertIn('<@3> · **1,016**', card.fields[0].value)
+                self.assertIn('Joined <t:', card.fields[0].value)
+                self.assertTrue(room.send.call_args.kwargs['view'].is_persistent())
+                self.db.execute('UPDATE duel_waiting_board SET deadline=1')
+                await s.update_board(room)
+                self.assertIn('Expired', message.edit.call_args.kwargs['embed'].title)
+                self.assertIsNone(message.edit.call_args.kwargs['view'])
+                self.assertIn('/4/6/88', message.edit.call_args.kwargs['embed'].description)
+                self.join(4)
+                await s.update_board(room)
+                store.queue_action(self.db, 4, 6, 700, 4, False)
+                await s.update_board(room)
+                message.delete.assert_awaited_once()
+        asyncio.run(exercise())
+
+    def test_waiting_card_limits(self):
+        card = ui.waiting_card([(10**18+i, 1800000000, 1100) for i in range(20)], 1800003600)
+        self.assertLessEqual(len(card.fields[0].value), 1024)
+        self.assertIn('+ 8 more', card.fields[0].value)

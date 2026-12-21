@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — cxal-duels-04 — Visible 1v1 waiting list and idle timer
+- By — @cxal-dev
+- Changed — Persist the shared waiting deadline and display one roster with Elo, join times, queue controls and an expiry link. Preserve ready checks and duels.
+- Public — See who is waiting in #1v1 and join from the roster. The list clears after an hour without signup activity.
+- Verified — 960 offline tests passed including 23 duel tests. Simulated Discord join and expiry passed.
+- Follow-up — Observe the next live queue and expiry.
+
 ## 2026-12-21 — cxal-duels-03 — Queue for a 1v1 and confirm before predictions
 - By — @cxal-dev
 - Changed — Match the oldest eligible pair in #1v1. Require both players to ready up in every new duel. Restore priority for a ready queue player when the opponent declines or times out.
