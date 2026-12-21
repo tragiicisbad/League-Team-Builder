@@ -142,3 +142,98 @@ class Duels(unittest.TestCase):
                 else:
                     self.advance()
         asyncio.run(render())
+
+    def panel(self):
+        lease, old = store.claim_panel(self.db, 4, 6)
+        self.assertIsNone(old)
+        self.assertIsNone(store.claim_panel(self.db, 4, 6))
+        store.bind_panel(self.db, 4, 6, 88, lease)
+
+    def test_direct_without_match_and_pair_limit(self):
+        self.panel()
+        self.db.execute('DELETE FROM matches')
+        d = store.direct(self.db, 4, 88, 6, 101, 3, 4)
+        self.assertEqual(d.source, -101)
+        store.act(self.db, d, 4, 'accept')
+        store.predict(self.db, d, 11, 'blue', 10)
+        store.predict(self.db, d, 12, 'red', 10)
+        with patch('time.time', return_value=time.time()+121):
+            store.act(self.db, d, 3, 'a')
+            store.act(self.db, d, 4, 'a')
+        self.assertEqual(store.rating(self.db, 4, 3), 1016)
+        self.assertEqual(coins.available(self.db, 4, 11), 110)
+        self.db.execute('INSERT INTO matches VALUES(55)')
+        with self.assertRaisesRegex(ValueError, "24 hours"):
+            store.invite(self.db, 4, 55, 6, 103, 4, 3)
+        with self.assertRaisesRegex(ValueError, "24 hours"):
+            store.direct(self.db, 4, 88, 6, 103, 4, 3)
+        with patch('time.time', return_value=time.time()+86525):
+            store.direct(self.db, 4, 88, 6, 103, 4, 3)
+
+    def test_postgame_prevents_direct_rematch(self):
+        self.panel()
+        self.accept()
+        self.advance()
+        store.act(self.db, self.d, 14, 'resolve_b', True)
+        with self.assertRaisesRegex(ValueError, "24 hours"):
+            store.direct(self.db, 4, 88, 6, 103, 2, 1)
+        store.direct(self.db, 4, 88, 6, 104, 2, 3)
+
+    def test_direct_validation_and_retry(self):
+        self.panel()
+        for args in [(5, 88, 6, 3, 4), (4, 87, 6, 3, 4), (4, 88, 7, 3, 4),
+                     (4, 88, 6, 3, 3), (4, 88, 6, 1, 4)]:
+            with self.assertRaises(ValueError):
+                store.direct(self.db, *args[:3], 101, *args[3:])
+        d = store.direct(self.db, 4, 88, 6, 101, 3, 4)
+        store.act(self.db, d, 4, 'decline')
+        with self.assertRaisesRegex(ValueError, "ten minutes"):
+            store.direct(self.db, 4, 88, 6, 102, 3, 4)
+        with patch('time.time', return_value=time.time()+601):
+            store.direct(self.db, 4, 88, 6, 102, 3, 4)
+
+    def test_panel_and_player_picker(self):
+        from unittest.mock import AsyncMock
+        async def exercise():
+            async def run(fn, *args):
+                return fn(self.db, *args)
+            async def history(limit):
+                for item in []:
+                    yield item
+            room = SimpleNamespace(id=6, name='1v1', history=history,
+                                   send=AsyncMock(), fetch_message=AsyncMock())
+            panel = SimpleNamespace(id=88, author=SimpleNamespace(id=500), embeds=[ui.rules()],
+                components=[SimpleNamespace(children=[SimpleNamespace(custom_id='pcl:duel:'+key)
+                                                       for key in ('direct', 'rank')])])
+            room.send.return_value = room.fetch_message.return_value = panel
+            guild = SimpleNamespace(text_channels=[room], get_member=Mock(return_value=None))
+            bot = Mock(user=panel.author, get_guild=Mock(return_value=guild))
+            service = ui.Service(SimpleNamespace(bot=bot, membership_guild_id=lambda: 4))
+            with patch.object(ui, 'run', run):
+                await service.ensure_panel()
+                await service.ensure_panel()
+                room.send.assert_awaited_once()
+                room.fetch_message.assert_awaited_once_with(88)
+                self.assertTrue(room.send.call_args.kwargs['view'].is_persistent())
+                player = SimpleNamespace(id=3, roles=[SimpleNamespace(name='Verified')], bot=False)
+                i = SimpleNamespace(user=player, guild_id=4, guild=guild, channel_id=6, channel=room,
+                                    message=panel, is_expired=lambda: False,
+                                    response=SimpleNamespace(defer=AsyncMock(), is_done=lambda: True),
+                                    followup=AsyncMock())
+                await service.interact(i, 'direct')
+                self.assertTrue(i.followup.send.call_args.kwargs['ephemeral'])
+                picker = i.followup.send.call_args.kwargs['view'].children[0]
+                self.assertIsInstance(picker, ui.discord.ui.UserSelect)
+                i.data = {'values': ['5']}
+                for candidate in (None, SimpleNamespace(bot=True), SimpleNamespace(bot=False, roles=[])):
+                    guild.get_member.return_value = candidate
+                    await picker.callback(i)
+                    self.assertIn('verified member', i.followup.send.call_args.args[0])
+                room.send.assert_awaited_once()
+                guild.get_member.return_value = SimpleNamespace(bot=False, roles=player.roles)
+                room.send.return_value = SimpleNamespace(id=112, jump_url='link')
+                service.refresh = AsyncMock()
+                await picker.callback(i)
+                service.refresh.assert_awaited_once_with(112)
+                self.assertEqual(store.load(self.db, 4, 112).b, 5)
+        asyncio.run(exercise())

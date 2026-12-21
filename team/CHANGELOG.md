@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — cxal-duels-02 — Challenge a player directly in #1v1
+- By — @cxal-dev
+- Changed — Maintain a single bot rules panel with a private member picker. Keep post-game challenges and share a 24-hour ranked pair limit across both paths.
+- Public — Open #1v1 and tap Challenge a player to duel any verified member without a 5v5. Each pair can finish one ranked duel every 24 hours.
+- Verified — 948 offline tests passed including 11 duel tests. Live Discord acceptance pending.
+- Follow-up — Verify the bot panel, direct picker, first live result and restart recovery.
+
 ## 2026-12-21 — cxal-duels-01 — Ranked 1v1 challenges after games
 - By — @cxal-dev
 - Changed — Add an independent Elo ladder, verified spectator predictions and confirmed results in #1v1.

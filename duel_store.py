@@ -21,6 +21,12 @@ def setup(db):
         deadline DOUBLE PRECISION NOT NULL, report_a BIGINT, report_b BIGINT,
         winner BIGINT, change INTEGER, actor BIGINT, dirty INTEGER DEFAULT 1,
         CHECK(a<>b), FOREIGN KEY(guild,source) REFERENCES duel_windows(guild,source))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS duel_panels (
+        guild BIGINT PRIMARY KEY, channel BIGINT NOT NULL, post BIGINT,
+        lease DOUBLE PRECISION NOT NULL DEFAULT 0)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS duel_pairs (
+        guild BIGINT, low_id BIGINT, high_id BIGINT, until_at DOUBLE PRECISION NOT NULL,
+        PRIMARY KEY(guild,low_id,high_id))""")
     db.execute("CREATE INDEX IF NOT EXISTS duel_active ON pcl_duels(guild,state,deadline)")
 
 
@@ -59,14 +65,58 @@ def window(db, guild, source, number, roster):
                       (guild, source, number, json.dumps(roster), time.time()+600)).rowcount == 1
 
 
+def claim_panel(db, guild, channel):
+    """Only one worker publishes during a rolling deploy. No network I/O under lock."""
+    now = time.time()
+    db.execute("""INSERT INTO duel_panels(guild,channel) VALUES (%s,%s)
+                  ON CONFLICT DO NOTHING""", (guild, channel))
+    room, post, lease = db.execute(
+        "SELECT channel,post,lease FROM duel_panels WHERE guild=%s FOR UPDATE", (guild,)
+    ).fetchone()
+    if lease > now:
+        return None
+    until = now + 90
+    db.execute("UPDATE duel_panels SET lease=%s WHERE guild=%s", (until, guild))
+    return until, post if channel == room else None
+
+
+def bind_panel(db, guild, channel, post, lease):
+    db.execute("""UPDATE duel_panels SET channel=%s,post=%s,lease=0
+                  WHERE guild=%s AND lease=%s""", (channel, post, guild, lease))
+
+
+def direct(db, guild, menu, channel, post, a, b):
+    if not db.execute("SELECT 1 FROM duel_panels WHERE guild=%s AND channel=%s AND post=%s",
+                      (guild, channel, menu)).fetchone():
+        raise ValueError("Use the current ranked 1v1 panel.")
+    if a == b or min(a, b, post) <= 0:
+        raise ValueError("Select a different player.")
+    # A negative source identifies a direct invitation, never a 5v5 result.
+    if db.execute("""SELECT 1 FROM pcl_duels d JOIN duel_windows w
+                     ON d.guild=w.guild AND d.source=w.source
+                     WHERE d.guild=%s AND d.source<0 AND d.a=%s AND d.b=%s
+                     AND w.deadline>%s""", (guild, a, b, time.time())).fetchone():
+        raise ValueError("Wait ten minutes before challenging this player again.")
+    return create(db, guild, -post, channel, post, a, b)
+
+
 def invite(db, guild, source, channel, post, a, b):
     row = db.execute("""SELECT roster,deadline FROM duel_windows
                       WHERE guild=%s AND source=%s FOR UPDATE""", (guild, source)).fetchone()
     now = time.time()
-    if not row or now >= row[1] or a == b or not {a,b}.issubset(json.loads(row[0])):
+    if source <= 0 or not row or now >= row[1] or a == b or not {a,b}.issubset(json.loads(row[0])):
         raise ValueError("Choose another player from this game within ten minutes.")
     if not db.execute("SELECT 1 FROM matches WHERE result_message_id=%s", (source,)).fetchone():
         raise ValueError("The original result is no longer active.")
+    return create(db, guild, source, channel, post, a, b)
+
+
+def create(db, guild, source, channel, post, a, b):
+    now = time.time()
+    pair = (guild, min(a, b), max(a, b))
+    if db.execute("""SELECT 1 FROM duel_pairs WHERE guild=%s AND low_id=%s
+                     AND high_id=%s AND until_at>%s""", (*pair, now)).fetchone():
+        raise ValueError("This pair can play one ranked duel every 24 hours.")
     if db.execute("""SELECT 1 FROM pcl_duels WHERE guild=%s AND
         (a IN (%s,%s) OR b IN (%s,%s)) AND
         (state IN ('pending','open','playing','disputed') OR (source=%s AND state='done'))""",
@@ -75,6 +125,9 @@ def invite(db, guild, source, channel, post, a, b):
     if db.execute("SELECT 1 FROM pcl_duels WHERE guild=%s AND source=%s AND a=%s AND b=%s",
                   (guild, source, a, b)).fetchone():
         raise ValueError("You already challenged this player after this game.")
+    if source < 0:
+        db.execute("""INSERT INTO duel_windows(guild,source,number,roster,deadline)
+                      VALUES (%s,%s,0,%s,%s)""", (guild, source, json.dumps([a, b]), now+600))
     db.execute("""INSERT INTO pcl_duels(guild,source,channel,post,a,b,state,deadline)
                   VALUES (%s,%s,%s,%s,%s,%s,'pending',%s)""",
                (guild,source,channel,post,a,b,now+120))
@@ -98,6 +151,9 @@ def settle(db, d, winner):
         db.execute("""UPDATE duel_ranks SET elo=elo+%s,wins=wins+%s,losses=losses+%s
                       WHERE guild=%s AND uid=%s""",
                    (delta,int(uid==winner),int(uid==loser),d.guild,uid))
+    db.execute("""INSERT INTO duel_pairs(guild,low_id,high_id,until_at) VALUES (%s,%s,%s,%s)
+                  ON CONFLICT(guild,low_id,high_id) DO UPDATE SET until_at=excluded.until_at""",
+               (d.guild, min(d.a, d.b), max(d.a, d.b), time.time()+86400))
     d.winner, d.change, d.state = winner, gain, 'done'
 
 
@@ -131,7 +187,7 @@ def act(db,d,actor,action,staff=False):
         d.state, d.actor = 'void', actor
     elif d.state == 'pending' and actor == d.b and action in ('accept','decline'):
         if action == 'accept':
-            if not db.execute("SELECT 1 FROM matches WHERE result_message_id=%s",(d.source,)).fetchone():
+            if d.source > 0 and not db.execute("SELECT 1 FROM matches WHERE result_message_id=%s",(d.source,)).fetchone():
                 raise ValueError("The source game was rolled back.")
             d.state, d.deadline = 'open', time.time()+120
             # Negative keys isolate duels from Discord's positive 5v5 message IDs.
