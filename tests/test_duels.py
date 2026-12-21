@@ -32,6 +32,8 @@ class Duels(unittest.TestCase):
 
     def accept(self):
         store.act(self.db, self.d, 2, 'accept')
+        store.act(self.db, self.d, 1, 'ready')
+        store.act(self.db, self.d, 2, 'ready')
 
     def advance(self, seconds=121):
         with patch('time.time', return_value=time.time()+seconds):
@@ -155,6 +157,8 @@ class Duels(unittest.TestCase):
         d = store.direct(self.db, 4, 88, 6, 101, 3, 4)
         self.assertEqual(d.source, -101)
         store.act(self.db, d, 4, 'accept')
+        store.act(self.db, d, 4, 'ready')
+        store.act(self.db, d, 3, 'ready')
         store.predict(self.db, d, 11, 'blue', 10)
         store.predict(self.db, d, 12, 'red', 10)
         with patch('time.time', return_value=time.time()+121):
@@ -204,7 +208,7 @@ class Duels(unittest.TestCase):
                                    send=AsyncMock(), fetch_message=AsyncMock())
             panel = SimpleNamespace(id=88, author=SimpleNamespace(id=500), embeds=[ui.rules()],
                 components=[SimpleNamespace(children=[SimpleNamespace(custom_id='pcl:duel:'+key)
-                                                       for key in ('direct', 'rank')])])
+                                                       for key in ('join', 'leave', 'direct', 'rank')])])
             room.send.return_value = room.fetch_message.return_value = panel
             guild = SimpleNamespace(text_channels=[room], get_member=Mock(return_value=None))
             bot = Mock(user=panel.author, get_guild=Mock(return_value=guild))
@@ -237,3 +241,116 @@ class Duels(unittest.TestCase):
                 service.refresh.assert_awaited_once_with(112)
                 self.assertEqual(store.load(self.db, 4, 112).b, 5)
         asyncio.run(exercise())
+
+    def join(self, *uids):
+        for uid in uids:
+            store.queue_action(self.db, 4, 6, 88, uid, True)
+
+    def match(self, post=301):
+        ids = set(store.waiting(self.db, 4))
+        pair = store.matchup(self.db, 4, ids)
+        return store.match_queue(self.db, 4, 6, post, pair, ids)
+
+    def test_accept_alone_never_opens_predictions(self):
+        db = self.db
+        store.act(db, self.d, 2, 'accept')
+        deadline = self.d.deadline
+        for actor in (12, 1, 1):
+            d = store.load(db, 4, 100)
+            if actor == 1 and d.state == 'ready':
+                store.act(db, d, actor, 'ready')
+            else:
+                with self.assertRaises(ValueError):
+                    store.act(db, d, actor, 'ready')
+            self.assertEqual(d.deadline, deadline)
+            with self.assertRaises(ValueError):
+                store.predict(db, d, 11, 'blue', 10)
+            self.assertIsNone(db.execute("SELECT post FROM pcl_pools").fetchone())
+        d = store.load(db, 4, 100)
+        store.act(db, d, 2, 'ready')
+        self.assertEqual(d.state, 'open')
+        with self.assertRaises(ValueError):
+            store.act(db, d, 2, 'ready')
+        self.assertEqual(db.execute("SELECT post FROM pcl_pools").fetchall(), [(-100,)])
+
+    def test_queue_timeout_retains_ready_priority_after_reload(self):
+        self.panel()
+        self.join(3, 4, 5)
+        d = self.match()
+        self.assertEqual((d.a, d.b, d.state), (3, 4, 'ready'))
+        store.act(self.db, d, 4, 'ready')
+        with patch('time.time', return_value=d.deadline):
+            late = store.load(self.db, 4, d.post)
+            store.tick(self.db, late)
+            with self.assertRaises(ValueError):
+                store.act(self.db, late, 3, 'ready')
+        self.assertEqual(store.waiting(self.db, 4), [4, 5])
+        self.assertEqual(self.match(302).a, 4)
+        self.assertFalse(ui.standings(self.db, 4))
+        self.assertFalse(self.db.execute('SELECT * FROM pcl_pools').fetchall())
+
+    def test_queue_decline_and_ready_withdrawal(self):
+        self.panel()
+        self.join(3, 4, 5)
+        d = self.match()
+        store.act(self.db, d, 3, 'ready')
+        store.act(self.db, d, 4, 'decline')
+        self.assertEqual(store.waiting(self.db, 4), [3, 5])
+        d = self.match(302)
+        store.act(self.db, d, 3, 'ready')
+        store.act(self.db, d, 3, 'decline')
+        self.assertFalse(store.waiting(self.db, 4))
+
+    def test_queue_eligibility_and_racing_leave(self):
+        self.panel()
+        self.join(3, 4)
+        for uid in [1, 3]:
+            with self.assertRaises(ValueError):
+                self.join(uid)
+        with self.assertRaises(ValueError):
+            store.direct(self.db, 4, 88, 6, 301, 5, 3)
+        self.join(5)
+        ids = {3, 4}
+        pair = store.matchup(self.db, 4, ids)
+        self.assertEqual(store.waiting(self.db, 4), [3, 4, 5])
+        store.queue_action(self.db, 4, 6, 88, 4, False)
+        with self.assertRaises(ValueError):
+            store.match_queue(self.db, 4, 6, 301, pair, ids)
+        self.assertEqual(store.waiting(self.db, 4), [3, 5])
+
+    def test_queue_skips_blocked_pair_and_releases_both(self):
+        self.panel()
+        self.db.execute("INSERT INTO duel_pairs VALUES (4,3,4,%s)", (time.time()+1000,))
+        self.join(3, 4, 5, 6)
+        d = self.match()
+        self.assertEqual((d.a, d.b), (3, 5))
+        other = self.match(302)
+        self.assertEqual((other.a, other.b), (4, 6))
+        for uid in (3, 5):
+            store.act(self.db, d, uid, 'ready')
+        self.assertEqual(d.state, 'open')
+        self.assertEqual(store.load(self.db, 4, other.post).state, 'ready')
+        self.assertEqual(self.db.execute("SELECT uid FROM duel_queue ORDER BY uid").fetchall(), [(4,), (6,)])
+
+    def test_direct_timeout_does_not_auto_queue(self):
+        self.panel()
+        d = store.direct(self.db, 4, 88, 6, 301, 3, 4)
+        store.act(self.db, d, 4, 'accept')
+        store.act(self.db, d, 3, 'ready')
+        with patch('time.time', return_value=d.deadline+1):
+            store.tick(self.db, d)
+        self.assertEqual(d.state, 'void')
+        self.assertFalse(store.waiting(self.db, 4))
+
+    def test_ready_controls(self):
+        async def render():
+            service = ui.Service(SimpleNamespace(bot=Mock(), membership_guild_id=lambda: 4))
+            guild = Mock(get_member=lambda uid: SimpleNamespace(display_name=str(uid)))
+            store.act(self.db, self.d, 2, 'accept')
+            store.act(self.db, self.d, 1, 'ready')
+            card, view = service.display(guild, *ui.snapshot(self.db, 4, 100))
+            self.assertIn('1/2', card.title)
+            self.assertIn('Predictions closed', card.description)
+            self.assertEqual([b.custom_id for b in view.children],
+                             ['pcl:duel:ready', 'pcl:duel:decline', 'pcl:duel:rank'])
+        asyncio.run(render())
