@@ -1,0 +1,353 @@
+"""Optional post-match Discord duels. Operates only in the configured guild's #1v1."""
+import asyncio
+import json
+import logging
+import time
+
+import discord
+
+import coin_pools as coins
+import duel_store as store
+from database import connect
+
+log = logging.getLogger(__name__)
+quiet = discord.AllowedMentions.none()
+
+
+def transaction(fn, *args):
+    with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        return fn(db, *args)
+
+
+async def run(fn,*args):
+    return await asyncio.to_thread(transaction,fn,*args)
+
+
+def active(db,guild):
+    return db.execute("""SELECT post FROM pcl_duels WHERE guild=%s AND
+        (dirty>0 OR (state NOT IN ('void','done') AND deadline<=%s))""",(guild,time.time())).fetchall()
+
+
+def snapshot(db,guild,post):
+    d=store.load(db,guild,post)
+    store.tick(db,d)
+    return d,store.rating(db,guild,d.a),store.rating(db,guild,d.b),coins.get(db,-post)
+
+
+def standings(db,guild):
+    return db.execute("""SELECT uid,elo,wins,losses FROM duel_ranks WHERE guild=%s
+        ORDER BY elo DESC,wins DESC,uid""",(guild,)).fetchall()
+
+
+def verified(member):
+    return member and not member.bot and any(r.name=='Verified' for r in member.roles)
+
+
+def name(guild,uid):
+    m=guild.get_member(uid)
+    return m.display_name[:35] if m else 'Former player'
+
+
+def reserves(snapshot,uid):
+    return sum(p.get('captain_price',0)
+               for g in (snapshot,snapshot.get('other_game') or {})
+               if g.get('locked') and not g.get('committed_result')
+               for side in coins.SIDES for p in g.get(side,[]) if p['discord_id']==uid)
+
+
+class Amount(discord.ui.Modal,title='Predict with PCL Coins'):
+    amount=discord.ui.TextInput(label='Whole coins to risk',max_length=12)
+
+    def __init__(self,service,post,side):
+        super().__init__(timeout=120)
+        self.service,self.post,self.side=service,post,side
+
+    async def on_submit(self,i):
+        value=str(self.amount).strip()
+        await self.service.bet(i,self.post,self.side,int(value) if value.isdecimal() else 0,True)
+
+
+class Service:
+    def __init__(self,app):
+        self.app=app
+        self.bot=app.bot
+        self.guild=app.membership_guild_id() or 1515283503657259108
+        self.serial=asyncio.Lock()
+        self.worker=None
+        self.ready=False
+        self.bot.add_view(self.buttons([
+            ('challenge','Challenge'),('rank','Standings'),('accept','Accept'),('decline','Decline'),
+            ('blue','Blue'),('red','Red'),('a','A wins'),('b','B wins'),('staff','Staff')]))
+
+    def start(self):
+        if not self.worker or self.worker.done():
+            self.worker=asyncio.create_task(self.loop())
+
+    def channel(self):
+        guild=self.bot.get_guild(self.guild)
+        rooms=[c for c in guild.text_channels if c.name=='1v1'] if guild else []
+        return rooms[0] if len(rooms)==1 else None
+
+    def buttons(self,items):
+        view=discord.ui.View(timeout=None)
+        for key,label in items:
+            style={'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
+                   'red':discord.ButtonStyle.danger,'challenge':discord.ButtonStyle.primary}
+            control=discord.ui.Button(custom_id='pcl:duel:'+key,label=label[:80],
+                                      style=style.get(key,discord.ButtonStyle.secondary))
+            async def callback(i,k=key):
+                await self.interact(i,k)
+            control.callback=callback
+            view.add_item(control)
+        return view
+
+    async def loop(self):
+        while not self.bot.is_closed():
+            try:
+                if not self.ready:
+                    await run(store.setup)
+                    self.ready=True
+                for post, in await run(active,self.guild):
+                    try:
+                        await self.refresh(post)
+                    except Exception:
+                        log.exception('Duel refresh failed')
+            except Exception:
+                log.exception('Duel worker unavailable')
+            await asyncio.sleep(10)
+
+    async def offer(self,source,number,roster):
+        try:
+            room=self.channel()
+            if not room or not self.ready or not self.app.prediction_service:
+                return
+            if await run(store.window,self.guild,source,number,roster):
+                card=discord.Embed(title=f'⚔️ Game #{number} · Run it back 1v1',color=0x59B8F8,
+                    description=f'Challenge another player from this game. Challenges close <t:{int(time.time()+600)}:R>.')
+                card.set_footer(text='One ranked duel per player per game · Separate 1v1 Elo')
+                menu=await room.send(embed=card,view=self.buttons([('challenge','Choose an opponent'),
+                    ('rank','1v1 standings')]),allowed_mentions=quiet)
+                await run(bind,self.guild,source,menu.id)
+        except Exception:
+            log.exception('Could not publish optional 1v1 offer')
+
+    def display(self,guild,d,x,y,picks):
+        a,b=name(guild,d.a),name(guild,d.b)
+        card=discord.Embed(title=f'⚔️ 1v1 #{d.id}',color=0x8097FF)
+        card.description=f'🔵 <@{d.a}> · **{x:,}**　vs　🔴 <@{d.b}> · **{y:,}**'
+        items=[]
+        deadline=f'<t:{int(d.deadline)}:R>'
+        if d.state=='pending':
+            card.title+=' · Challenge'
+            card.description+=f'\nOnly <@{d.b}> can accept. Expires {deadline}.'
+            items=[('accept','Accept'),('decline','Decline')]
+        elif d.state=='open':
+            card.title+=' · Predict the winner'
+            card.description+=f'\nPredictions close {deadline}. Wait for the lock to start.'
+            totals=[sum(n for _,s,n in picks if s==side) for side in coins.SIDES]
+            total=sum(totals)
+            pct=round(100*totals[0]/total) if total else 0
+            bars=round(pct/10)
+            if total:
+                card.description+='\n'+'🟦'*bars+'🟥'*(10-bars)
+            for idx,label in enumerate((a,b)):
+                share=(pct if idx==0 else 100-pct) if total else 0
+                card.add_field(name=discord.utils.escape_markdown(label),
+                               value=f'{totals[idx]:,} coins · {share}%')
+            items=[('blue','Back '+a),('red','Back '+b)]
+        elif d.state=='playing':
+            card.title+=' · Predictions locked'
+            card.description+=f'\nPlay now. Both players select the winner below by {deadline}.'
+            if d.report_a or d.report_b:
+                card.description+='\nOne result submitted. Waiting for the other player.'
+            items=[('a',a+' won'),('b',b+' won')]
+        elif d.state=='disputed':
+            card.title+=' · Staff review required'
+            card.description+=f'\nReports disagree. Provide screenshots to staff. Automatic refund {deadline}.'
+        elif d.state=='done':
+            card.title+=' · Final'
+            card.description+=f'\n🏆 <@{d.winner}> wins · +{d.change} / −{d.change} Elo · Predictions settled.'
+            card.color=discord.Color.green()
+        else:
+            card.title+=' · Closed without a result'
+            card.description+='\nNo Elo change. Any stakes were released.'
+        if d.state in ('open','playing','disputed'):
+            items.append(('staff','Staff'))
+        items.append(('rank','1v1 standings'))
+        card.set_footer(text=('Spectators only · Unmatched coins refunded · 3× maximum return' if d.state=='open'
+                              else 'Howling Abyss · First kill, first tower or 100 CS · 1v1 Elo only'))
+        return card,self.buttons(items)
+
+    async def refresh(self,post):
+        async with self.serial:
+            d,x,y,picks=await run(snapshot,self.guild,post)
+            room=self.bot.get_channel(d.channel)
+            if room is None:
+                return
+            card,view=self.display(room.guild,d,x,y,picks)
+            try:
+                await room.get_partial_message(post).edit(content=f'<@{d.b}>' if d.state=='pending' else None,embed=card,view=view,allowed_mentions=quiet)
+            except discord.NotFound:
+                await run(discard,self.guild,post)
+                return
+            await run(clean,d.id,d.dirty)
+
+    def check(self,i,staff=False):
+        room=self.channel()
+        if not room or i.guild_id!=self.guild or room.id!=i.channel_id:
+            raise ValueError('Use the original #1v1 message.')
+        if not (self.app.is_admin_member(i.user) if staff else verified(i.user)):
+            raise ValueError('You do not have access to this control.')
+
+    async def bet(self,i,post,side,amount,preview):
+        await i.response.defer(ephemeral=True,thinking=True)
+        try:
+            self.check(i)
+            async with self.app.result_lock:
+                service=self.app.prediction_service
+                if not service or service.drafting(i.user.id):
+                    raise ValueError('Predictions are unavailable during your draft.')
+                reserved=reserves(service.snapshot(),i.user.id)
+                def save(db):
+                    d=store.load(db,self.guild,post)
+                    return store.predict(db,d,i.user.id,side,amount,reserved,preview),d.a if side=="blue" else d.b
+                (stake,used,profit),target=await run(save)
+            if not preview:
+                await i.followup.send(f'Backed <@{target}> with {stake:,} PCL Coins.',ephemeral=True,allowed_mentions=quiet)
+                return
+            view=discord.ui.View(timeout=90)
+            confirm=discord.ui.Button(label='Confirm prediction',style=discord.ButtonStyle.primary)
+            async def submit(event):
+                await self.bet(event,post,side,stake,False)
+            confirm.callback=submit
+            view.add_item(confirm)
+            await i.followup.send(f'Back <@{target}> for **{stake:,} coins**? If locked now: +{profit:,} on a win, '
+                f'−{used:,} on a loss. Amounts can change. Up to {stake:,} at risk. One final pick.',
+                view=view,ephemeral=True,allowed_mentions=quiet)
+        except (ValueError,RuntimeError) as exc:
+            await i.followup.send(str(exc) if isinstance(exc,ValueError) else 'Prediction unavailable.',ephemeral=True)
+        except Exception:
+            log.exception('Duel prediction error')
+            await i.followup.send('Could not verify prediction. Check with staff.',ephemeral=True)
+
+    async def interact(self,i,key,post=None,target=None):
+        try:
+            confirmed=key.startswith("confirm_")
+            key=key.removeprefix("confirm_")
+            staff=key in ('staff','resolve_a','resolve_b','void')
+            self.check(i,staff)
+            uid=i.user.id
+            post=post or i.message.id
+            if key in coins.SIDES:
+                return await i.response.send_modal(Amount(self,post,key))
+            await i.response.defer(ephemeral=True,thinking=True)
+            if key=='rank':
+                rows=await run(standings,self.guild)
+                lines=[]
+                for pos,(player,elo,w,l) in enumerate(rows,1):
+                    if pos<=10 or player==uid:
+                        lines.append(f'**{pos}.** <@{player}> · **{elo:,}** · {w}W {l}L · {w/(w+l):.0%}')
+                card=discord.Embed(title='🏆 1v1 standings',color=0x59B8F8,
+                    description='\n'.join(lines) or 'First duel still up for grabs. Everyone starts at 1,000 Elo.')
+                card.set_footer(text='Top 10 and your rank · All time · Ranked 1v1s only')
+                return await i.followup.send(embed=card,ephemeral=True,allowed_mentions=quiet)
+            if key in ('challenge','invite'):
+                source,ids=await run(roster,self.guild,post)
+                if uid not in ids:
+                    raise ValueError('Only players from this game can challenge.')
+                opponents=[u for u in ids if u!=uid and verified(i.guild.get_member(u))]
+                if not opponents:
+                    raise ValueError('No verified opponents available.')
+                if key=='challenge':
+                    view=discord.ui.View(timeout=90)
+                    select=discord.ui.Select(placeholder='Choose an opponent',options=[
+                        discord.SelectOption(label=name(i.guild,u),value=str(u),
+                            description='@'+i.guild.get_member(u).name[:90]) for u in opponents])
+                    async def choose(event):
+                        await self.interact(event,'invite',post,int(event.data['values'][0]))
+                    select.callback=choose
+                    view.add_item(select)
+                    return await i.followup.send('Select a player to issue a ranked challenge.',view=view,ephemeral=True)
+                if target not in opponents:
+                    raise ValueError('Opponent unavailable.')
+                msg=await i.channel.send('Preparing a 1v1…',allowed_mentions=quiet)
+                try:
+                    await run(store.invite,self.guild,source,i.channel_id,msg.id,uid,target)
+                except Exception:
+                    await msg.delete()
+                    raise
+                post=msg.id
+                try:
+                    await i.channel.send(f'<@{target}> · <@{uid}> challenged you! {msg.jump_url}',
+                        allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=target)]),
+                        delete_after=120)
+                except discord.HTTPException:
+                    log.warning('Unable to notify duel opponent')
+            else:
+                d=await run(store.load,self.guild,post)
+                if d.channel!=i.channel_id:
+                    raise ValueError('Use the original challenge.')
+                if key=='accept' and not verified(i.guild.get_member(d.a)):
+                    raise ValueError('Challenger unavailable.')
+                if not confirmed and key in ('staff','a','b'):
+                    view=discord.ui.View(timeout=60)
+                    if staff:
+                        actions=['void']
+                        if d.state in ('playing','disputed'):
+                            actions+=['resolve_a','resolve_b']
+                    else:
+                        if uid not in (d.a,d.b) or d.state!='playing':
+                            raise ValueError('Only duelists can report during play.')
+                        actions=[key]
+                    for action in actions:
+                        label='Void and refund' if action=='void' else 'Winner · '+name(i.guild,getattr(d,action[-1]))
+                        button=discord.ui.Button(label=label,style=discord.ButtonStyle.danger)
+                        async def confirm(event,act=action):
+                            await self.interact(event,'confirm_'+act,post)
+                        button.callback=confirm
+                        view.add_item(button)
+                    return await i.followup.send('Confirm your decision. This is final.',view=view,ephemeral=True)
+                if not confirmed and key not in ("accept","decline"):
+                    raise ValueError("Confirm your choice first.")
+                def apply(db):
+                    current=store.load(db,self.guild,post)
+                    store.act(db,current,uid,key,staff)
+                await run(apply)
+            await i.followup.send('Saved. Check the 1v1 card for the current status.',ephemeral=True)
+            await self.refresh(post)
+        except Exception as exc:
+            if isinstance(exc,ValueError):
+                message=str(exc)
+            else:
+                log.exception('Duel action failed')
+                message='Check the current 1v1 card or contact staff.'
+            if not i.response.is_done():
+                await i.response.send_message(message,ephemeral=True)
+            elif not i.is_expired():
+                await i.followup.send(message,ephemeral=True)
+
+
+def bind(db,guild,source,menu):
+    db.execute("UPDATE duel_windows SET menu=%s WHERE guild=%s AND source=%s",(menu,guild,source))
+
+
+def roster(db,guild,menu):
+    row=db.execute("""SELECT source,roster FROM duel_windows WHERE guild=%s AND menu=%s
+                    AND deadline>%s""",(guild,menu,time.time())).fetchone()
+    if not row:
+        raise ValueError('Challenge window closed. Try again after your next game.')
+    return row[0],json.loads(row[1])
+
+
+def clean(db,id,version):
+    db.execute("UPDATE pcl_duels SET dirty=0 WHERE id=%s AND dirty=%s",(id,version))
+
+
+def discard(db,guild,post):
+    d=store.load(db,guild,post)
+    if d.state not in ('done','void'):
+        coins.finish(db,guild,-post,'void')
+        d.state='void'
+        store.persist(db,d)
+    clean(db,d.id,d.dirty)

@@ -4356,6 +4356,13 @@ async def on_ready():
         )
         await service.recover(membership_guild_id() or 1515283503657259108)
         prediction_service = service
+    if prediction_service and not getattr(bot, "duels", None):
+        try:
+            import duel_discord
+            bot.duels = duel_discord.Service(sys.modules[__name__])
+            bot.duels.start()
+        except Exception as exc:
+            print("Optional 1v1 startup failed", type(exc).__name__)
     if season_standings_board is None:
         season_standings_board = SeasonStandings(bot, MIN_WINRATE_GAMES)
     season_standings_board.start()
@@ -7308,6 +7315,9 @@ async def apply_result(ctx, winner: str, *, other=None):
     else:
         other["committed_result"] = committed_card
     bot.leaderboard_post.request(result=True)
+    if teams_id and getattr(bot, "duels", None) and ctx.guild.id == bot.duels.guild:
+        asyncio.create_task(bot.duels.offer(
+            teams_id, pending_rollback["game_number"], [p["discord_id"] for p in lobby_players]))
     # Only after the official result transaction commits. No voice I/O on this path.
     recall_at = None
     if voice and voice.get("id") == teams_id:
