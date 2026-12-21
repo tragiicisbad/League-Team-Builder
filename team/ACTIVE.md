@@ -41,3 +41,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
+
+## cxal-admin-roles-01 — Administrator edits to player queue preferences
+- Owner and branch — @cxal-dev • cxal-dev/cxal-admin-roles-01
+- Status and last update — In progress • 2026-12-20
+- Scope — Admin-only player preference command in bot.py, role validation and sync, command_catalog.py, focused tests. No changes to queue announcements or rating entry.
+- Handoff — Test permissions, preference persistence and command coverage.
