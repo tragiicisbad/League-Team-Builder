@@ -27,6 +27,9 @@ def setup(db):
     db.execute("""CREATE TABLE IF NOT EXISTS duel_pairs (
         guild BIGINT, low_id BIGINT, high_id BIGINT, until_at DOUBLE PRECISION NOT NULL,
         PRIMARY KEY(guild,low_id,high_id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS duel_queue (
+        guild BIGINT, uid BIGINT, joined DOUBLE PRECISION NOT NULL,
+        post BIGINT, PRIMARY KEY(guild,uid))""")
     db.execute("CREATE INDEX IF NOT EXISTS duel_active ON pcl_duels(guild,state,deadline)")
 
 
@@ -111,7 +114,74 @@ def invite(db, guild, source, channel, post, a, b):
     return create(db, guild, source, channel, post, a, b)
 
 
+CHECKS = ('ready', 'ready_a', 'ready_b')
+
+
+def queue_action(db, guild, channel, menu, uid, join):
+    if not db.execute("SELECT 1 FROM duel_panels WHERE guild=%s AND channel=%s AND post=%s",
+                      (guild, channel, menu)).fetchone():
+        raise ValueError("Use the current ranked 1v1 panel.")
+    if not join:
+        if db.execute("DELETE FROM duel_queue WHERE guild=%s AND uid=%s AND post IS NULL",
+                      (guild, uid)).rowcount:
+            return "You left the 1v1 queue."
+        raise ValueError("You aren't waiting. For an active ready check, use Decline on its card.")
+    if db.execute("""SELECT 1 FROM pcl_duels WHERE guild=%s AND (a=%s OR b=%s)
+                     AND state NOT IN ('done','void')""", (guild, uid, uid)).fetchone():
+        raise ValueError("You already have an active challenge or duel.")
+    if not db.execute("""INSERT INTO duel_queue(guild,uid,joined) VALUES (%s,%s,%s)
+                         ON CONFLICT DO NOTHING""", (guild, uid, time.time())).rowcount:
+        raise ValueError("Already queued. Your place is unchanged.")
+    return "Joined the 1v1 queue. Watch #1v1 for your ready check."
+
+
+def waiting(db, guild):
+    return [row[0] for row in db.execute("""SELECT uid FROM duel_queue
+            WHERE guild=%s AND post IS NULL ORDER BY joined,uid""", (guild,)).fetchall()]
+
+
+def matchup(db, guild, eligible, removed=()):
+    # Only prune members actually checked, never concurrent joiners.
+    for uid in removed:
+        db.execute("DELETE FROM duel_queue WHERE guild=%s AND uid=%s AND post IS NULL",
+                   (guild, uid))
+    players = waiting(db, guild)
+    if len(players) < 2:
+        return
+    blocked = set(db.execute("""SELECT low_id,high_id FROM duel_pairs
+                                WHERE guild=%s AND until_at>%s""", (guild, time.time())).fetchall())
+    for index, a in enumerate(players):
+        if a in eligible:
+            for b in players[index+1:]:
+                if b in eligible and (min(a,b), max(a,b)) not in blocked:
+                    return a, b
+
+
+def match_queue(db, guild, channel, post, pair, eligible):
+    # Revalidate after Discord allocates a message, under the wallet transaction lock.
+    if not pair or matchup(db, guild, eligible) != pair:
+        raise ValueError("Queue changed before matching.")
+    a, b = pair
+    db.execute("UPDATE duel_queue SET post=%s WHERE guild=%s AND uid IN (%s,%s)",
+               (post, guild, a, b))
+    d = create(db, guild, -post, channel, post, a, b)
+    d.state = 'ready'
+    persist(db, d)
+    return d
+
+
+def release(db, d, keep=None):
+    # Preserve the original arrival time of a ready player on cancellation.
+    if keep is not None:
+        db.execute("UPDATE duel_queue SET post=NULL WHERE guild=%s AND post=%s AND uid=%s",
+                   (d.guild, d.post, keep))
+    db.execute("DELETE FROM duel_queue WHERE guild=%s AND post=%s", (d.guild, d.post))
+
+
 def create(db, guild, source, channel, post, a, b):
+    if db.execute("""SELECT 1 FROM duel_queue WHERE guild=%s AND uid IN (%s,%s)
+                     AND (post IS NULL OR post<>%s)""", (guild, a, b, post)).fetchone():
+        raise ValueError("One of you is queued. Leave the queue before a specific challenge.")
     now = time.time()
     pair = (guild, min(a, b), max(a, b))
     if db.execute("""SELECT 1 FROM duel_pairs WHERE guild=%s AND low_id=%s
@@ -119,7 +189,7 @@ def create(db, guild, source, channel, post, a, b):
         raise ValueError("This pair can play one ranked duel every 24 hours.")
     if db.execute("""SELECT 1 FROM pcl_duels WHERE guild=%s AND
         (a IN (%s,%s) OR b IN (%s,%s)) AND
-        (state IN ('pending','open','playing','disputed') OR (source=%s AND state='done'))""",
+        (state NOT IN ('done','void') OR (source=%s AND state='done'))""",
         (guild,a,b,a,b,source)).fetchone():
         raise ValueError("One player is busy or has already played a duel for this game.")
     if db.execute("SELECT 1 FROM pcl_duels WHERE guild=%s AND source=%s AND a=%s AND b=%s",
@@ -171,9 +241,16 @@ def tick(db,d):
         coins.finish(db,d.guild,-d.post,'locked')
         d.state, d.deadline = 'playing', d.deadline+2700
     else:
-        coins.finish(db,d.guild,-d.post,'void')
+        if d.state in CHECKS:
+            release(db, d, ready_player(d))
+        else:
+            coins.finish(db,d.guild,-d.post,'void')
         d.state = 'void'
     persist(db,d)
+
+
+def ready_player(d):
+    return {'ready_a': d.a, 'ready_b': d.b}.get(d.state)
 
 
 def act(db,d,actor,action,staff=False):
@@ -184,18 +261,34 @@ def act(db,d,actor,action,staff=False):
         raise ValueError("A staff member without a prediction must decide.")
     if action == 'void' and staff and actor not in (d.a,d.b):
         coins.finish(db,d.guild,-d.post,'void')
+        release(db, d)
         d.state, d.actor = 'void', actor
     elif d.state == 'pending' and actor == d.b and action in ('accept','decline'):
         if action == 'accept':
             if d.source > 0 and not db.execute("SELECT 1 FROM matches WHERE result_message_id=%s",(d.source,)).fetchone():
                 raise ValueError("The source game was rolled back.")
+            d.state, d.deadline = 'ready', time.time()+120
+        else:
+            d.state = 'void'
+    elif d.state in CHECKS and actor in (d.a,d.b) and action in ('ready','decline'):
+        first = ready_player(d)
+        if action == 'decline':
+            release(db, d, first if first != actor else None)
+            d.state = 'void'
+        elif first == actor:
+            raise ValueError("Already ready. Waiting for your opponent.")
+        elif first is None:
+            d.state = 'ready_a' if actor == d.a else 'ready_b'
+        else:
+            if d.source > 0 and not db.execute("SELECT 1 FROM matches WHERE result_message_id=%s",
+                                               (d.source,)).fetchone():
+                raise ValueError("The source game was rolled back.")
+            release(db, d)
             d.state, d.deadline = 'open', time.time()+120
             # Negative keys isolate duels from Discord's positive 5v5 message IDs.
             db.execute("""INSERT INTO pcl_pools(guild,post,channel,panel,deadline,number)
                           VALUES (%s,%s,%s,%s,%s,%s)""",
                        (d.guild,-d.post,d.channel,d.post,d.deadline,-d.id))
-        else:
-            d.state = 'void'
     elif d.state == 'playing' and actor in (d.a,d.b) and action in ('a','b'):
         if (d.report_a if actor == d.a else d.report_b) is not None:
             raise ValueError("Your report has already been recorded.")
