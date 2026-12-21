@@ -39,6 +39,67 @@
   const queueSection = make('section');
   queueSection.append(make('h3','Active queue'), modActions);
   const modQueueList = make('div'); queueSection.append(modQueueList);
+  const recovery = make('div'); recovery.hidden = true;
+  const recoveryStatus = make('p'); recoveryStatus.setAttribute('role','status');
+  const teams = make('div');
+  const review = make('button','Review Game #80');
+  const record = make('button','Record Blue win for Game #80');
+  review.type = record.type = 'button';
+  review.className = 'button'; record.className = 'button button--primary';
+  record.hidden = true;
+  recovery.append(make('h4','Cleared match'),review,recoveryStatus,teams,record);
+  queueSection.append(recovery);
+  let snapshot80 = null;
+  function resetRecovery() {
+    recovery.hidden = true;
+    record.hidden = true; review.hidden = false;
+    snapshot80 = null; teams.replaceChildren(); recoveryStatus.textContent = '';
+  }
+  async function recover80(confirmWin) {
+    if (modBusy || recovery.hidden || (confirmWin && !snapshot80)) return;
+    const uid = account.discord_id;
+    const body = confirmWin ? {action:'recover80',snapshot:snapshot80} : {action:'review80'};
+    modBusy = true;
+    review.disabled = record.disabled = true;
+    recoveryStatus.textContent = confirmWin ? 'Saving the result…' : 'Checking the original teams…';
+    try {
+      const response = await fetch('/api/mod', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body), signal:AbortSignal.timeout(30000)});
+      if (response.status === 401 || response.status === 403) {
+        resetRecovery();
+        modStatus.textContent = 'Sign in with an administrator account to review Game #80.';
+        return;
+      }
+      if (!response.ok) throw Error(await response.text());
+      const data = await response.json();
+      if (account?.discord_id !== uid || recovery.hidden) return;
+      const pending = data.status === 'pending';
+      if (pending && (!data.snapshot || data.blue?.length !== 5 || data.red?.length !== 5)) {
+        throw Error('Incomplete roster. Review Game #80 again.');
+      }
+      teams.replaceChildren();
+      if (pending) {
+        for (const [side,players] of [['Blue',data.blue],['Red',data.red]]) {
+          const list = make('ul');
+          players.forEach(player=>list.append(make('li',player)));
+          teams.append(make('h4',side),list);
+        }
+      }
+      snapshot80 = pending ? data.snapshot : null;
+      recoveryStatus.textContent = data.result;
+      record.hidden = !pending; review.hidden = !pending;
+    } catch (error) {
+      if (account?.discord_id !== uid || recovery.hidden) return;
+      snapshot80 = null; record.hidden = true; teams.replaceChildren();
+      recoveryStatus.textContent = error.name === 'TimeoutError' || error.name === 'TypeError'
+        ? 'Connection interrupted. Review Game #80 again to check its status.' : error.message;
+    } finally {
+      modBusy = false;
+      review.disabled = record.disabled = false;
+    }
+  }
+  review.addEventListener('click',()=>recover80(false));
+  record.addEventListener('click',()=>recover80(true));
   const playerSection = make('section');
   playerSection.append(make('h3','Signup player ratings'), searchLabel, playerLabel, ratingForm);
   const modLayout = make('div'); modLayout.className = 'mod-layout'; modLayout.append(queueSection, playerSection);
@@ -151,18 +212,24 @@
   search.addEventListener('input',filterPlayers); playerSelect.addEventListener('change',showPlayer);
   async function modRequest(body) {
     if (modBusy) return;
+    const uid = account?.discord_id;
     if (body?.action === 'cancel' || body?.action === 'remove') body.queue_id = modData?.queue?.queue_id;
     modBusy = true;
     modDialog.querySelectorAll('button').forEach(b=>{if (b !== modClose) b.disabled = true;});
     try {
       const response = await fetch('/api/mod', body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)} : {cache:'no-store',signal:AbortSignal.timeout(20000)});
+      if (response.status === 401 || response.status === 403) resetRecovery();
       if (!response.ok) throw Error(await response.text());
-      modData = await response.json(); filterPlayers(); renderModQueue(); renderAccounts(); renderPlayers();
+      const data = await response.json();
+      if (!account?.authenticated || account.discord_id !== uid) return;
+      modData = data; filterPlayers(); renderModQueue(); renderAccounts(); renderPlayers();
+      if (modData.can_recover80 === true) recovery.hidden = false;
+      else resetRecovery();
       modStatus.textContent = (body ? 'Saved. ' : '') + (modData.queue.locked ? 'Game in progress.' : modData.queue.active ? 'Queue active.' : 'No active queue.');
       modButton.hidden = false;
       if (body) await refreshQueue();
-    } catch(error) {modStatus.textContent = error.message || 'Dashboard unavailable.'; if (!body) {modData = null; modButton.hidden = true; modLayout.hidden = true;}}
-    finally {modBusy = false; modActions.querySelectorAll('button').forEach(b=>b.disabled = false); showPlayer(); if (modData) renderPlayers();}
+    } catch(error) {modStatus.textContent = error.message || 'Dashboard unavailable.'; if (!body) {modData = null; modButton.hidden = true; modLayout.hidden = true; resetRecovery();}}
+    finally {modBusy = false; review.disabled = record.disabled = false; modActions.querySelectorAll('button').forEach(b=>b.disabled = false); showPlayer(); if (modData) renderPlayers();}
   }
   [['start','Start queue'],['cancel','Cancel queue']].forEach(([action,title])=>{
     const button = make('button',title); button.type = 'button'; button.className = 'button';
@@ -429,6 +496,7 @@
       const previous = account;
       account = await response.json();
       if (previous && (previous.authenticated !== account.authenticated || previous.discord_id !== account.discord_id)) {
+        resetRecovery(); modData = null; modButton.hidden = true; modLayout.hidden = true;
         league.reset(); league.refresh();
       }
     } catch {
