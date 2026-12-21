@@ -1026,6 +1026,7 @@ last_red_team = []
 voice_game = None
 test_voice_recalls = {}
 last_teams_message_id = None
+pending_team_post = None
 match_revision = 0
 history_problem = False
 pending_results = {}
@@ -1328,7 +1329,7 @@ async def sync_history_locked(guild, closing, reopen, other=None):
 async def post_generated_teams_to_match_history(guild):
     if await sync_history(guild):
         return True
-    logging.warning("Pending match requires staff repair in #match-history")
+    logging.warning("Match history unavailable, automatic retry pending")
     return False
 
 
@@ -1642,7 +1643,7 @@ async def clear_5v5_queue_state(refund_reason="Queue was cleared."):
 
 
 async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
-    global captain_draft, active_queue_type, voice_game
+    global captain_draft, active_queue_type, voice_game, pending_team_post
     if captain_draft:
         captain_draft.stop()
         captain_draft = None
@@ -1674,7 +1675,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
     queue_locked = False
     last_blue_team = []
     last_red_team = []
-    voice_game = None
+    voice_game = pending_team_post = None
     last_teams_message_id = None
     last_teams_channel_id = None
     last_match_history_message_id = None
@@ -1842,25 +1843,90 @@ class MatchResultView(discord.ui.View):
         await self.choose(interaction,'red')
 
 
-async def restore_match_result_buttons():
+def checkpoint_team_post(guild_id, channel_id, message_id, drafted):
+    global last_teams_message_id, last_teams_channel_id, pending_team_post, voice_game
+    last_teams_message_id, last_teams_channel_id = message_id, channel_id
+    pending_team_post = voice_game = None
+    try:
+        voice_game = voice_lobbies.seed(guild_id, message_id, active_queue_type, last_blue_team,
+                                        last_red_team, queue_test_mode, drafted)
+        if voice_game:
+            voice_game["game_number"] = globals().get("game_number", 1)
+    except Exception as exc:
+        voice_lobbies.failure("finalize", exc)
+    save_queue_snapshot()
+
+
+async def recover_team_post(guild):
+    """Called under both lifecycle locks. A historical snapshot can only adopt an existing post."""
+    intent = pending_team_post or {}
+    panel = intent.get("panel", queue_message_id)
+    channel = guild.get_channel(intent.get("channel", queue_channel_id))
+    if (not panel or not channel or channel.id != queue_channel_id or intent.get("number", game_number) != game_number
+            or len(last_blue_team) != 5 or len(last_red_team) != 5
+            or {p["discord_id"] for p in last_blue_team + last_red_team} != set(player_queue)):
+        return
+    embed = build_teams_embed()
+    post = await match_ready.find_teams(channel, panel, embed)
+    if post is None:
+        if not intent or intent["tournament"]:
+            return
+        post = await channel.send(embed=embed, nonce=f"team:{panel}", allowed_mentions=discord.AllowedMentions.none())
+    captains = [p["discord_id"] for p in last_blue_team + last_red_team if p.get("draft_captain")]
+    draft = SimpleNamespace(captains=captains, confirmed=[True, True]) if captains else None
+    checkpoint_team_post(guild.id, channel.id, post.id, draft)
+
+
+async def restore_match_result_buttons(*, missing_only=False):
     guild = bot.get_guild(membership_guild_id() or 1515283503657259108)
-    if guild:
-        async with result_lock:
+    if not guild:
+        return
+    async with result_lock, team_generation_lock:
+        if not missing_only:
             await flush_results(guild)
-            for other in ([other_game, None] if other_game else [None]):
-                game = other or {}
-                match = game.get("teams_message", last_teams_message_id)
-                if not game.get("locked", queue_locked) or not match:
+        if queue_locked and not last_teams_message_id and last_blue_team and last_red_team and not committed_match:
+            try:
+                await recover_team_post(guild)
+            except (discord.HTTPException, OSError, ValueError, psycopg.Error) as exc:
+                logging.warning("Teams publication recovery deferred (%s)", type(exc).__name__)
+        for other in ([other_game, None] if other_game else [None]):
+            game = other or {}
+            match = game.get("teams_message", last_teams_message_id)
+            if (not game.get("locked", queue_locked) or not match or str(match) in pending_results
+                    or game.get("committed_result") or (not other and committed_match)):
+                continue
+            if missing_only:
+                if not missing_scorecard(other):
                     continue
+            else:
                 channel = bot.get_channel(game.get("teams_channel", last_teams_channel_id))
                 if channel:
                     try:
                         post = await channel.fetch_message(match)
                         if post.author.id == bot.user.id:
                             await match_ready.restore(post)
-                    except discord.HTTPException:
+                    except (discord.HTTPException, OSError):
                         logging.warning("Teams post unavailable during restoration")
+            try:
                 await sync_history(guild, other=other)
+            except psycopg.Error as exc:
+                logging.warning("Scorecard checkpoint deferred (%s)", type(exc).__name__)
+
+
+def missing_scorecard(other):
+    if other:
+        return not other.get("history_message") or other.get("history_problem")
+    return queue_locked and last_blue_team and (not last_match_history_message_id or history_problem)
+
+
+async def retry_missing_match_posts():
+    if not queue_snapshot_restored or not bot.is_ready() or team_generation_lock.locked() or result_lock.locked():
+        return
+    if missing_scorecard(None) or (other_game and missing_scorecard(other_game)):
+        try:
+            await restore_match_result_buttons(missing_only=True)
+        except Exception as exc:
+            logging.warning("Match publication retry deferred (%s)", type(exc).__name__)
 
 
 async def queue_control_error(i, error):
@@ -3335,9 +3401,10 @@ def cancel_ready_check():
     check, ready_check = ready_check, None
     if not check:
         return
-    if check.get("task") and check["task"] is not asyncio.current_task():
-        check["task"].cancel()
+    # The passing timer is also the task that publishes Open Queue teams.
     if not check.get("passed"):
+        if check.get("task") and check["task"] is not asyncio.current_task():
+            check["task"].cancel()
         if check.get("message"):
             remember_retirement(retirement(check, "Ready Check Cancelled"))
         asyncio.create_task(close_check_post(check, discord.Embed(
@@ -4427,7 +4494,9 @@ def queue_snapshot():
         "players": player_queue, "waitlist": waitlist_queue,
         "draft": captain_draft.saved if captain_draft and not queue_locked else None,
         "retired_checks": list(getattr(bot, "pending_ready_edits", {}).values()),
-        "ready": None if captain_draft else recovery.checkpoint(ready_check), "test_mode": queue_test_mode,
+        "ready": None if captain_draft or (ready_check or {}).get("passed") else recovery.checkpoint(ready_check),
+        "test_mode": queue_test_mode,
+        "pending_team_post": globals().get("pending_team_post") if queue_locked and not last_teams_message_id else None,
         "queue_type": active_queue_type,
         "message_id": queue_message_id, "channel_id": queue_channel_id,
         "locked": queue_locked,
@@ -4541,6 +4610,8 @@ async def monitor_ready_delivery():
 
 async def persist_queue_loop():
     last = time.monotonic()
+    next_repair = last + 15
+    repair = None
     while True:
         try:
             now = time.monotonic()
@@ -4563,6 +4634,10 @@ async def persist_queue_loop():
             if ready_check:
                 ready_check["uncertain"] = True
             logging.warning("Queue persistence interrupted (%s)", type(exc).__name__)
+        if last >= next_repair and (repair is None or repair.done()):
+            # Keep slow Discord reads off the two-second signup checkpoint path.
+            next_repair = last + 30
+            repair = asyncio.create_task(retry_missing_match_posts())
         await asyncio.sleep(2)
 
 
@@ -4650,6 +4725,7 @@ def saved_other_result(game):
 
 
 async def restore_queue_snapshot():
+    global pending_team_post
     global other_game, game_number, match_revision, active_betting_id, last_teams_embed_description, committed_match
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
@@ -4697,6 +4773,7 @@ async def restore_queue_snapshot():
         last_red_team = state.get("red", [])
         last_teams_channel_id = state.get("teams_channel")
         last_teams_message_id = state.get("teams_message")
+        pending_team_post = state.get("pending_team_post")
         last_match_history_message_id = state.get("history_message")
         last_match_history_channel_id = state.get("history_channel")
         pending_results = state.get("pending_results", {})
@@ -4746,7 +4823,7 @@ async def restore_queue_snapshot():
         if state.get("draft") and await resume_captain_draft(state["draft"]):
             await update_queue_message()
         else:
-            if state.get("ready"):
+            if state.get("ready") and not (queue_locked and last_blue_team and last_red_team):
                 await retire_interrupted(state["ready"])
             expiry = queue_expiration_timestamp()
             if expiry and datetime.now() >= expiry and not last_teams_message_id:
@@ -5406,6 +5483,8 @@ async def setqueuetime(ctx, duration: str):
         await send_embed(ctx, "No Active Queue", "There is no active queue post to time.", COLOR_WARNING)
         return
 
+    if pending_team_post or last_teams_message_id:
+        return await ctx.send("The teams are already locked for this game.")
     duration_seconds = parse_queue_duration(duration)
 
     if duration_seconds is None or duration_seconds <= 0:
@@ -6004,7 +6083,7 @@ async def factoryreset(ctx, confirmation: str = None):
     global voice_game
     global queue_locked, last_blue_team, last_red_team, last_teams_message_id, last_teams_channel_id
     global last_match_history_message_id, last_match_history_channel_id, last_result_rollback
-    global queue_test_mode, active_betting_id
+    global queue_test_mode, active_betting_id, pending_team_post
 
     if not await require_admin(ctx):
         return
@@ -6041,7 +6120,7 @@ async def factoryreset(ctx, confirmation: str = None):
     last_match_history_channel_id = None
     last_result_rollback = None
     active_betting_id = None
-    voice_game = None
+    voice_game = pending_team_post = None
 
     await delete_queue_message()
     await update_winrate_channel(ctx.guild)
@@ -6329,7 +6408,7 @@ async def unlockqueue(ctx):
     if not await require_admin(ctx):
         return
 
-    if last_teams_message_id:
+    if last_teams_message_id or pending_team_post:
         return await ctx.send("Finish the active match in #match-history or cancel it before unlocking.")
     queue_locked = False
     touch_queue_activity()
@@ -6646,8 +6725,8 @@ async def generate_teams(ctx, drafted=None):
     """
     Lock the lineup and publish separate team and result surfaces.
     """
-    global voice_game
-    global last_blue_team, last_red_team, queue_locked, last_teams_message_id, last_teams_channel_id
+    global pending_team_post, last_blue_team, last_red_team, queue_locked
+    global last_match_history_message_id, last_match_history_channel_id, match_revision
     global last_teams_embed_title, last_teams_embed_description
 
     if queue_locked:
@@ -6732,6 +6811,11 @@ async def generate_teams(ctx, drafted=None):
     last_red_team = best_red
     queue_locked = True
     stop_queue_expire_task()
+    last_match_history_channel_id = last_match_history_message_id = None
+    match_revision = globals().get("match_revision", 0) + 1
+    pending_team_post = dict(panel=queue_message_id, channel=ctx.channel.id,
+                             number=globals().get("game_number", 1), tournament=bool(tournament_code))
+    save_queue_snapshot()
     await update_queue_message()
 
     last_teams_embed_title = "PCL Match Ready"
@@ -6745,30 +6829,19 @@ async def generate_teams(ctx, drafted=None):
         description=last_teams_embed_description
     )
 
-    global last_match_history_message_id, last_match_history_channel_id, match_revision
-    last_match_history_channel_id = last_match_history_message_id = None
-    match_revision = globals().get("match_revision", 0) + 1
-    msg = await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
-    last_teams_message_id = msg.id
-    last_teams_channel_id = ctx.channel.id
-    voice_game = None
-    if "voice_lobbies" in globals():
-        try:
-            voice_game = voice_lobbies.seed(ctx.guild.id, msg.id, active_queue_type, best_blue,
-                                            best_red, queue_test_mode, drafted)
-            if voice_game:
-                voice_game["game_number"] = globals().get("game_number", 1)
-        except Exception as exc:
-            voice_lobbies.failure("finalize", exc)
+    # Button followups are webhooks. Always use the bot-owned channel transport.
+    msg = await ctx.channel.send(embed=embed, nonce=f"team:{pending_team_post['panel']}",
+                                 allowed_mentions=discord.AllowedMentions.none())
+    # Record Discord's ID before any other await, including the staff audit.
+    checkpoint_team_post(ctx.guild.id, ctx.channel.id, msg.id, drafted)
+    if (not await post_generated_teams_to_match_history(ctx.guild) and getattr(ctx, "author", None)
+            and is_admin_member(ctx.author)):
+        await match_posts.private(ctx)
+
     import staff_audit
     if not staff_audit.REQUEST.get() and getattr(getattr(ctx, "guild", None), "id", None):
         await staff_audit.observed(ctx.guild.id, getattr(getattr(ctx, "author", None), "id", None),
                                    "Matches", "Teams generated", game=last_teams_message_id)
-    save_queue_snapshot()
-
-    if (not await post_generated_teams_to_match_history(ctx.guild) and getattr(ctx, "author", None)
-            and is_admin_member(ctx.author)):
-        await match_posts.private(ctx)
 
     if not queue_test_mode and active_queue_type != "mayram":
         await open_betting_for_current_match(ctx.guild)

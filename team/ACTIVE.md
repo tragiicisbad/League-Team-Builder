@@ -41,9 +41,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
-
-## cxal-queue-results-01 — Reliable scoring controls after ready check
-- Owner and branch — @cxal-dev • cxal-dev/cxal-queue-results-01
-- Status and last update — In progress • 2026-12-21
-- Scope — Team publication and missing history recovery in bot.py and match helpers, focused tests and recovery notes. Preserve signup announcements and scoring rules.
-- Handoff — Verify interrupted Open Queue starts, restarts and concurrent games.

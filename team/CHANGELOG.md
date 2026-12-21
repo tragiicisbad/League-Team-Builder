@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — cxal-queue-results-01 — Recover missing match scoring buttons
+- By — @cxal-dev
+- Changed — Save locked teams before publication and the Discord message ID before any further network calls. Recover a unique matching team post and retry missing result cards independently for each game. Protect pending matches from timer and unlock changes.
+- Public — If scoring buttons are missing, leave the game active. The bot will retry in #match-history automatically.
+- Verified — 937 offline tests including 26 two-game lifecycle cases and 25 directory checks. Isolated PostgreSQL match, queue and worker handoff checks passed.
+- Follow-up — Observe the next live Open Queue match for a single scoring card.
+
 ## 2026-12-20 — cxal-recover-result-01 — Temporary cleared match recovery
 - By — @cxal-dev
 - Changed — Time-limited, administrator-only preview and confirmation for a single cleared match. Verify the original Discord post, cancellation, roles and current ratings. Record once with automatic audit. Preserve active games and refunded predictions.

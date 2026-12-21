@@ -741,7 +741,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
 
     async def test_generation_snapshot_and_tournament_dispatch(self):
         f = self.f
-        ctx = NS(guild=self.g, channel=self.g.get_channel(52), send=AsyncMock(return_value=NS(id=888)))
+        ctx = NS(guild=self.g, channel=NS(id=52, send=AsyncMock(return_value=NS(id=888))))
         players = {p["discord_id"]: p for p in f.q["blue"] + f.q["red"]}
         ns = dict(
             queue_locked=False,
@@ -749,7 +749,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             asyncio=asyncio, player_queue=players,
             MAX_QUEUE_SIZE=10,
             queue_test_mode=False,
-            ready_check={"passed": True},
+            queue_message_id=777, ready_check={"passed": True},
             check_current=lambda rc: True,
             riot=NS(enabled=lambda: False),
             pcl_ui=pcl_ui,
@@ -766,7 +766,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             voice_lobbies=voice,
             ROLES=["Top", "Jungle", "Mid", "ADC", "Support"],
         )
-        load_bot(ns, "generate_teams", "record_tournament_result", "resolve_tournament_result")
+        load_bot(ns, "checkpoint_team_post", "generate_teams", "record_tournament_result", "resolve_tournament_result")
         await ns["generate_teams"](ctx)
         self.assertEqual(ns["voice_game"], dict(f.q["voice"], game_number=1))
         for p in players.values():

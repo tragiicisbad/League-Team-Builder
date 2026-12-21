@@ -372,6 +372,16 @@ class GameActions(unittest.IsolatedAsyncioTestCase):
         await confirm_button(confirm).callback(interaction())
         self.a.clear_5v5_queue_state_unlocked.assert_not_awaited()
 
+    async def test_wait_for_teams_receipt_before_unlocking(self):
+        self.a.last_teams_message_id = None
+        self.a.pending_team_post = dict(panel=22)
+        page = Page(self.s, self.g, 6, "Queue")
+        await games.queue(page, interaction())
+        self.assertNotIn("Unlock", [getattr(b, "label", None) for b in page.children])
+        page = Page(self.s, self.g, 6, "Matches")
+        await games.matches(page, interaction())
+        self.assertIn("Teams locked", page.embed.description)
+
     async def test_lock_and_unlock(self):
         a = self.a
         a.last_teams_message_id = None
