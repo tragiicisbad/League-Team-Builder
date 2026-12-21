@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-20 — cxal-recover-result-01 — Temporary cleared match recovery
+- By — @cxal-dev
+- Changed — Time-limited, administrator-only preview and confirmation for a single cleared match. Verify the original Discord post, cancellation, roles and current ratings. Record once with automatic audit. Preserve active games and refunded predictions.
+- Public — Skip
+- Verified — 927 offline tests, frontend regression and isolated PostgreSQL checks for duplicates, concurrent saves, rollback, streaks and rewards. Live verification pending.
+- Follow-up — Confirm the original roster before scoring. Remove the temporary controls after recovery.
+
 ## 2026-12-20 — cxal-admin-roles-01 — Set another player's queue preferences
 - By — @cxal-dev
 - Changed — `!setroles @player Mid Jungle Top` and `!editroles` let PCL admins update three distinct preferences in order. Recheck access on save, audit the change, recalculate overall Elo and sync the queue and Discord roles. Lane ratings and match history stay intact.
