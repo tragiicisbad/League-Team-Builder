@@ -5722,6 +5722,75 @@ async def setrating(ctx, member: discord.Member, rating: int):
     )
 
 
+def can_set_roles(guild, actor):
+    from pcl_roles import ADMIN_ROLE_NAME
+
+    return (guild is not None and guild.id == (membership_guild_id() or 1515283503657259108)
+            and not actor.bot and actor.guild.id == guild.id
+            and (actor.id == guild.owner_id or actor.guild_permissions.administrator
+                 or any(r.name == ADMIN_ROLE_NAME and r.id != guild.id for r in actor.roles)))
+
+
+@bot.command(aliases=["editroles"])
+@commands.guild_only()
+@commands.check(lambda ctx: can_set_roles(ctx.guild, ctx.author))
+async def setroles(ctx, member: discord.Member, *roles: str):
+    """Set a registered player's three PCL preferences in priority order."""
+    import three_roles
+    from pcl_ratings import normalized_preference
+
+    guild = ctx.guild
+    if not guild or member.guild.id != guild.id or not can_set_roles(guild, ctx.author):
+        return await ctx.send("Use this command in the PCL server.")
+    choices = tuple(normalized_preference(role) for role in roles)
+    if len(choices) != 3 or not three_roles.registered(dict(zip(three_roles.KEYS, choices))):
+        return await ctx.send("Use `!setroles @player Mid Jungle Top`. Pick three different roles in order "
+                              "from Top, Jungle, Mid, Bot (ADC), Support and Fill.")
+
+    async with signup_locks.setdefault(member.id, asyncio.Lock()):
+        # Recheck privileges after waiting for any in-flight signup. Staff includes moderators.
+        try:
+            target = await guild.fetch_member(member.id)
+            actor = await guild.fetch_member(ctx.author.id)
+        except discord.HTTPException:
+            return await ctx.send("I couldn't verify both server members. No roles changed.")
+        if actor.id != ctx.author.id or not can_set_roles(guild, actor):
+            return await ctx.send("Only PCL admins can edit another player's roles.")
+        if target.id != member.id or target.guild.id != guild.id or target.bot:
+            return await ctx.send("Choose a PCL player in this server.")
+        if awaiting_return(target.id, target):
+            return await ctx.send("Complete the player's return review before changing roles.")
+        updated = apply_player_edit(guild, actor, target.id, ctx.message.id, "Role preferences updated",
+                                    update_player_role_preferences_manual, *choices, recalculate=True)
+        if not updated:
+            return await ctx.send("No change saved. Check the player's signup and whether this request already ran.")
+
+        refresh_player_in_queues(target.id)
+        rank_ok = await sync_member_rank_role(target, updated["rating"])
+        primary_ok = await sync_member_primary_queue_role(target, choices[0])
+        queue_ok = await update_queue_message()
+
+    summary = " → ".join(map(role_display_name, choices))
+    message = f"Saved <@{target.id}>’s PCL roles in order **{summary}**."
+    if not rank_ok or not primary_ok:
+        message += " Discord role sync needs review. Check my role permissions."
+    if queue_ok is False:
+        message += " The queue display is still pending."
+    await ctx.send(message, allowed_mentions=discord.AllowedMentions.none())
+
+
+@setroles.error
+async def setroles_error(ctx, error):
+    if isinstance(error, commands.UserInputError):
+        return await ctx.send("Mention a server member and three roles, for example `!setroles @player Mid Jungle Top`.")
+    if isinstance(error, commands.NoPrivateMessage):
+        return await ctx.send("Use this command in the PCL server.")
+    if isinstance(error, commands.CheckFailure):
+        return await ctx.send("Only PCL admins can edit another player's roles.")
+    logging.error("PCL preference edit failed", exc_info=error)
+    await ctx.send("I couldn't finish syncing. Check the player's saved roles before retrying.")
+
+
 @bot.command()
 async def setrolerating(ctx, member: discord.Member, role: str, rating: int):
     actor = await player_editor(ctx, member)
