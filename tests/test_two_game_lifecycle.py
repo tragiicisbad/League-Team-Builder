@@ -68,6 +68,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
             rows = [dict(p, assigned_role=role) for p, role in zip(players, list(app.ROLES) * 2)]
             return rows[:5], rows[5:], 0, 0, 0
 
+        self.real_balance = app.find_balanced_teams
         app.find_balanced_teams = balanced
         await app.restore_queue_snapshot()
         app.queue_snapshot_task.cancel()
@@ -102,6 +103,212 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.voice_game["id"], app.last_teams_message_id)
         self.assertIn(app.last_match_history_message_id, self.guild.history.posts)
         return app.last_teams_message_id
+
+    async def confirm_open(self, start=10):
+        """Exercise the actual ten confirmations, including the automatic handoff."""
+        app = self.app
+        app.find_balanced_teams = self.real_balance
+        players = self.roster(range(start, start + 10))
+        for i, player in enumerate(players.values()):
+            player.update(primary_role=app.ROLES[i % 5], secondary_role=app.ROLES[(i + 1) % 5],
+                          third_role=app.ROLES[(i + 2) % 5])
+        app.player_queue.update(players)
+        await self.real_start(self.channel)
+        check = app.ready_check
+        self.assertIsNotNone(check)
+        for uid in tuple(app.player_queue):
+            self.assertTrue(await app.confirm_ready(check, uid))
+        self.assertEqual(len(check["confirmed"]), 10)
+        return check["task"]
+
+    def assert_scoring_card(self, teams_id, history_id):
+        ui = self.app.pcl_ui
+        card = self.guild.history.posts[history_id]
+        self.assertTrue(ui.marked(card, f"PCL result {teams_id}"))
+        buttons = [c["custom_id"] for c in ui.walk(ui.components(card))
+                   if c.get("type") == 2 and not c.get("disabled")]
+        self.assertEqual(buttons, ["pcl_match_result_blue", "pcl_match_result_red"])
+
+    def team_posts(self):
+        return [p.id for p in self.channel.posts.values()
+                if p.author.id == self.guild.me.id and p.embeds and "PCL Match Ready" in p.embeds[0].title]
+
+    async def test_open_lost_team_send_reply_adopts_original_after_restart(self):
+        send = self.channel.send
+        published = []
+        self.app.panel_ranks.return_value = {uid: " — [Diamond II](https://example.org/" + "x"*150 + ")"
+                                             for uid in range(10, 20)}
+
+        async def lose_reply(**payload):
+            post = await send(**payload)
+            if "PCL Match Ready" in getattr(payload.get("embed"), "title", ""):
+                published.append(post.id)
+                # A more recent copy posted by someone else cannot own the match.
+                copy = await send(**payload)
+                copy.author = self.guild.staff
+                raise OSError("Discord accepted teams but the response was lost")
+            return post
+
+        with patch.object(self.channel, "send", side_effect=lose_reply):
+            task = await self.confirm_open()
+            await task
+        self.assertEqual(len(published), 1)
+        await self.app.flush_queue_snapshot()
+        await self.restart()
+        app = self.app
+        self.assertEqual(self.team_posts(), published)
+        self.assertEqual(app.last_teams_message_id, published[0])
+        self.assertTrue(app.queue_locked)
+        self.assertIsNone(app.ready_check)
+        self.assertEqual(len(self.guild.history.posts), 1)
+        self.assert_scoring_card(published[0], app.last_match_history_message_id)
+
+    async def test_open_legacy_lock_only_adopts_matching_assignments(self):
+        app = self.app
+        await self.play(10)
+        original = self.channel.posts[app.last_teams_message_id]
+        # A legacy snapshot from before the ID was stored carries no send intent.
+        state = app.queue_snapshot()
+        state.update(teams_message=None, teams_channel=None, history_message=None, history_channel=None)
+        state.pop("pending_team_post")
+        self.db.execute("UPDATE bot_queue_state SET payload=? WHERE id=1", (json.dumps(state),))
+        self.guild.history.posts.clear()
+        original_embed = original.embeds[0]
+        changed = deepcopy(original_embed)
+        first = changed.fields[0]
+        changed.set_field_at(0, name=first.name, value=first.value.replace("<@10>", "<@99>"))
+        original.embeds = [changed]
+        await self.restart()
+        self.assertIsNone(self.app.last_teams_message_id)
+        self.assertFalse(self.guild.history.posts)
+        del self.channel.posts[original.id]
+        await self.app.retry_missing_match_posts()
+        self.assertFalse(self.team_posts())
+        original.embeds = [original_embed]
+        self.channel.posts[original.id] = original
+        await self.app.retry_missing_match_posts()
+        self.assertEqual(self.app.last_teams_message_id, original.id)
+        self.assert_scoring_card(original.id, self.app.last_match_history_message_id)
+
+    async def test_button_uses_bot_owned_channel_for_team_post(self):
+        app = self.app
+        app.queue_test_mode = True
+        app.player_queue.update(self.roster(range(10, 20)))
+        interaction = self.interaction(app.queue_message_id)
+        await app.teams.callback(app.InteractionResultContext(interaction))
+        interaction.followup.send.assert_not_awaited()
+        self.assertEqual(self.team_posts(), [app.last_teams_message_id])
+        self.assert_scoring_card(app.last_teams_message_id, app.last_match_history_message_id)
+
+    async def test_open_ambiguous_team_posts_never_bind_or_repost(self):
+        send = self.channel.send
+
+        async def duplicate(**payload):
+            post = await send(**payload)
+            if "PCL Match Ready" in getattr(payload.get("embed"), "title", ""):
+                await send(**payload)
+                raise OSError("Two matching team posts without a receipt")
+            return post
+
+        with patch.object(self.channel, "send", side_effect=duplicate):
+            task = await self.confirm_open()
+            await task
+        await self.restart()
+        await self.app.retry_missing_match_posts()
+        self.assertEqual(len(self.team_posts()), 2)
+        self.assertTrue(self.app.queue_locked)
+        self.assertIsNone(self.app.last_teams_message_id)
+        self.assertFalse(self.guild.history.posts)
+
+    async def test_open_failed_send_waits_for_readable_history_before_reposting(self):
+        send = self.channel.send
+
+        async def offline(**payload):
+            if "PCL Match Ready" in getattr(payload.get("embed"), "title", ""):
+                raise OSError("Discord did not accept teams")
+            return await send(**payload)
+
+        denied = discord.Forbidden(NS(status=403, reason="denied"), "denied")
+        with patch.object(self.channel, "history", side_effect=denied):
+            with patch.object(self.channel, "send", side_effect=offline):
+                task = await self.confirm_open()
+                await task
+            await self.app.retry_missing_match_posts()
+            self.assertIsNone(self.app.last_teams_message_id)
+            self.assertFalse(self.team_posts())
+            self.assertFalse(self.guild.history.posts)
+            ctx = self.staff_command()
+            await self.app.unlockqueue.callback(ctx)
+            await self.app.setqueuetime.callback(ctx, "5m")
+            self.assertTrue(self.app.queue_locked)
+            self.assertIsNone(self.app.queue_expire_at)
+        await self.app.retry_missing_match_posts()
+        await self.app.retry_missing_match_posts()
+        self.assertEqual(self.team_posts(), [self.app.last_teams_message_id])
+        self.assertEqual(len(self.guild.history.posts), 1)
+        self.assert_scoring_card(self.app.last_teams_message_id, self.app.last_match_history_message_id)
+
+    async def test_open_interrupted_audit_already_has_durable_team_id(self):
+        auditing = asyncio.Event()
+
+        async def hold_audit(*args, **kwargs):
+            auditing.set()
+            await asyncio.Event().wait()
+
+        with patch("staff_audit.observed", side_effect=hold_audit):
+            task = await self.confirm_open()
+            try:
+                await asyncio.wait_for(auditing.wait(), 3)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        # Simulate a worker exit. No later flush can rescue the checkpoint.
+        payload = self.db.execute("SELECT payload FROM bot_queue_state WHERE id=1").fetchone()[0]
+        saved = json.loads(payload)
+        teams_id = self.app.last_teams_message_id
+        self.assertIn(teams_id, self.channel.posts)
+        self.assertEqual(saved["teams_message"], teams_id)
+        self.assertIsNone(saved.get("ready"))
+        await self.restart()
+        self.assertEqual(self.app.last_teams_message_id, teams_id)
+        self.assertEqual(len(self.guild.history.posts), 1)
+        self.assert_scoring_card(teams_id, self.app.last_match_history_message_id)
+
+    async def test_open_history_send_failure_retries_only_the_missing_game(self):
+        app = self.app
+        first = await self.play(10)
+        first_card = app.last_match_history_message_id
+        await self.launch()
+        with patch.object(self.guild.history, "send", side_effect=OSError("offline")) as send:
+            task = await self.confirm_open(20)
+            await task
+            send.assert_awaited()
+        second = app.last_teams_message_id
+        self.assertEqual(list(self.guild.history.posts), [first_card])
+        await app.retry_missing_match_posts()
+        await app.retry_missing_match_posts()
+        self.assertEqual(len(self.guild.history.posts), 2)
+        self.assertEqual(app.other_game["history_message"], first_card)
+        self.assert_scoring_card(first, first_card)
+        self.assert_scoring_card(second, app.last_match_history_message_id)
+
+    async def test_open_lost_history_reply_reuses_exact_card(self):
+        send = self.guild.history.send
+
+        async def lose_reply(**payload):
+            await send(**payload)
+            raise OSError("Discord accepted history but the response was lost")
+
+        with patch.object(self.guild.history, "send", side_effect=lose_reply):
+            task = await self.confirm_open()
+            await task
+        self.assertEqual(len(self.guild.history.posts), 1)
+        original = next(iter(self.guild.history.posts))
+        await self.app.retry_missing_match_posts()
+        await self.app.retry_missing_match_posts()
+        self.assertEqual(list(self.guild.history.posts), [original])
+        self.assertEqual(self.app.last_match_history_message_id, original)
+        self.assert_scoring_card(self.app.last_teams_message_id, original)
 
     async def test_number_follows_game_through_restart_repost_and_slot_reuse(self):
         app = self.app
