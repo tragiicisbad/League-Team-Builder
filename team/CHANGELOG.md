@@ -16,7 +16,7 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Changed — Time-limited, administrator-only preview and confirmation for a single cleared match. Verify the original Discord post, cancellation, roles and current ratings. Record once with automatic audit. Preserve active games and refunded predictions.
 - Public — Skip
 - Verified — 927 offline tests, frontend regression and isolated PostgreSQL checks for duplicates, concurrent saves, rollback, streaks and rewards. Live verification pending.
-- Follow-up — Confirm the original roster before scoring. Remove the temporary controls after recovery.
+- Follow-up — For an interrupted handoff without a cancellation receipt, require the reporting administrator to match the original Blue top ID and verify a newer signup in both persistent records. Reject any live or pending reference. All seven focused tests and the no-receipt PostgreSQL simulation passed. Remove the temporary controls after recovery.
 
 ## 2026-12-20 — cxal-admin-roles-01 — Set another player's queue preferences
 - By — @cxal-dev

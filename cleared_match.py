@@ -5,6 +5,7 @@ Never restore or mutate the queue, roll back other games or reopen predictions.
 """
 from datetime import datetime, timezone
 from hashlib import sha256
+import json
 import logging
 import re
 
@@ -78,7 +79,24 @@ async def original(guild):
     return message.id, read_teams(message.embeds[0])
 
 
-def inspect_game(db, guild, post, ids):
+def verify_successor(db, post, actor, top):
+    # A crash between the #queues send and the first checkpoint means a
+    # later clear can only log Queue cleared, without a match ID. Require
+    # independent evidence that this exact team post has been superseded.
+    require(actor == top, "The reporting Blue top player must confirm this interrupted match.")
+    saved = db.execute("SELECT payload FROM bot_queue_state WHERE id=1").fetchone()
+    require(saved, "Queue checkpoint unavailable.")
+    state = json.loads(saved[0]) if isinstance(saved[0], str) else saved[0]
+    slots = (state, state.get("other_game") or {})
+    require(not any(slot.get("game_number") == 80 or slot.get("teams_message") == post
+                    for slot in slots) and str(post) not in state.get("pending_results", {}),
+            "The saved queue still references Game #80.")
+    require(any((slot.get("game_number") or 0) > 80 for slot in slots)
+            and db.execute("SELECT 1 FROM pcl_game_counter WHERE id=1 AND last_number>80").fetchone(),
+            "No later signup could be verified.")
+
+
+def inspect_game(db, guild, post, ids, actor):
     require(not db.execute("SELECT 1 FROM title_seasons WHERE finalized >= %s",
                            (discord.utils.snowflake_time(post),)).fetchone(),
             "The season has changed. Game #80 needs review.")
@@ -97,7 +115,8 @@ def inspect_game(db, guild, post, ids):
     require(pool is None or pool == (80, "void"), "Prediction status needs review.")
     cancelled = db.execute("""SELECT 1 FROM pcl_audit_events WHERE guild=%s AND game=%s
         AND action='Match cancelled' AND outcome='success'""", (guild, post)).fetchone()
-    require(cancelled or pool, "Missing cancellation evidence for Game #80.")
+    if not cancelled and not pool:
+        verify_successor(db, post, actor, ids[0])
 
 
 def score(db, app, guild, actor, post, players):
@@ -136,7 +155,7 @@ def process(app, guild, actor, post, rows, body):
         require(not db.execute("SELECT 1 FROM pcl_audit_events WHERE guild=%s AND ref=%s",
                                (guild, staff_audit.reference(guild, KEY))).fetchone(),
                 "Game #80 already has a recovery receipt. Review the audit log.")
-        inspect_game(db, guild, post, ids)
+        inspect_game(db, guild, post, ids, actor)
         versions = db.execute("""SELECT discord_id,xmin::text FROM players WHERE discord_id=ANY(%s::bigint[])
                                ORDER BY discord_id FOR UPDATE""", (ids,)).fetchall()
         require(len(versions) == 10, "One or more players are no longer registered.")

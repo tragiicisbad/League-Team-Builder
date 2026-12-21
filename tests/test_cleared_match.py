@@ -80,3 +80,19 @@ class ClearedMatchTests(IsolatedAsyncioTestCase):
             self.assertIn("Red won", receipt["result"])
             self.assertIsNone(details)
             write.assert_not_called()
+
+    def test_interrupted_handoff_needs_reporting_admin_and_newer_checkpoint(self):
+        db = Mock()
+        with self.assertRaises(web.HTTPConflict):
+            recovery.verify_successor(db, 123, 2, 1)
+        db.execute.assert_not_called()
+        state = {"game_number": 81, "teams_message": 456}
+        for invalid in ({"game_number": 80}, dict(state, other_game={"game_number": 80}),
+                        dict(state, pending_results={"123": {}}), dict(state, teams_message=123)):
+            db.execute.return_value.fetchone.return_value = (invalid,)
+            with self.assertRaises(web.HTTPConflict):
+                recovery.verify_successor(db, 123, 1, 1)
+        db.execute.return_value.fetchone.side_effect = [(state,), None, (state,), (1,)]
+        with self.assertRaises(web.HTTPConflict):
+            recovery.verify_successor(db, 123, 1, 1)
+        recovery.verify_successor(db, 123, 1, 1)
