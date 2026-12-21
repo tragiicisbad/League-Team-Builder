@@ -11,6 +11,14 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — cxal-duels-01 — Ranked 1v1 challenges after games
+- By — @cxal-dev
+- Changed — Add an independent Elo ladder, verified spectator predictions and confirmed results in #1v1.
+- Public — After a standard 5v5, open #1v1 within ten minutes to challenge someone from that game or check the standings.
+- Public — Spectators can back either player with PCL Coins for two minutes after acceptance. Wait for predictions to lock before playing.
+- Verified — 944 offline tests passed including seven duel tests. Live Discord and PostgreSQL acceptance pending.
+- Follow-up — Check the first post-game offer, prediction lock and settlement.
+
 ## 2026-12-21 — cxal-queue-results-01 — Recover missing match scoring buttons
 - By — @cxal-dev
 - Changed — Save locked teams before publication and the Discord message ID before any further network calls. Recover a unique matching team post and retry missing result cards independently for each game. Protect pending matches from timer and unlock changes.

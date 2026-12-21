@@ -197,7 +197,7 @@ class Service:
         self.scope_id = guild
         with connect() as db:
             rows = db.execute("""SELECT post,panel,deadline FROM pcl_pools
-                                 WHERE guild=%s AND state IN ('open','locked')""", (guild,)).fetchall()
+                                 WHERE guild=%s AND post>0 AND state IN ('open','locked')""", (guild,)).fetchall()
         for post, panel_id, deadline in rows:
             try:
                 context(self.snapshot(), post, 0)
