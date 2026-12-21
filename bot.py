@@ -4784,6 +4784,9 @@ async def website_moderate(discord_id, body):
     async with website_mod_lock:
         if body is not None:
             action = body.get("action")
+            if action in ("review80", "recover80"):
+                import cleared_match
+                return await cleared_match.handle(sys.modules[__name__], guild, member, body)
             if action == "start":
                 if queue_message_id or player_queue or queue_locked:
                     raise web.HTTPConflict(text="A queue or game already exists.")
@@ -4898,7 +4901,9 @@ async def website_moderate(discord_id, body):
             identity = json.loads(identity_json)
             accounts.append({"id":str(uid), "name":identity.get("name", "Discord user"),
                              "signup_completed":signup_name is not None, "signup_name":signup_name})
-        return {"players": sorted(players, key=lambda p:p["name"].casefold()), "queue": queue,
+        import cleared_match
+        return {"can_recover80": cleared_match.available() and can_set_roles(guild, member),
+                "players": sorted(players, key=lambda p:p["name"].casefold()), "queue": queue,
                 "accounts":sorted(accounts, key=lambda a:a["name"].casefold()),
                 "rating_options": [{"value":rating,"label":rating_select_rank_label(rating)} for rating in range(EDIT_RATING_MIN, EDIT_RATING_MAX + 1, EDIT_RATING_STEP)]}
 

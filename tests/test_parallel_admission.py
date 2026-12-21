@@ -116,10 +116,12 @@ class ParallelAdmission(unittest.IsolatedAsyncioTestCase):
     async def test_moderator_page_targets_only_the_signup_it_displayed(self):
         ns = self.ns
         self.guild.id = 50
-        ns.update(connect=MagicMock(), staff_audit=NS(observed=AsyncMock()), ensure_queue_launcher=AsyncMock(),
+        ns.update(connect=MagicMock(), can_set_roles=Mock(return_value=False), staff_audit=NS(observed=AsyncMock()), ensure_queue_launcher=AsyncMock(),
                   EDIT_RATING_MIN=1, EDIT_RATING_MAX=0, EDIT_RATING_STEP=1)
         with patch("database.get_all_player_ids", return_value=[]):
-            panel = (await ns["website_moderate"](100, None))["queue"]["queue_id"]
+            data = await ns["website_moderate"](100, None)
+            self.assertFalse(data["can_recover80"])
+            panel = data["queue"]["queue_id"]
             self.assertEqual(panel, "100")
             for action in ("remove", "cancel"):
                 with self.assertRaises(web.HTTPConflict):

@@ -41,9 +41,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
-
-## cxal-recover-result-01 — Cleared match recovery
-- Owner and branch — @cxal-dev • cxal-dev/cxal-recover-result-01
-- Status and last update — In progress • 2026-12-20
-- Scope — One admin-only website recovery with evidence checks, scoring, audit and tests. Website moderation handler in bot.py, recovery module, profile.js and tests.
-- Handoff — Verify the signed-in preview before recording. Preserve active queues and void predictions.
