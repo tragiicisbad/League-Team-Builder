@@ -56,11 +56,14 @@ def reserves(snapshot,uid):
                for side in coins.SIDES for p in g.get(side,[]) if p['discord_id']==uid)
 
 
-def rules():
+def rules(count=0):
     embed = discord.Embed(title="⚔️ Ranked 1v1s", color=0x8097FF,
-                          description="Challenge any verified member, anytime. No 5v5 required.")
+                          description=f"**{count} waiting · Open queue**\nJoin the queue for the next eligible opponent "
+                                      "or challenge a verified player by name. No 5v5 required.")
     embed.add_field(name="1　Choose an opponent", inline=False,
-        value="Tap **Challenge a player** and search by name. They have 2 minutes to accept. "
+        value="Use **Join queue** or **Leave queue**. For a specific opponent, use "
+              "**Challenge a player**. Invitations expire in 2 minutes. "
+              "Both players must click **Ready** within 2 minutes before predictions open. "
               "One ranked result per pair every 24 hours, including post-game challenges.")
     embed.add_field(name="2　Wait for predictions to lock", inline=False,
         value="Verified spectators have 2 minutes to back either side with PCL Coins. "
@@ -92,9 +95,12 @@ class Service:
         self.bot=app.bot
         self.guild=app.membership_guild_id() or 1515283503657259108
         self.serial=asyncio.Lock()
+        self.queue_lock = asyncio.Lock()
+        self.queue_count = None
         self.worker=None
         self.ready=False
         self.bot.add_view(self.buttons([
+            ('join','Join queue'),('leave','Leave queue'),('ready','Ready'),
             ('direct','Challenge a player'),('challenge','Challenge'),('rank','Standings'),('accept','Accept'),('decline','Decline'),
             ('blue','Blue'),('red','Red'),('a','A wins'),('b','B wins'),('staff','Staff')]))
 
@@ -110,7 +116,8 @@ class Service:
     def buttons(self,items):
         view=discord.ui.View(timeout=None)
         for key,label in items:
-            style={'direct':discord.ButtonStyle.primary,'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
+            style={'join':discord.ButtonStyle.success, 'ready':discord.ButtonStyle.success,
+                   'decline':discord.ButtonStyle.danger, 'direct':discord.ButtonStyle.primary,'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
                    'red':discord.ButtonStyle.danger,'challenge':discord.ButtonStyle.primary}
             control=discord.ui.Button(custom_id='pcl:duel:'+key,label=label[:80],
                                       style=style.get(key,discord.ButtonStyle.secondary))
@@ -141,8 +148,10 @@ class Service:
                         and message.embeds[0].title == "⚔️ Ranked 1v1s"):
                     panel = message
                     break
-        card = rules()
-        items = [('direct', 'Challenge a player'), ('rank', '1v1 standings')]
+        count = len(await run(store.waiting, self.guild))
+        card = rules(count)
+        items = [('join', 'Join queue'), ('leave', 'Leave queue'),
+                 ('direct', 'Challenge a player'), ('rank', '1v1 standings')]
         if panel is None:
             panel = await room.send(embed=card, view=self.buttons(items), allowed_mentions=quiet)
         elif panel.author.id != self.bot.user.id:
@@ -155,6 +164,39 @@ class Service:
                     or ids != ["pcl:duel:" + k for k, _ in items]):
                 await panel.edit(embed=card, view=self.buttons(items), allowed_mentions=quiet)
         await run(store.bind_panel, self.guild, room.id, panel.id, lease)
+        self.queue_count = count
+
+    async def match_waiting(self):
+        async with self.queue_lock:
+            room = self.channel()
+            if not room or room.guild.unavailable:
+                return
+            ids = await run(store.waiting, self.guild)
+            eligible = {uid for uid in ids if verified(room.guild.get_member(uid))}
+            while ids:
+                removed = set(ids) - eligible if room.guild.chunked else set()
+                pair = await run(store.matchup, self.guild, eligible, removed)
+                if not pair:
+                    break
+                msg = await room.send("Preparing a 1v1 ready check…", allowed_mentions=quiet)
+                try:
+                    if not all(verified(room.guild.get_member(u)) for u in pair):
+                        await msg.delete()
+                        return
+                    await run(store.match_queue, self.guild, room.id, msg.id, pair, eligible)
+                except Exception:
+                    await msg.delete()
+                    raise
+                await self.refresh(msg.id)
+                a, b = pair
+                await room.send(f"<@{a}> <@{b}> · Ready check! {msg.jump_url}",
+                                allowed_mentions=discord.AllowedMentions(
+                                    users=[discord.Object(id=a), discord.Object(id=b)]),
+                                delete_after=120)
+                ids = await run(store.waiting, self.guild)
+                eligible = {uid for uid in ids if verified(room.guild.get_member(uid))}
+            if len(eligible if room.guild.chunked else ids) != self.queue_count:
+                await self.ensure_panel()
 
     async def loop(self):
         next_check = 0
@@ -174,6 +216,7 @@ class Service:
                         await self.refresh(post)
                     except Exception:
                         log.exception('Duel refresh failed')
+                await self.match_waiting()
             except Exception:
                 log.exception('Duel worker unavailable')
             await asyncio.sleep(10)
@@ -201,8 +244,18 @@ class Service:
         deadline=f'<t:{int(d.deadline)}:R>'
         if d.state=='pending':
             card.title+=' · Challenge'
-            card.description+=f'\nOnly <@{d.b}> can accept. Expires {deadline}.'
+            card.description+=f'\nOnly <@{d.b}> can accept. Expires {deadline}. Both players must then click Ready.'
             items=[('accept','Accept'),('decline','Decline')]
+        elif d.state in store.CHECKS:
+            first = store.ready_player(d)
+            card.title += f' · Ready check · {int(first is not None)}/2'
+            card.color = discord.Color.gold()
+            card.description = '\n'.join(
+                f'{side} <@{uid}> · **{elo:,}** · ' + ('✅ Ready' if first == uid else 'Waiting')
+                for side, uid, elo in [('🔵', d.a, x), ('🔴', d.b, y)])
+            card.description += f'\nBoth players must click **Ready**. Expires {deadline}.'
+            card.description += '\nPredictions closed. A decline or timeout cancels this matchup.'
+            items = [('ready', 'Ready'), ('decline', 'Decline')]
         elif d.state=='open':
             card.title+=' · Predict the winner'
             card.description+=f'\nPredictions close {deadline}. Wait for the lock to start.'
@@ -313,6 +366,11 @@ class Service:
                     description='\n'.join(lines) or 'First duel still up for grabs. Everyone starts at 1,000 Elo.')
                 card.set_footer(text='Top 10 and your rank · All time · Ranked 1v1s only')
                 return await i.followup.send(embed=card,ephemeral=True,allowed_mentions=quiet)
+            if key in ('join', 'leave'):
+                status = await run(store.queue_action, self.guild, i.channel_id, post, uid, key == 'join')
+                await i.followup.send(status, ephemeral=True)
+                await self.match_waiting()
+                return
             if key == 'direct':
                 view = discord.ui.View(timeout=90)
                 picker = discord.ui.UserSelect(placeholder="Search members…")
@@ -365,6 +423,8 @@ class Service:
                 d=await run(store.load,self.guild,post)
                 if d.channel!=i.channel_id:
                     raise ValueError('Use the original challenge.')
+                if key == 'ready' and not all(verified(i.guild.get_member(u)) for u in (d.a,d.b)):
+                    raise ValueError('Both players must still be verified.')
                 if key=='accept' and not verified(i.guild.get_member(d.a)):
                     raise ValueError('Challenger unavailable.')
                 if not confirmed and key in ('staff','a','b'):
@@ -385,12 +445,16 @@ class Service:
                         button.callback=confirm
                         view.add_item(button)
                     return await i.followup.send('Confirm your decision. This is final.',view=view,ephemeral=True)
-                if not confirmed and key not in ("accept","decline"):
+                if not confirmed and key not in ("accept","decline","ready"):
                     raise ValueError("Confirm your choice first.")
                 def apply(db):
                     current=store.load(db,self.guild,post)
                     store.act(db,current,uid,key,staff)
                 await run(apply)
+                if key == 'accept':
+                    await i.channel.send(f'<@{d.a}> · Challenge accepted! Both players must click Ready. {i.message.jump_url}',
+                        allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=d.a)]),
+                        delete_after=120)
             await i.followup.send('Saved. Check the 1v1 card for the current status.',ephemeral=True)
             await self.refresh(post)
         except Exception as exc:
@@ -425,6 +489,8 @@ def discard(db,guild,post):
     d=store.load(db,guild,post)
     if d.state not in ('done','void'):
         coins.finish(db,guild,-post,'void')
+        if d.state in store.CHECKS:
+            store.release(db, d, store.ready_player(d))
         d.state='void'
         store.persist(db,d)
     clean(db,d.id,d.dirty)

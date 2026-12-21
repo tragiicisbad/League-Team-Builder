@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — cxal-duels-03 — Queue for a 1v1 and confirm before predictions
+- By — @cxal-dev
+- Changed — Match the oldest eligible pair in #1v1. Require both players to ready up in every new duel. Restore priority for a ready queue player when the opponent declines or times out.
+- Public — In #1v1, tap Join queue to find an opponent or Challenge a player to choose one. Both players must click Ready within two minutes before predictions open.
+- Verified — 955 offline tests passed including 18 duel tests. Simulated Discord queue to prediction transition passed.
+- Follow-up — Verify the updated Discord panel and observe a live two-player match.
+
 ## 2026-12-21 — cxal-duels-02 — Challenge a player directly in #1v1
 - By — @cxal-dev
 - Changed — Maintain a single bot rules panel with a private member picker. Keep post-game challenges and share a 24-hour ranked pair limit across both paths.
