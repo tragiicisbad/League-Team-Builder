@@ -41,3 +41,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
+
+## cxal-duels-04 — Visible 1v1 waiting list and idle timeout
+- Owner and branch — @cxal-dev • cxal-dev/duel-waiting
+- Status and last update — In progress • 2026-12-21
+- Scope — duel_discord.py, duel_store.py, tests/test_duels.py and DUELS.md. Display waiting players and expire the idle queue after an hour.
+- Handoff — Preserve ready checks, active duels, panel and 5v5.
