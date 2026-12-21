@@ -1,4 +1,4 @@
-"""Optional post-match Discord duels. Operates only in the configured guild's #1v1."""
+"""Direct and post-match Discord duels. Operates only in the configured guild's #1v1."""
 import asyncio
 import json
 import logging
@@ -56,6 +56,24 @@ def reserves(snapshot,uid):
                for side in coins.SIDES for p in g.get(side,[]) if p['discord_id']==uid)
 
 
+def rules():
+    embed = discord.Embed(title="⚔️ Ranked 1v1s", color=0x8097FF,
+                          description="Challenge any verified member, anytime. No 5v5 required.")
+    embed.add_field(name="1　Choose an opponent", inline=False,
+        value="Tap **Challenge a player** and search by name. They have 2 minutes to accept. "
+              "One ranked result per pair every 24 hours, including post-game challenges.")
+    embed.add_field(name="2　Wait for predictions to lock", inline=False,
+        value="Verified spectators have 2 minutes to back either side with PCL Coins. "
+              "Duelists can’t bet. Unmatched coins return automatically. Maximum total return is 3×.")
+    embed.add_field(name="3　Play on Howling Abyss", inline=False,
+        value="Create a custom lobby. First kill, first tower or 100 CS wins. Take a screenshot.")
+    embed.add_field(name="4　Report the winner", inline=False,
+        value="Both players select the winner and confirm. Send disputes to staff. "
+              "Unresolved duels are refunded 45 minutes after lock.")
+    embed.set_footer(text="1,000 starting Elo · Separate from 5v5 and Captain MMR")
+    return embed
+
+
 class Amount(discord.ui.Modal,title='Predict with PCL Coins'):
     amount=discord.ui.TextInput(label='Whole coins to risk',max_length=12)
 
@@ -77,7 +95,7 @@ class Service:
         self.worker=None
         self.ready=False
         self.bot.add_view(self.buttons([
-            ('challenge','Challenge'),('rank','Standings'),('accept','Accept'),('decline','Decline'),
+            ('direct','Challenge a player'),('challenge','Challenge'),('rank','Standings'),('accept','Accept'),('decline','Decline'),
             ('blue','Blue'),('red','Red'),('a','A wins'),('b','B wins'),('staff','Staff')]))
 
     def start(self):
@@ -92,7 +110,7 @@ class Service:
     def buttons(self,items):
         view=discord.ui.View(timeout=None)
         for key,label in items:
-            style={'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
+            style={'direct':discord.ButtonStyle.primary,'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
                    'red':discord.ButtonStyle.danger,'challenge':discord.ButtonStyle.primary}
             control=discord.ui.Button(custom_id='pcl:duel:'+key,label=label[:80],
                                       style=style.get(key,discord.ButtonStyle.secondary))
@@ -102,12 +120,55 @@ class Service:
             view.add_item(control)
         return view
 
+    async def ensure_panel(self):
+        room = self.channel()
+        if room is None:
+            return
+        claim = await run(store.claim_panel, self.guild, room.id)
+        if not claim:
+            return
+        lease, post = claim
+        panel = None
+        if post:
+            try:
+                panel = await room.fetch_message(post)
+            except discord.NotFound:
+                pass
+        if panel is None:
+            # Recover a post sent immediately before a crash during database binding.
+            async for message in room.history(limit=50):
+                if (message.author.id == self.bot.user.id and message.embeds
+                        and message.embeds[0].title == "⚔️ Ranked 1v1s"):
+                    panel = message
+                    break
+        card = rules()
+        items = [('direct', 'Challenge a player'), ('rank', '1v1 standings')]
+        if panel is None:
+            panel = await room.send(embed=card, view=self.buttons(items), allowed_mentions=quiet)
+        elif panel.author.id != self.bot.user.id:
+            raise ValueError("Invalid duel panel author")
+        else:
+            ids = [getattr(child, "custom_id", None)
+                   for row in panel.components for child in getattr(row, "children", [])]
+            if (not panel.embeds or panel.embeds[0].to_dict().get("fields") != card.to_dict()["fields"]
+                    or panel.embeds[0].title != card.title or panel.embeds[0].description != card.description
+                    or ids != ["pcl:duel:" + k for k, _ in items]):
+                await panel.edit(embed=card, view=self.buttons(items), allowed_mentions=quiet)
+        await run(store.bind_panel, self.guild, room.id, panel.id, lease)
+
     async def loop(self):
+        next_check = 0
         while not self.bot.is_closed():
             try:
                 if not self.ready:
                     await run(store.setup)
                     self.ready=True
+                if time.monotonic() >= next_check:
+                    next_check = time.monotonic() + 120
+                    try:
+                        await self.ensure_panel()
+                    except Exception:
+                        log.exception("Could not maintain the 1v1 rules panel")
                 for post, in await run(active,self.guild):
                     try:
                         await self.refresh(post)
@@ -252,6 +313,16 @@ class Service:
                     description='\n'.join(lines) or 'First duel still up for grabs. Everyone starts at 1,000 Elo.')
                 card.set_footer(text='Top 10 and your rank · All time · Ranked 1v1s only')
                 return await i.followup.send(embed=card,ephemeral=True,allowed_mentions=quiet)
+            if key == 'direct':
+                view = discord.ui.View(timeout=90)
+                picker = discord.ui.UserSelect(placeholder="Search members…")
+                async def pick(event):
+                    await self.interact(event, 'direct_invite', post, int(event.data['values'][0]))
+                picker.callback = pick
+                view.add_item(picker)
+                return await i.followup.send(
+                    "Search for a verified player. Selecting a name sends the challenge.",
+                    view=view, ephemeral=True)
             if key in ('challenge','invite'):
                 source,ids=await run(roster,self.guild,post)
                 if uid not in ids:
@@ -271,9 +342,15 @@ class Service:
                     return await i.followup.send('Select a player to issue a ranked challenge.',view=view,ephemeral=True)
                 if target not in opponents:
                     raise ValueError('Opponent unavailable.')
+            if key in ('direct_invite', 'invite'):
+                if target == uid or not verified(i.guild.get_member(target)):
+                    raise ValueError("Choose another verified member of this server.")
                 msg=await i.channel.send('Preparing a 1v1…',allowed_mentions=quiet)
                 try:
-                    await run(store.invite,self.guild,source,i.channel_id,msg.id,uid,target)
+                    if key == 'direct_invite':
+                        await run(store.direct, self.guild, post, i.channel_id, msg.id, uid, target)
+                    else:
+                        await run(store.invite,self.guild,source,i.channel_id,msg.id,uid,target)
                 except Exception:
                     await msg.delete()
                     raise

@@ -4,9 +4,13 @@
 
 In the PCL guild, create one text channel named `1v1` under Games and Bot Controls. Duplicate the private leaderboard channel to reuse its permissions. Check that Verified can view and read history, with Send Messages denied. The League Team Builder bot needs View Channel, Read Message History, Send Messages and Embed Links. No new slash commands, intents or Discord rank roles. Staff access uses the existing Admin and Moderator roles or Administrator.
 
-Use the existing PostgreSQL DATABASE_URL and membership guild configuration. Duels start with the PCL prediction service after queue restoration. Leave the production captain auction flag unchanged. In a disposable staging guild, set PCL_MEMBERSHIP_GUILD_ID and PCL_CAPTAIN_AUCTIONS=1 with a separate database and bot. This flag also enables auctions. Startup creates duel_windows, duel_ranks and pcl_duels. The shared wallet uses negative post keys for duels and positive keys for regular matches.
+Use the existing PostgreSQL DATABASE_URL and membership guild configuration. Duels start with the PCL prediction service after queue restoration. Leave the production captain auction flag unchanged. In a disposable staging guild, set PCL_MEMBERSHIP_GUILD_ID and PCL_CAPTAIN_AUCTIONS=1 with a separate database and bot. This flag also enables auctions. Startup creates duel_windows, duel_ranks, pcl_duels, duel_panels and duel_pairs. The shared wallet uses negative post keys for duels and positive keys for regular matches.
 
 ## Play
+
+- The bot maintains a **Ranked 1v1s** rules panel in #1v1. It checks on startup and every two minutes. The bot requires Read Message History to recover the panel. Pin this post for quick access.
+- Use **Challenge a player** anytime. Search by name in the private Discord member picker. Selecting sends an invitation. The server rejects bots, unverified users and self-challenges.
+- Each pair can finish one ranked duel every rolling 24 hours across both entry points, starting with results recorded after this update. A declined or expired direct invitation has a ten-minute retry interval from issue for that sender and opponent. Only one pending or active duel per player.
 
 - After a saved standard 5v5, open #1v1 within ten minutes. Test games and Mayram are excluded. Choose another verified player from that game. Each player can finish one ranked duel per source game. Invitations expire after two minutes.
 - Accept opens a two-minute prediction period. Verified spectators can back one side, enter whole PCL Coins and confirm once. The existing matched pool rules release unmatched coins and cap total return at 3×. No real money.
