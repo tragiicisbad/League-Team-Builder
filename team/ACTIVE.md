@@ -41,3 +41,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
+
+## cxal-duels-01 - Ranked post-game 1v1s
+- Owner and branch - @cxal-dev / cxal-dev/duels
+- Status and last update - In progress / 2026-12-21
+- Scope - duel_store.py, duel_discord.py, bot.py post-commit notification and startup, coin_predictions.py isolated recovery, tests and docs.
+- Handoff - Preserve 5v5 scoring, history recovery, queue posts and all other claims.
