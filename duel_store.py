@@ -30,6 +30,13 @@ def setup(db):
     db.execute("""CREATE TABLE IF NOT EXISTS duel_queue (
         guild BIGINT, uid BIGINT, joined DOUBLE PRECISION NOT NULL,
         post BIGINT, PRIMARY KEY(guild,uid))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS duel_waiting_board (
+        guild BIGINT PRIMARY KEY, deadline DOUBLE PRECISION, post BIGINT UNIQUE,
+        expired INTEGER NOT NULL DEFAULT 0)""")
+    # Preserve the last known join time when upgrading a running queue.
+    db.execute("""INSERT INTO duel_waiting_board(guild,deadline)
+                  SELECT guild,MAX(joined)+3600 FROM duel_queue WHERE post IS NULL
+                  GROUP BY guild ON CONFLICT DO NOTHING""")
     db.execute("CREATE INDEX IF NOT EXISTS duel_active ON pcl_duels(guild,state,deadline)")
 
 
@@ -117,13 +124,57 @@ def invite(db, guild, source, channel, post, a, b):
 CHECKS = ('ready', 'ready_a', 'ready_b')
 
 
+def touch_queue(db, guild):
+    any_waiting = db.execute("SELECT 1 FROM duel_queue WHERE guild=%s AND post IS NULL LIMIT 1",
+                             (guild,)).fetchone()
+    deadline = time.time() + 3600 if any_waiting else None
+    db.execute("""INSERT INTO duel_waiting_board(guild,deadline) VALUES (%s,%s)
+                  ON CONFLICT(guild) DO UPDATE SET deadline=excluded.deadline,expired=0""",
+               (guild, deadline))
+
+
+def expire_queue(db, guild):
+    # Run under the same transaction lock as join, leave and matchmaking.
+    if db.execute("""UPDATE duel_waiting_board SET deadline=NULL,expired=1
+                     WHERE guild=%s AND deadline<=%s""", (guild, time.time())).rowcount:
+        db.execute("DELETE FROM duel_queue WHERE guild=%s AND post IS NULL", (guild,))
+        return True
+    return False
+
+
+def board(db, guild):
+    expire_queue(db, guild)
+    row = db.execute("""SELECT b.post,b.deadline,b.expired,p.post FROM duel_waiting_board b
+                        JOIN duel_panels p ON p.guild=b.guild WHERE b.guild=%s""", (guild,)).fetchone()
+    if not row:
+        return None
+    players = db.execute("""SELECT q.uid,q.joined,COALESCE(r.elo,1000)
+                            FROM duel_queue q LEFT JOIN duel_ranks r ON r.guild=q.guild AND r.uid=q.uid
+                            WHERE q.guild=%s AND q.post IS NULL ORDER BY q.joined,q.uid""",
+                         (guild,)).fetchall()
+    return (*row, players)
+
+
+def bind_board(db, guild, old, new):
+    if old is None:
+        return db.execute("""UPDATE duel_waiting_board SET post=%s
+                             WHERE guild=%s AND post IS NULL AND deadline IS NOT NULL""",
+                          (new, guild)).rowcount == 1
+    return db.execute("""UPDATE duel_waiting_board SET post=%s WHERE guild=%s AND post=%s""",
+                      (new, guild, old)).rowcount == 1
+
+
 def queue_action(db, guild, channel, menu, uid, join):
-    if not db.execute("SELECT 1 FROM duel_panels WHERE guild=%s AND channel=%s AND post=%s",
-                      (guild, channel, menu)).fetchone():
+    expire_queue(db, guild)
+    if not db.execute("""SELECT 1 FROM duel_panels p LEFT JOIN duel_waiting_board b
+                         ON p.guild=b.guild WHERE p.guild=%s AND p.channel=%s AND
+                         (p.post=%s OR (b.post=%s AND b.deadline IS NOT NULL))""",
+                      (guild, channel, menu, menu)).fetchone():
         raise ValueError("Use the current ranked 1v1 panel.")
     if not join:
         if db.execute("DELETE FROM duel_queue WHERE guild=%s AND uid=%s AND post IS NULL",
                       (guild, uid)).rowcount:
+            touch_queue(db, guild)
             return "You left the 1v1 queue."
         raise ValueError("You aren't waiting. For an active ready check, use Decline on its card.")
     if db.execute("""SELECT 1 FROM pcl_duels WHERE guild=%s AND (a=%s OR b=%s)
@@ -132,19 +183,23 @@ def queue_action(db, guild, channel, menu, uid, join):
     if not db.execute("""INSERT INTO duel_queue(guild,uid,joined) VALUES (%s,%s,%s)
                          ON CONFLICT DO NOTHING""", (guild, uid, time.time())).rowcount:
         raise ValueError("Already queued. Your place is unchanged.")
+    touch_queue(db, guild)
     return "Joined the 1v1 queue. Watch #1v1 for your ready check."
 
 
 def waiting(db, guild):
+    expire_queue(db, guild)
     return [row[0] for row in db.execute("""SELECT uid FROM duel_queue
             WHERE guild=%s AND post IS NULL ORDER BY joined,uid""", (guild,)).fetchall()]
 
 
 def matchup(db, guild, eligible, removed=()):
     # Only prune members actually checked, never concurrent joiners.
+    expire_queue(db, guild)
     for uid in removed:
-        db.execute("DELETE FROM duel_queue WHERE guild=%s AND uid=%s AND post IS NULL",
-                   (guild, uid))
+        if db.execute("DELETE FROM duel_queue WHERE guild=%s AND uid=%s AND post IS NULL",
+                      (guild, uid)).rowcount:
+            touch_queue(db, guild)
     players = waiting(db, guild)
     if len(players) < 2:
         return
@@ -164,6 +219,7 @@ def match_queue(db, guild, channel, post, pair, eligible):
     a, b = pair
     db.execute("UPDATE duel_queue SET post=%s WHERE guild=%s AND uid IN (%s,%s)",
                (post, guild, a, b))
+    touch_queue(db, guild)
     d = create(db, guild, -post, channel, post, a, b)
     d.state = 'ready'
     persist(db, d)
@@ -173,12 +229,15 @@ def match_queue(db, guild, channel, post, pair, eligible):
 def release(db, d, keep=None):
     # Preserve the original arrival time of a ready player on cancellation.
     if keep is not None:
-        db.execute("UPDATE duel_queue SET post=NULL WHERE guild=%s AND post=%s AND uid=%s",
-                   (d.guild, d.post, keep))
+        expire_queue(db, d.guild)
+        if db.execute("UPDATE duel_queue SET post=NULL WHERE guild=%s AND post=%s AND uid=%s",
+                      (d.guild, d.post, keep)).rowcount:
+            touch_queue(db, d.guild)
     db.execute("DELETE FROM duel_queue WHERE guild=%s AND post=%s", (d.guild, d.post))
 
 
 def create(db, guild, source, channel, post, a, b):
+    expire_queue(db, guild)
     if db.execute("""SELECT 1 FROM duel_queue WHERE guild=%s AND uid IN (%s,%s)
                      AND (post IS NULL OR post<>%s)""", (guild, a, b, post)).fetchone():
         raise ValueError("One of you is queued. Leave the queue before a specific challenge.")

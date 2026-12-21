@@ -56,6 +56,25 @@ def reserves(snapshot,uid):
                for side in coins.SIDES for p in g.get(side,[]) if p['discord_id']==uid)
 
 
+def waiting_card(players, deadline):
+    count = len(players)
+    card = discord.Embed(title="⚔️ 1v1 Queue", color=0x45C998,
+        description=f"**Registration open · Closes <t:{int(deadline)}:R>**")
+    if count == 1:
+        card.description += "\n🟩🟩🟩🟩🟩⬛⬛⬛⬛⬛  1/2 registered"
+    else:
+        card.description += f"\n{count} waiting · Searching for eligible opponents"
+    lines = [f"`{pos:02}` <@{uid}> · **{elo:,}** Elo · Joined <t:{int(joined)}:R>"
+             for pos, (uid, joined, elo) in enumerate(players[:12], 1)]
+    if count == 1:
+        lines.append("`02` Available")
+    elif count > 12:
+        lines.append(f"+ {count - 12} more in order")
+    card.add_field(name="Players", value="\n".join(lines), inline=False)
+    card.set_footer(text="Joins and departures reset the one-hour timer. Both players must click Ready.")
+    return card
+
+
 def rules(count=0):
     embed = discord.Embed(title="⚔️ Ranked 1v1s", color=0x8097FF,
                           description=f"**{count} waiting · Open queue**\nJoin the queue for the next eligible opponent "
@@ -64,7 +83,8 @@ def rules(count=0):
         value="Use **Join queue** or **Leave queue**. For a specific opponent, use "
               "**Challenge a player**. Invitations expire in 2 minutes. "
               "Both players must click **Ready** within 2 minutes before predictions open. "
-              "One ranked result per pair every 24 hours, including post-game challenges.")
+              "One ranked result per pair every 24 hours, including post-game challenges. "
+              "The waiting list clears after one hour without signup activity.")
     embed.add_field(name="2　Wait for predictions to lock", inline=False,
         value="Verified spectators have 2 minutes to back either side with PCL Coins. "
               "Duelists can’t bet. Unmatched coins return automatically. Maximum total return is 3×.")
@@ -97,6 +117,9 @@ class Service:
         self.serial=asyncio.Lock()
         self.queue_lock = asyncio.Lock()
         self.queue_count = None
+        self.board_snapshot = None
+        self.board_check = 0
+        self.board_initialized = False
         self.worker=None
         self.ready=False
         self.bot.add_view(self.buttons([
@@ -116,7 +139,7 @@ class Service:
     def buttons(self,items):
         view=discord.ui.View(timeout=None)
         for key,label in items:
-            style={'join':discord.ButtonStyle.success, 'ready':discord.ButtonStyle.success,
+            style={'join':discord.ButtonStyle.success, 'leave':discord.ButtonStyle.danger, 'ready':discord.ButtonStyle.success,
                    'decline':discord.ButtonStyle.danger, 'direct':discord.ButtonStyle.primary,'accept':discord.ButtonStyle.success,'blue':discord.ButtonStyle.primary,
                    'red':discord.ButtonStyle.danger,'challenge':discord.ButtonStyle.primary}
             control=discord.ui.Button(custom_id='pcl:duel:'+key,label=label[:80],
@@ -166,10 +189,55 @@ class Service:
         await run(store.bind_panel, self.guild, room.id, panel.id, lease)
         self.queue_count = count
 
+    async def update_board(self, room):
+        state = await run(store.board, self.guild)
+        now = time.monotonic()
+        if not state or (state == self.board_snapshot and now < self.board_check):
+            return
+        post, deadline, expired, menu, players = state
+        if not players:
+            if post:
+                message = room.get_partial_message(post)
+                try:
+                    if expired:
+                        link = f"https://discord.com/channels/{self.guild}/{room.id}/{menu}"
+                        card = discord.Embed(title="⌛ 1v1 Queue Expired", color=0xEABA65,
+                            description="No signup activity for one hour. The waiting list was cleared.\n"
+                                        f"Use **Join queue** on the [Ranked 1v1s panel]({link}) to start again.")
+                        await message.edit(embed=card, view=None, allowed_mentions=quiet)
+                    else:
+                        await message.delete()
+                except discord.NotFound:
+                    pass
+                await run(store.bind_board, self.guild, post, None)
+            self.board_snapshot = None
+            return
+        card = waiting_card(players, deadline)
+        view = self.buttons([('join', 'Join queue'), ('leave', 'Leave queue')])
+        if post:
+            try:
+                if state == self.board_snapshot:
+                    await room.fetch_message(post)
+                else:
+                    await room.get_partial_message(post).edit(embed=card, view=view, allowed_mentions=quiet)
+            except discord.NotFound:
+                if not await run(store.bind_board, self.guild, post, None):
+                    return
+                post = None
+        if not post:
+            message = await room.send(embed=card, view=view, allowed_mentions=quiet)
+            if not await run(store.bind_board, self.guild, None, message.id):
+                await message.delete()
+                return
+            post = message.id
+        self.board_snapshot = (post, deadline, expired, menu, players)
+        self.board_check = now + 120
+
     async def match_waiting(self):
         async with self.queue_lock:
             room = self.channel()
             if not room or room.guild.unavailable:
+                await run(store.expire_queue, self.guild)
                 return
             ids = await run(store.waiting, self.guild)
             eligible = {uid for uid in ids if verified(room.guild.get_member(uid))}
@@ -195,6 +263,9 @@ class Service:
                                 delete_after=120)
                 ids = await run(store.waiting, self.guild)
                 eligible = {uid for uid in ids if verified(room.guild.get_member(uid))}
+            if ids or self.board_snapshot or not self.board_initialized or self.queue_count:
+                await self.update_board(room)
+                self.board_initialized = True
             if len(eligible if room.guild.chunked else ids) != self.queue_count:
                 await self.ensure_panel()
 
