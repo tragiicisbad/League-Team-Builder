@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-20 — cxal-admin-roles-01 — Set another player's queue preferences
+- By — @cxal-dev
+- Changed — `!setroles @player Mid Jungle Top` and `!editroles` let PCL admins update three distinct preferences in order. Recheck access on save, audit the change, recalculate overall Elo and sync the queue and Discord roles. Lane ratings and match history stay intact.
+- Public — Admins can now correct your three queue preferences with `!setroles`.
+- Verified — 921 offline tests passed, including 10 new command tests and 25 directory tests. No live Discord or production database actions.
+- Follow-up — Confirm the command with a test account after deployment.
+
 ## 2026-12-19 — 70xrightt-live-card-01 — Automatic role and match number on PCL Live
 - By — @70xrightt
 - Changed — Use existing website sharing for active League stream cards. Only confirmed perspectives expose team and match grouping. No relinking, new permissions or database changes.

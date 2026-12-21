@@ -104,6 +104,8 @@ setrank|Apply a rank to a registered player.|@player Gold II
 setrating|Set overall rating.|@player 2100
 setrolerating|Set a lane rating.|@player Mid 2100
 """)
+    group("bot", "Player Management", NAMED_ADMIN,
+          "setroles|Set three queue roles in order and recalculate overall Elo. Lane ratings stay intact.|@player Mid Jungle Top")
     group("bot", "Roles & Standings", STAFF, """
 syncrankroles|Reconcile saved player ranks with Discord roles.
 syncqueueroles|Synchronize queue roles for registered players.
