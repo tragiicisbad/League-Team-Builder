@@ -31,7 +31,12 @@ jobs:
       - name: JavaScript tests
         if: success() || failure()
         run: |
-          for test in tests/test_*.cjs; do node "$test"; done
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install chromium
+          for test in tests/test_*.cjs; do
+            echo "$test"
+            node "$test"
+          done
       - name: Disposable PostgreSQL suite
         if: success() || failure()
         env:
