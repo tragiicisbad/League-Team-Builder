@@ -41,9 +41,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
-
-## 70xrightt-return-repair-02 — Administrator return approval without a ticket
-- Owner and branch — @70xrightt • 70xrightt-return-repair-02
-- Status and last update — In progress • 2026-12-21
-- Scope — returning.py, role_sync.py, command catalog, return tests and ticket handoff. Use current approved evidence independently of archived ticket linkage.
-- Handoff — Verify an unbound review and multiple archived tickets without changing player records.
