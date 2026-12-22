@@ -42,6 +42,17 @@ def preferences(player, emoji=lambda _: ""):
     return "\n".join(lines)
 
 
+def fresh_staff_profiles(db, ticket):
+    return db.execute("""SELECT e.profile_url, e.region, e.game_name, e.tag_line
+        FROM staff_opgg_evidence e JOIN opgg_retired_members m ON m.discord_id=e.player_id
+        WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed AND e.ticket_scope IN (0,%s)
+        AND e.submitted_by<>m.discord_id AND e.submitted_at>=m.created_at
+        AND NOT EXISTS (SELECT 1 FROM ticket_profiles p JOIN ticket_profile_sources s
+            ON s.ticket_id=p.ticket_id AND s.message_id=p.message_id WHERE p.ticket_id=e.ticket_scope
+            AND p.identity=e.identity AND (s.edited OR s.deleted))
+        ORDER BY e.identity, e.ticket_scope""", (ticket.guild_id, ticket.owner_id, ticket.id)).fetchall()
+
+
 def retirement_evidence(db, ticket):
     """None for ordinary returns, otherwise whether this ticket has fresh evidence."""
     row = db.execute("""SELECT EXISTS (
@@ -52,7 +63,14 @@ def retirement_evidence(db, ticket):
             AND NOT COALESCE(s.edited,FALSE) AND NOT COALESCE(s.deleted,FALSE))
         FROM opgg_retired_members m WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed""",
         (ticket.id, ticket.guild_id, ticket.owner_id)).fetchone()
-    return bool(row[0]) if row else None
+    if not row or row[0]:
+        return bool(row[0]) if row else None
+    public = db.execute("""SELECT a.profile_url FROM approved_opgg_profiles a
+        JOIN opgg_retired_members m ON m.discord_id=a.discord_id
+        WHERE m.guild_id=%s AND m.discord_id=%s AND a.approved_by<>m.discord_id
+        AND a.approved_at>=m.created_at AND NOT m.completed""", (ticket.guild_id, ticket.owner_id)).fetchone()
+    urls = ([public[0]] if public else []) + [item[0] for item in fresh_staff_profiles(db, ticket)]
+    return any(url and (profile := parse_profile(url)) and profile.name and profile.tag for url in urls)
 
 
 def welcome(ticket, player, review, url, verified, *, evidence=None):
@@ -100,7 +118,7 @@ class Case:
         r, player = self.review, self.context[0]
         result = []
         if self.retirement_evidence is False:
-            result.append("A fresh OP.GG profile is required in this ticket before access can be restored.")
+            result.append("Use Submit OP.GG here or have staff submit or approve the current profile, then retry Approve.")
         if self.prior_ticket:
             result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
@@ -136,12 +154,24 @@ def read_case(db, ticket, member):
     return review_case(db, ticket, member, r, context)
 
 
-
 def review_case(db, ticket, member, r, context, *, archived=False):
-    player, _, reasons, _ = context
+    player, profiles, reasons, revision = context
+    evidence = retirement_evidence(db, ticket)
+    if evidence:
+        # Include independent staff submissions in the approval snapshot and conflict checks.
+        profiles = tuple(dict.fromkeys((*profiles, *fresh_staff_profiles(db, ticket))))
+        context = player, profiles, reasons, revision
     approved = parse_profile(player["approved"]) if player["approved"] else None
     conflict = bool(player["conflicts"] or any("different accounts" in reason for reason in reasons)
                     or (approved and account_conflict(db, member.id, approved.name, approved.tag)))
+    if evidence:
+        accounts = [parse_profile(row[0]) for row in profiles if row[0]]
+        if approved:
+            accounts.append(approved)
+        conflict = conflict or any(not a or not a.name or not a.tag or account_conflict(db, member.id, a.name, a.tag)
+                                   for a in accounts)
+        if not conflict:
+            conflict = len({(a.region, a.name.casefold(), a.tag.casefold()) for a in accounts}) != 1
     pending = db.execute("SELECT 1 FROM pending_rating_sync WHERE discord_id=%s", (member.id,)).fetchone()
     held = db.execute("SELECT 1 FROM native_ticket_waits WHERE ticket_id=%s AND state='hold'",
                       (ticket.id,)).fetchone()
@@ -153,7 +183,7 @@ def review_case(db, ticket, member, r, context, *, archived=False):
         "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s AND state<>'superseded'", (ticket.id,)).fetchone()
     return Case(r, context, conflict, bool(pending), bool(held), tuple(row[0] for row in history),
                 member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket) and not archived,
-                retirement_evidence(db, ticket))
+                evidence)
 
 
 def repair_closed_return(db, member, actor, expected=None):
@@ -196,7 +226,7 @@ def repair_closed_return(db, member, actor, expected=None):
     identities = {(a.region, a.name.casefold(), a.tag.casefold()) for a in parsed}
     if len(identities) != 1 or account_conflict(db, uid, parsed[0].name, parsed[0].tag):
         raise TicketError("Resolve conflicting OP.GG accounts in a return ticket.")
-    if db.execute("""SELECT 1 FROM ticket_profile_sources WHERE ticket_id=%s AND (edited OR deleted)""",
+    if db.execute("""SELECT 1 FROM ticket_profile_sources s JOIN ticket_profiles p USING(ticket_id,message_id) WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""",
                   (ticket.id,)).fetchone():
         raise TicketError("Edited or removed profile. Use a fresh ticket for review.")
     context = player, profiles, notes + reasons, (ticket.id, revision)
