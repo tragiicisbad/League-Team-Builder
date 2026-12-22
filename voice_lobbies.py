@@ -339,15 +339,16 @@ class Lobby:
             for uid in list(source.voice_states):
                 if uid in game.get("synthetic", ()):
                     continue
-                if uid in teams[other]:
-                    m = g.get_member(uid)
-                    if m and m.guild_permissions.administrator and not game.get("previous"):
+                m = g.get_member(uid) or await g.fetch_member(uid)
+                if (m != g.me and not m.guild_permissions.administrator
+                        and g.get_role(self.cfg["verified"]) not in m.roles):
+                    await relocate(g, uid, source, None, "PCL verification required", self.current)
+                elif uid in teams[other]:
+                    if m.guild_permissions.administrator and not game.get("previous"):
                         continue
                     await relocate(g, uid, source, self.rooms[other], "PCL team swap", self.current)
-                elif uid not in teams[side]:
-                    m = g.get_member(uid) or await g.fetch_member(uid)
-                    if not source.permissions_for(m).connect:
-                        await relocate(g, uid, source, None, "PCL access removed", self.current)
+                elif uid not in teams[side] and not source.permissions_for(m).connect:
+                    await relocate(g, uid, source, None, "PCL access removed", self.current)
         game.pop("previous", None)
         if game["phase"] == "creating":
             await self.save(phase="pending", deadline=math.ceil(time.time()) + self.cfg["delay"])
