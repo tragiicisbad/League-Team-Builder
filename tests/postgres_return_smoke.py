@@ -131,6 +131,35 @@ async def exercise(clock):
         with check.assertRaisesRegex(TicketError, "open"):
             returning.repair_closed_return(db, guild.owner, 31)
         db.execute("UPDATE native_tickets SET status='closed',closed_by=31,closed_at=now() WHERE id=%s", (ticket.id,))
+        # A withdrawn profile cannot stand in for independent evidence. It must
+        # also never veto the administrator's decision on the public account.
+        db.execute("""INSERT INTO ticket_profiles(ticket_id,identity,original_url,profile_url,region,
+                      game_name,tag_line,message_id,submitted_at)
+                      VALUES(%s,'withdrawn',%s,%s,'na','Fixture','TEST',789,now())""", (ticket.id, url, url))
+        db.execute("INSERT INTO ticket_profile_sources(ticket_id,message_id,edited,deleted) VALUES(%s,789,TRUE,TRUE)",
+                   (ticket.id,))
+        with db.transaction(force_rollback=True):
+            db.execute("DELETE FROM approved_opgg_profiles WHERE discord_id=%s", (owner,))
+            staff_case = returning.repair_closed_return(db, guild.owner, 31)
+            assert "Independent staff OP.GG" in staff_case.context[2]
+            db.execute("DELETE FROM staff_opgg_evidence WHERE player_id=%s", (owner,))
+            with check.assertRaisesRegex(TicketError, "No intact submission"):
+                returning.repair_closed_return(db, guild.owner, 31)
+        assert "Staff-approved public OP.GG" in returning.repair_closed_return(db, guild.owner, 31).context[2]
+        with db.transaction(force_rollback=True):
+            db.execute("UPDATE pcl_return_reviews SET ticket_id=NULL WHERE current_cycle")
+            for _ in range(3):
+                db.execute("INSERT INTO native_tickets(guild_id,owner_id,status) VALUES (10,%s,'closed')", (owner,))
+            preview = returning.repair_closed_return(db, guild.owner, 31)
+            assert preview.review.ticket_id is None
+            db.execute("UPDATE approved_opgg_profiles SET approved_at=approved_at+interval '1 second'")
+            with check.assertRaisesRegex(TicketError, "changed"):
+                returning.repair_closed_return(db, guild.owner, 31, preview)
+            preview = returning.repair_closed_return(db, guild.owner, 31)
+            returning.repair_closed_return(db, guild.owner, 31, preview)
+            assert not state.blocked(db, 10, owner)
+            assert db.execute("SELECT count(*) FROM native_tickets").fetchone() == (4,)
+            assert db.execute("SELECT * FROM players").fetchall() == before
         preview = returning.repair_closed_return(db, guild.owner, 31)
         assert state.blocked(db, 10, owner)
         db.execute("UPDATE pcl_return_reviews SET status='hold' WHERE current_cycle")

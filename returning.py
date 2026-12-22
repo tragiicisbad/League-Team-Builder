@@ -186,6 +186,47 @@ def review_case(db, ticket, member, r, context, *, archived=False):
                 evidence)
 
 
+def independent_return_case(db, member, review, player, latest):
+    """Use a staff decision, never a withdrawn message, for ticket-free approval."""
+    gid, uid = member.guild.id, member.id
+    public = db.execute("""SELECT profile_url, approved_by, approved_at FROM approved_opgg_profiles
+        WHERE discord_id=%s AND approved_by<>discord_id FOR UPDATE""", (uid,)).fetchone()
+    if public:
+        urls = [public[0]]
+        source = "Staff-approved public OP.GG"
+        version = (public[1], str(public[2]))
+    else:
+        rows = db.execute("""SELECT profile_url, submitted_by, submitted_at FROM staff_opgg_evidence
+            WHERE player_id=%s AND ticket_scope=0 AND submitted_by<>player_id
+            ORDER BY submitted_at, identity FOR UPDATE""", (uid,)).fetchall()
+        if not rows:
+            return None
+        urls = [row[0] for row in rows]
+        source = "Independent staff OP.GG"
+        version = tuple((url, actor, str(at)) for url, actor, at in rows)
+    accounts = [parse_profile(url) if url else None for url in urls]
+    if any(not a or not a.name or not a.tag for a in accounts):
+        raise TicketError("Staff must correct the linked OP.GG, then preview again.")
+    account = accounts[0]
+    if (len({(a.region, a.name.casefold(), a.tag.casefold()) for a in accounts}) != 1
+            or account_conflict(db, uid, account.name, account.tag)
+            or (player["approved"] and player["approved"] != account.url)):
+        raise TicketError("Resolve account ownership in Manage OP.GG, then preview again.")
+    held = db.execute("""SELECT 1 FROM native_ticket_waits w JOIN native_tickets t ON t.id=w.ticket_id
+        WHERE t.guild_id=%s AND t.owner_id=%s AND w.state='hold'
+        AND (t.id=%s OR t.id=%s)""", (gid, uid, review.ticket_id, latest)).fetchone()
+    pending = db.execute("SELECT 1 FROM pending_rating_sync WHERE discord_id=%s", (uid,)).fetchone()
+    history = db.execute("""SELECT kind FROM pcl_moderation_signals WHERE guild_id=%s AND discord_id=%s
+        UNION SELECT moderation FROM pcl_return_reviews WHERE guild_id=%s AND discord_id=%s
+        AND moderation IN ('history','restricted','lifted') ORDER BY 1""", (gid, uid, gid, uid)).fetchall()
+    profiles = ((account.url, account.region, account.name, account.tag),)
+    # Applying this preview is a new admin decision about the displayed account.
+    # Archived messages play no part in it, even when an earlier ticket was deleted.
+    context = player, profiles, (source, "Archived submissions excluded"), (latest, version)
+    return Case(review, context, False, bool(pending), bool(held), tuple(row[0] for row in history),
+                False, False, True)
+
+
 def repair_closed_return(db, member, actor, expected=None):
     """Preview or explicitly approve a closed return without editing archived tickets."""
     from ticketing import Ticket, TicketStore
@@ -202,36 +243,38 @@ def repair_closed_return(db, member, actor, expected=None):
     if review.undo_verified or member.is_timed_out():
         raise TicketError("Resolve the interrupted verification or active timeout first.")
     if not review.joined or state.utc(member.joined_at) != state.utc(review.joined):
-        raise TicketError("Membership changed. Use Sign Up for a current return ticket.")
+        raise TicketError("Membership changed. Refresh queue status and preview the current membership again.")
     row = db.execute(f"""SELECT {TicketStore.columns} FROM native_tickets
         WHERE guild_id=%s AND owner_id=%s AND kind='signup' ORDER BY id DESC LIMIT 1 FOR UPDATE""",
         (gid, uid)).fetchone()
-    if not row or row[0] != review.ticket_id:
-        raise TicketError("No matching return ticket. Use Sign Up, then Approve on the current ticket.")
-    ticket = Ticket(*row)
-    if ticket.status != "closed":
+    ticket = Ticket(*row) if row else None
+    if ticket and ticket.status not in ("closed", "missing"):
         raise TicketError(f"Ticket #{ticket.id} is {ticket.status}. Use Approve in the open ticket or wait for cleanup.")
-    if db.execute("SELECT 1 FROM native_ticket_departures WHERE ticket_id=%s AND status IN ('pending','deleting')",
-                  (ticket.id,)).fetchone():
+    if db.execute("""SELECT 1 FROM native_ticket_departures d JOIN native_tickets t ON t.id=d.ticket_id
+            WHERE t.guild_id=%s AND t.owner_id=%s AND d.status IN ('pending','deleting')""",
+            (gid, uid)).fetchone():
         raise TicketError("Wait for departure cleanup.")
-    player, staff, notes, _ = snapshot(db, uid, None, editor=True)
-    profiles, reasons, revision = peak_evidence(ticket, db)
-    profiles = tuple(profiles) + tuple(staff)
-    urls = [row[0] for row in profiles]
-    if player["approved"]:
-        urls.append(player["approved"])
-    parsed = [parse_profile(url) for url in urls]
-    if not parsed or any(not account or not account.name or not account.tag for account in parsed):
-        raise TicketError("A valid OP.GG account is required. Use Sign Up and submit a current profile.")
-    identities = {(a.region, a.name.casefold(), a.tag.casefold()) for a in parsed}
-    if len(identities) != 1 or account_conflict(db, uid, parsed[0].name, parsed[0].tag):
-        raise TicketError("Resolve conflicting OP.GG accounts in a return ticket.")
-    if db.execute("""SELECT 1 FROM ticket_profile_sources s JOIN ticket_profiles p USING(ticket_id,message_id)
-                      WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""",
-                  (ticket.id,)).fetchone():
-        raise TicketError("Edited or removed profile. Use a fresh ticket for review.")
-    context = player, profiles, notes + reasons, (ticket.id, revision)
-    case = review_case(db, ticket, member, review, context, archived=True)
+    player, _, notes, _ = snapshot(db, uid, None, editor=True)
+    case = independent_return_case(db, member, review, player, ticket.id if ticket else None)
+    if case is None:
+        if not ticket or ticket.id != review.ticket_id or ticket.status != "closed":
+            raise TicketError("Have staff approve the public OP.GG, then preview again. No new ticket needed.")
+        profiles, reasons, revision = peak_evidence(ticket, db)
+        withdrawn = db.execute("""SELECT p.profile_url FROM ticket_profile_sources s
+            JOIN ticket_profiles p USING(ticket_id,message_id)
+            WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""", (ticket.id,)).fetchall()
+        excluded = {row[0] for row in withdrawn}
+        profiles = tuple(row for row in profiles if row[0] not in excluded)
+        accounts = [parse_profile(row[0]) for row in profiles]
+        if not accounts or any(not a or not a.name or not a.tag for a in accounts):
+            raise TicketError("No intact submission. Staff can approve the public OP.GG and preview again without a ticket.")
+        if (len({(a.region, a.name.casefold(), a.tag.casefold()) for a in accounts}) != 1
+                or account_conflict(db, uid, accounts[0].name, accounts[0].tag)):
+            raise TicketError("Resolve account ownership in Manage OP.GG, then preview again.")
+        context = player, profiles, notes + reasons, (ticket.id, revision)
+        case = review_case(db, ticket, member, review, context, archived=True)
+        if case.retirement_evidence is False:
+            raise TicketError("Staff must approve the public OP.GG, then preview again. No new ticket needed.")
     if case.approval_blockers:
         raise TicketError(" / ".join(case.approval_blockers))
     return_roles.confirm(member, player)
@@ -247,7 +290,8 @@ def repair_closed_return(db, member, actor, expected=None):
     if case.retirement_evidence:
         db.execute("UPDATE opgg_retired_members SET completed=TRUE WHERE guild_id=%s AND discord_id=%s",
                    (gid, uid))
-    state.log(db, state.current(db, gid, uid), "Closed return approved by administrator", actor)
+    state.log(db, state.current(db, gid, uid), "Closed return approved by administrator", actor,
+              changes={"Evidence": case.context[1][0][0]})
     return case
 
 

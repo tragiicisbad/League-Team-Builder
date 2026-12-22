@@ -272,7 +272,7 @@ async def repair_return(ctx, app, mode, target, previews):
         return await ctx.send(f"Return review approved for {target}. Roles, ratings and penalties unchanged.")
     player = case.context[0]
     flags = ", ".join((*case.history, *case.context[2]))[:500] or "None recorded"
-    await author.send(f"Return approval for {target} · closed ticket #{case.review.ticket_id} · {case.review.status}\n"
+    await author.send(f"Return approval for {target} · {case.review.status} · no new ticket required\n"
                       f"OP.GG {player['approved'] or case.context[1][0][0]} · {player['rating']} · {player['primary_role']}\n"
                       f"Rank reassessment requested: {case.review.reassess} · Review flags: {flags}\n"
                       f"Confirm these ratings and the return with !syncroles apply return {target} "
@@ -307,7 +307,7 @@ def register(bot, app):
             if repair and not target:
                 raise ValueError
         except ValueError:
-            return await ctx.send("Usage: !syncroles preview [@player or recover] or !syncroles apply [@player or recover]")
+            return await ctx.send("Use !syncroles preview return @player for a return. Other scopes: preview or apply with @player or recover.")
         if lock.locked():
             return await ctx.send("Role recovery is busy. Try again shortly.")
         async with lock:
