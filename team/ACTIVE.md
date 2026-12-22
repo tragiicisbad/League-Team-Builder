@@ -45,5 +45,5 @@ One heading per claim. Copy the template below outside the code block. Keep your
 ## 70xrightt-return-repair-01 — Closed return ticket recovery
 - Owner and branch — @70xrightt • 70xrightt-return-repair-01
 - Status and last update — In progress • 2026-12-21
-- Scope — Guard staff closure in ticketing.py, targeted admin return repair in role_sync.py and returning.py, command metadata, tests and ticket docs. Exclude new signup rating changes.
+- Scope — Guard staff closure in ticketing.py, targeted admin return repair in role_sync.py and returning.py, return evidence in rating_application.py and profile_accounts.py, command metadata, tests and ticket docs. Exclude new signup rating changes.
 - Handoff — Verify closed ticket recovery and unchanged queue penalties.
