@@ -135,23 +135,19 @@ def closed(g):
 
 
 def policy(g, game, side, names):
-    _, staff = roles(g, game["cfg"], names)
+    verified, _ = roles(g, game["cfg"], names)
     rules = closed(g)
-    # Open only active team rooms. Member overrides below still exclude the opposing roster.
-    rules[g.default_role].update(
+    # Inherit visibility and connection from Verified, even for rostered players.
+    rules[verified] = discord.PermissionOverwrite(
         view_channel=True, connect=True, speak=True, use_voice_activation=True, read_message_history=False
     )
-    for role in staff:
-        rules[role] = discord.PermissionOverwrite(
-            view_channel=True, connect=True, speak=True, use_voice_activation=True
-        )
     for team in SIDES:
         for uid in game[team]:
             own = team == side
             member = g.get_member(uid) or discord.Object(uid)
             rules[member] = discord.PermissionOverwrite(
-                view_channel=own,
-                connect=own,
+                view_channel=None if own else False,
+                connect=None if own else False,
                 speak=own,
                 stream=own,
                 use_voice_activation=own,
@@ -177,7 +173,7 @@ def check(g, ch, game, side, rules):
                 p = ch.permissions_for(member)
                 require(
                     (p.connect and p.view_channel and p.speak and p.stream)
-                    if team == side
+                    if team == side and g.get_role(game["cfg"]["verified"]) in member.roles
                     else not (p.connect or p.view_channel),
                     "Participant permissions conflict. Check roles and timeouts.",
                 )
