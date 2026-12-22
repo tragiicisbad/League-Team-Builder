@@ -45,7 +45,8 @@ class Guild:
         members = [
             Server.member(9, [44], True),
             Server.member(10, []),
-            Server.member(11, []),
+            Server.member(11, [43]),
+            Server.member(14, []),
             Server.member(12, [43]),
             Server.member(13, [45]),
         ]
@@ -291,7 +292,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(viewer.speak and viewer.use_voice_activation)
                 for flag in access.SPECTATOR_DENIES:
                     self.assertFalse(getattr(viewer, flag), flag)
-            self.assertTrue(perms(13).speak)
+            for uid in (13, 14):  # Moderator without Verified and ordinary unverified member
+                self.assertFalse(perms(uid).view_channel or perms(uid).connect)
             self.assertFalse(perms(13).stream or perms(13).use_soundboard)
             self.assertTrue(perms(10).stream)
             self.assertTrue(access.private_voice(ch, set()))
@@ -301,6 +303,20 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.f.http.create_channel.await_count, 2)
         self.f.http.edit_channel.assert_not_called()
 
+    async def test_verification_loss_hides_rooms_and_disconnects_occupants(self):
+        await self.step()
+        self.f.join(101, 61)
+        self.f.join(12, 62)
+        for uid in (101, 12):
+            member = self.g.get_member(uid)
+            member._roles.remove(self.f.cfg["verified"])
+            for cid in (61, 62):
+                perms = self.g.get_channel(cid).permissions_for(member)
+                self.assertFalse(perms.view_channel or perms.connect)
+        await self.step("repair")
+        for uid in (101, 12):
+            self.assertIsNone(self.g._voice_states[uid].channel)
+
     async def test_existing_rooms_enable_speech_without_server_voice_grants(self):
         speech = discord.Permissions(speak=True, use_voice_activation=True).value
         self.g.default_role._permissions &= ~speech
@@ -308,7 +324,7 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         for cid in (61, 62):
             # Simulate an active room created with the previous listen-only policy.
             rules = deepcopy(self.f.data[cid]["permission_overwrites"])
-            default = next(row for row in rules if int(row["id"]) == self.g.id)
+            default = next(row for row in rules if int(row["id"]) == self.f.cfg["verified"])
             default["allow"] = int(default["allow"]) & ~speech
             default["deny"] = int(default["deny"]) | speech
             self.f.edit(cid, permission_overwrites=rules)
@@ -345,6 +361,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         await self.step("repair")
         for cid, opponent in ((61, 106), (62, 101)):
             ch = self.g.get_channel(cid)
+            denied = ch.permissions_for(self.g.get_member(14))
+            self.assertFalse(denied.view_channel or denied.connect)
             perms = ch.permissions_for(viewer)
             self.assertTrue(perms.view_channel and perms.connect)
             self.assertTrue(perms.speak and perms.use_voice_activation)
