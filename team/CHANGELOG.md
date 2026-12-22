@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — 70xrightt-voice-verified-01 — Verified team voice access
+- By — @70xrightt • #233
+- Changed — Keep opponent denies, remove public and staff grants, and disconnect unverified occupants on reconciliation. Discord Administrator and owner bypass applies.
+- Public — You need Verified to see and join match voice rooms. Players still see only their team’s room.
+- Verified — Python compilation, 48 simulated permission cases and simulated occupant cleanup passed. Full suite blocked locally by missing discord.py.
+- Follow-up — Run full suite and check balanced and draft rooms after deployment. No live verification.
+
 ## 2026-12-21 — cxal-duels-04 — Visible 1v1 waiting list and idle timer
 - By — @cxal-dev
 - Changed — Persist the shared waiting deadline and display one roster with Elo, join times, queue controls and an expiry link. Preserve ready checks and duels.
