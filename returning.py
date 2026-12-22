@@ -118,7 +118,7 @@ class Case:
         r, player = self.review, self.context[0]
         result = []
         if self.retirement_evidence is False:
-            result.append("Use Submit OP.GG here or have staff submit or approve the current profile, then retry Approve.")
+            result.append("A fresh OP.GG is required. Submit it here or have staff submit or approve the public profile, then retry Approve.")
         if self.prior_ticket:
             result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
@@ -226,7 +226,8 @@ def repair_closed_return(db, member, actor, expected=None):
     identities = {(a.region, a.name.casefold(), a.tag.casefold()) for a in parsed}
     if len(identities) != 1 or account_conflict(db, uid, parsed[0].name, parsed[0].tag):
         raise TicketError("Resolve conflicting OP.GG accounts in a return ticket.")
-    if db.execute("""SELECT 1 FROM ticket_profile_sources s JOIN ticket_profiles p USING(ticket_id,message_id) WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""",
+    if db.execute("""SELECT 1 FROM ticket_profile_sources s JOIN ticket_profiles p USING(ticket_id,message_id)
+                      WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""",
                   (ticket.id,)).fetchone():
         raise TicketError("Edited or removed profile. Use a fresh ticket for review.")
     context = player, profiles, notes + reasons, (ticket.id, revision)
