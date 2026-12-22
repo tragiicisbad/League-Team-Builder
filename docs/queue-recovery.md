@@ -12,6 +12,14 @@ Once all ten confirm, the completed timer leaves the queue before the bot posts 
 
 A changed lineup or expired checkpoint follows the normal queue rules. A full eligible lineup must confirm again. While a valid draft checkpoint exists, a Discord fetch or edit failure instead holds that roster for recovery through the remaining draft window.
 
+## First-opening notifications
+
+An intentional new signup (queue selector, staff dashboard, or a fresh `!queuepost`) includes a single role notification in the signup card. Emerald and Below allows only **@Chuds**. Open, Diamond and Up, Captains Draft and Mayrams allow only **@Verified**. A missing or duplicate intended role suppresses the ping without blocking signup. No fallback to the other role, user mentions, or everyone/here mentions is allowed.
+
+Refreshing or replacing an existing card, restoring a saved signup, automatic waitlist promotion and result rollback do not announce a new opening. Opening a second signup while a match is in progress follows the same mode-specific rule; the existing match, votes and predictions are unchanged.
+
+Owner acceptance (Discord only after verifying the running revision): check that the target role can be mentioned by the bot in the queue channel (Chuds is created non-mentionable by default, so the bot requires the relevant channel permission unless the role was separately made mentionable). No role permissions are changed by this feature. Open each queue mode, check the intended role is notified and the other never is; repeat a refresh, restart/recovery and a second signup while a match is running. Member notification settings can still suppress delivery. If the initial Discord send itself succeeds but its response is lost, a manual retry may notify again; this change does not introduce a delivery journal.
+
 ## Signup delivery and single-worker operation
 
 Discord JOIN and the website acknowledge a position only after a successful queue checkpoint and verification of the bot-owned Discord post. If synchronization is pending, check the current roster or press **JOIN** again. This leaves existing positions in place. Repeating JOIN checks Discord even if the player is already enrolled. A concurrent withdrawal or eligibility change can change the final response. The waitlist still shows its first eight entries or fewer when space is limited.
