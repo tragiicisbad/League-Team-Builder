@@ -635,3 +635,124 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         await self.launch()
         self.assertIsNone(self.app.other_game)
         self.assertEqual(self.app.queue_message_id, self.first_panel)
+
+    async def participant_vote(self, uid, card, winner):
+        click = self.interaction(card)
+        click.channel = self.guild.history
+        click.channel_id = self.guild.history.id
+        click.user = NS(id=uid, guild_permissions=NS(administrator=False), roles=[], bot=False)
+        controller = self.app.MatchResultView()
+        try:
+            await controller.choose(click, winner)
+        finally:
+            controller.stop()
+        return click
+
+    def mock_result_writer(self):
+        app = self.app
+        async def finish(ctx, winner, *, other=None):
+            # Exercise the same message, lock and dispatch path; the PostgreSQL
+            # acceptance separately tests the actual result/coin transaction.
+            card = app.build_match_history_teams_embed(winner=winner, actor=ctx.author.id, other=other)
+            await app.finish_match(ctx.guild, card, other=other)
+            return True
+        app.apply_result = AsyncMock(side_effect=finish)
+        return app.apply_result
+
+    async def test_participant_quorum_isolated_persistent_and_single_dispatch(self):
+        app = self.app
+        first = await self.play(10)
+        card = app.last_match_history_message_id
+        for uid in (10, 11, 12, 10):  # repeated click never adds a vote
+            await self.participant_vote(uid, card, "blue")
+        self.assertIn("3/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        await self.launch()
+        second = await self.play(20)
+        second_card = app.last_match_history_message_id
+        await self.participant_vote(20, second_card, "red")
+        denied = await self.participant_vote(20, card, "blue")
+        denied.response.send_message.assert_awaited_once()
+        await self.restart()
+        app = self.app
+        self.assertEqual(app.other_game["teams_message"], first)
+        self.assertIn("3/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        self.assertIn("🔴 1/7", app.pcl_ui.text(self.guild.history.posts[second_card]))
+        writer = self.mock_result_writer()
+        for uid in (13, 14, 15):
+            await self.participant_vote(uid, card, "blue")
+        await self.participant_vote(16, card, "red")
+        writer.assert_not_awaited()
+        await asyncio.gather(self.participant_vote(16, card, "blue"),
+                             self.participant_vote(17, card, "blue"))
+        writer.assert_awaited_once()
+        self.assertEqual(writer.await_args.args[1], "blue")
+        self.assertEqual(writer.await_args.kwargs["other"]["teams_message"], first)
+        self.assertIsNone(app.other_game)
+        self.assertEqual(app.last_teams_message_id, second)
+        self.assertIn("Confirmed by 7 match participants", app.pcl_ui.text(self.guild.history.posts[card]))
+        self.assertIn("🔴 1/7", app.pcl_ui.text(self.guild.history.posts[second_card]))
+        self.assertNotIn(str(first), str(app.queue_snapshot()["result_votes"]))
+        await self.participant_vote(18, card, "red")
+        writer.assert_awaited_once()
+
+    async def test_participant_votes_reset_on_revision_and_staff_can_confirm(self):
+        app = self.app
+        await self.play(10)
+        card = app.last_match_history_message_id
+        await self.participant_vote(10, card, "red")
+        self.assertIn("🔴 1/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        app.match_revision += 1
+        app.save_queue_snapshot()
+        await app.sync_history(self.guild)
+        self.assertIn("🔴 0/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        self.assertFalse(app.queue_snapshot()["result_votes"])
+        with patch("result_votes.prediction_pending", return_value=True):
+            blocked = await self.participant_vote(10, card, "blue")
+            self.assertIn("predictions close", blocked.followup.send.await_args.args[0])
+        self.assertFalse(app.queue_snapshot()["result_votes"])
+        writer = self.mock_result_writer()
+        staff = self.interaction(card)
+        staff.channel = self.guild.history
+        await app.confirm_match_result(staff, card, "red")
+        writer.assert_awaited_once()
+        self.assertNotIn("Confirmed by 7 match participants", app.pcl_ui.text(self.guild.history.posts[card]))
+
+    async def test_durable_seventh_vote_recovers_once_after_restart(self):
+        import result_votes
+        app = self.app
+        match = await self.play(10)
+        card = app.last_match_history_message_id
+        for uid in range(10, 16):
+            await self.participant_vote(uid, card, "red")
+        # Simulate a crash after the seventh vote was saved, before dispatch.
+        with patch("result_votes.dispatch", new_callable=AsyncMock, return_value=False):
+            await self.participant_vote(16, card, "red")
+        self.assertEqual(result_votes.consensus(next(iter(app.queue_snapshot()["result_votes"].values()))), "red")
+        await self.restart()
+        writer = self.mock_result_writer()
+        await self.app.retry_missing_match_posts()
+        await self.app.retry_missing_match_posts()
+        writer.assert_awaited_once()
+        self.assertIn(str(match), self.app.pcl_ui.text(self.guild.history.posts[card]))
+        self.assertIn("Confirmed by 7 match participants", self.app.pcl_ui.text(self.guild.history.posts[card]))
+
+    async def test_test_roster_cannot_vote(self):
+        await self.play(10, testing=True)
+        card = self.app.last_match_history_message_id
+        voter = await self.participant_vote(10, card, "red")
+        voter.response.send_message.assert_awaited_once()
+        self.assertFalse(self.app.queue_snapshot()["result_votes"])
+
+    async def test_participant_tie_does_not_record(self):
+        app = self.app
+        await self.play(10)
+        card = app.last_match_history_message_id
+        writer = self.mock_result_writer()
+        for uid in range(10, 20):
+            await self.participant_vote(uid, card, "blue" if uid < 15 else "red")
+        writer.assert_not_awaited()
+        self.assertIn("🔵 5/7 • 🔴 5/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        await self.participant_vote(15, card, "blue")
+        writer.assert_not_awaited()
+        await self.participant_vote(16, card, "blue")
+        writer.assert_awaited_once()
