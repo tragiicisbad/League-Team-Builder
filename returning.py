@@ -133,6 +133,11 @@ def read_case(db, ticket, member):
             or member.id != ticket.owner_id or member.bot or state.utc(member.joined_at) != state.utc(r.joined)):
         raise TicketError(STALE)
     context = snapshot(db, ticket.owner_id, ticket, editor=True)
+    return review_case(db, ticket, member, r, context)
+
+
+
+def review_case(db, ticket, member, r, context, *, archived=False):
     player, _, reasons, _ = context
     approved = parse_profile(player["approved"]) if player["approved"] else None
     conflict = bool(player["conflicts"] or any("different accounts" in reason for reason in reasons)
@@ -147,8 +152,72 @@ def read_case(db, ticket, member):
     prior_ticket = player["verified_by"] or db.execute(
         "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s AND state<>'superseded'", (ticket.id,)).fetchone()
     return Case(r, context, conflict, bool(pending), bool(held), tuple(row[0] for row in history),
-                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket),
+                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket) and not archived,
                 retirement_evidence(db, ticket))
+
+
+def repair_closed_return(db, member, actor, expected=None):
+    """Preview or explicitly approve a closed return without editing archived tickets."""
+    from ticketing import Ticket, TicketStore
+    from ticket_intake import peak_evidence
+
+    gid, uid = member.guild.id, member.id
+    if member.bot or uid == actor:
+        raise TicketError("Choose another human member.")
+    review = state.current(db, gid, uid, lock=True)
+    if not review or review.status == "approved":
+        raise TicketError("No unresolved return review. Check queue status again.")
+    if review.status not in ("pending", "syncing") or review.moderation == "restricted":
+        raise TicketError(f"Return status {review.status}, moderation {review.moderation}. Use staff review.")
+    if review.undo_verified or member.is_timed_out():
+        raise TicketError("Resolve the interrupted verification or active timeout first.")
+    if not review.joined or state.utc(member.joined_at) != state.utc(review.joined):
+        raise TicketError("Membership changed. Use Sign Up for a current return ticket.")
+    row = db.execute(f"""SELECT {TicketStore.columns} FROM native_tickets
+        WHERE guild_id=%s AND owner_id=%s AND kind='signup' ORDER BY id DESC LIMIT 1 FOR UPDATE""",
+        (gid, uid)).fetchone()
+    if not row or row[0] != review.ticket_id:
+        raise TicketError("No matching return ticket. Use Sign Up, then Approve on the current ticket.")
+    ticket = Ticket(*row)
+    if ticket.status != "closed":
+        raise TicketError(f"Ticket #{ticket.id} is {ticket.status}. Use Approve in the open ticket or wait for cleanup.")
+    if db.execute("SELECT 1 FROM native_ticket_departures WHERE ticket_id=%s AND status IN ('pending','deleting')",
+                  (ticket.id,)).fetchone():
+        raise TicketError("Wait for departure cleanup.")
+    player, staff, notes, _ = snapshot(db, uid, None, editor=True)
+    profiles, reasons, revision = peak_evidence(ticket, db)
+    profiles = tuple(profiles) + tuple(staff)
+    urls = [row[0] for row in profiles]
+    if player["approved"]:
+        urls.append(player["approved"])
+    parsed = [parse_profile(url) for url in urls]
+    if not parsed or any(not account or not account.name or not account.tag for account in parsed):
+        raise TicketError("A valid OP.GG account is required. Use Sign Up and submit a current profile.")
+    identities = {(a.region, a.name.casefold(), a.tag.casefold()) for a in parsed}
+    if len(identities) != 1 or account_conflict(db, uid, parsed[0].name, parsed[0].tag):
+        raise TicketError("Resolve conflicting OP.GG accounts in a return ticket.")
+    if db.execute("""SELECT 1 FROM ticket_profile_sources WHERE ticket_id=%s AND (edited OR deleted)""",
+                  (ticket.id,)).fetchone():
+        raise TicketError("Edited or removed profile. Use a fresh ticket for review.")
+    context = player, profiles, notes + reasons, (ticket.id, revision)
+    case = review_case(db, ticket, member, review, context, archived=True)
+    if case.approval_blockers:
+        raise TicketError(" / ".join(case.approval_blockers))
+    return_roles.confirm(member, player)
+    if expected is None:
+        return case
+    if case != expected:
+        raise TicketError("Return details changed. Preview again.")
+    checkpoint = update(db, case, actor, "approve")
+    if not db.execute("""UPDATE pcl_return_reviews SET status='approved',version=version+1,
+            updated_at=CURRENT_TIMESTAMP WHERE cycle=%s AND current_cycle AND version=%s
+            AND status='syncing' AND NOT undo_verified""", (checkpoint.cycle, checkpoint.version)).rowcount:
+        raise TicketError(STALE)
+    if case.retirement_evidence:
+        db.execute("UPDATE opgg_retired_members SET completed=TRUE WHERE guild_id=%s AND discord_id=%s",
+                   (gid, uid))
+    state.log(db, state.current(db, gid, uid), "Closed return approved by administrator", actor)
+    return case
 
 
 def card(service, case):
