@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — 70xrightt-return-repair-01 — Returning player verification
+- By — @70xrightt
+- Changed — Accept fresh staff and public evidence, guard undecided closes and add targeted Administrator return approval with a private preview.
+- Public — Staff can now check a closed return without resetting your ratings or queue penalties.
+- Verified — Added PostgreSQL and command regressions. See PR validation for results.
+- Follow-up — 70xrightt-return-verify-live-01
+
 ## 2026-12-21 — 70xrightt-voice-verified-01 — Verified team voice access
 - By — @70xrightt • #233
 - Changed — Keep opponent denies, remove public and staff grants, and disconnect unverified occupants on reconciliation. Discord Administrator and owner bypass applies.
