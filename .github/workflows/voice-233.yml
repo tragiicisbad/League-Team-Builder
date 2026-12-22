@@ -15,18 +15,27 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
+          python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - name: Local test database
         run: |
           export PATH="$(pg_config --bindir):$PATH"
-          initdb -U opgg -A trust -D "$RUNNER_TEMP/pg"
-          pg_ctl -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o "-p 55479 -h 127.0.0.1" -w start
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+          grep -hEo 'port=[0-9]+ dbname=[a-z]+ user=[a-z_]+' tests/postgres_*.py | sort -u
       - run: python -m unittest discover -s tests
+      - name: JavaScript tests
+        if: success() || failure()
+        run: |
+          for test in tests/test_*.cjs; do node "$test"; done
       - name: Disposable PostgreSQL suite
         if: success() || failure()
         env:
-          PYTHONPATH: .
+          PYTHONPATH: .:tests
         run: |
           failed=0
           for test in tests/postgres_*.py; do
