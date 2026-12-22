@@ -249,10 +249,43 @@ async def report(author, title, rows):
     await author.send(title, file=discord.File(data, filename="role-review.txt"))
 
 
+async def repair_return(ctx, app, mode, target, previews):
+    from returning import repair_closed_return, TicketError
+
+    guild, author = ctx.guild, ctx.author
+    key = guild.id, author.id
+    saved = previews.pop(key, None)
+    if mode == "apply" and (not saved or saved[0] < time.monotonic() or saved[1:3] != (ctx.channel.id, target)):
+        return await ctx.send("Preview this return first in the same channel. Previews last five minutes.")
+    try:
+        with app.native_tickets.store.guard(guild.id):
+            member = await guild.fetch_member(target)
+            admin = await guild.fetch_member(author.id)
+            if not admin.guild_permissions.administrator or not app.queue_snapshot_restored or app.in_active_game(target):
+                raise TicketError("Administrator access, restored queues and an inactive player are required.")
+            with connect() as db:
+                case = repair_closed_return(db, member, author.id, saved[3] if mode == "apply" else None)
+    except TicketError as exc:
+        await author.send(f"Return review for {target} — {exc}")
+        return await ctx.send("Return blocked. Check your DMs for the next step.")
+    if mode == "apply":
+        return await ctx.send(f"Return review approved for {target}. Roles, ratings and penalties unchanged.")
+    player = case.context[0]
+    flags = ", ".join((*case.history, *case.context[2]))[:500] or "None recorded"
+    await author.send(f"Return approval for {target} · closed ticket #{case.review.ticket_id} · {case.review.status}\n"
+                      f"OP.GG {player['approved'] or case.context[1][0][0]} · {player['rating']} · {player['primary_role']}\n"
+                      f"Rank reassessment requested: {case.review.reassess} · Review flags: {flags}\n"
+                      f"Confirm these ratings and the return with !syncroles apply return {target} "
+                      "within five minutes in the original channel. Only return eligibility changes.")
+    previews[key] = time.monotonic() + 300, ctx.channel.id, target, case
+    await ctx.send("Return preview sent privately. Nothing changed.")
+
+
 def register(bot, app):
     from discord.ext import commands
 
     previews = {}
+    returns = {}
     lock = asyncio.Lock()
 
     @bot.command(ignore_extra=False)
@@ -265,8 +298,14 @@ def register(bot, app):
                 or not tickets or tickets.config.guild_id != guild.id or not app.queue_snapshot_restored):
             return await ctx.send("Role recovery needs the configured server, Administrator and ready signup service.")
         try:
-            recovery = request.strip() in ("recover", "preview recover", "apply recover")
+            parts = request.split()
+            repair = len(parts) == 3 and parts[0] in ("preview", "apply") and parts[1] == "return"
+            if repair:
+                request = f"{parts[0]} {parts[2]}"
+            recovery = not repair and request.strip() in ("recover", "preview recover", "apply recover")
             mode, target = parse(request.replace("recover", "").strip() if recovery else request)
+            if repair and not target:
+                raise ValueError
         except ValueError:
             return await ctx.send("Usage: !syncroles preview [@player or recover] or !syncroles apply [@player or recover]")
         if lock.locked():
@@ -275,6 +314,9 @@ def register(bot, app):
             key = (guild.id, author.id)
             saved = previews.pop(key, None)
             try:
+                if repair:
+                    return await repair_return(ctx, app, mode, target, returns)
+                returns.pop(key, None)
                 pair = roles(guild, await guild.fetch_roles())
                 if mode == "preview":
                     members = ([await guild.fetch_member(target)] if target else

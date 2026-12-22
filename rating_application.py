@@ -243,6 +243,20 @@ class RatingApplication:
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING""",
                         (ticket.id, profile.identity, profile.original, profile.url, profile.region, profile.name,
                          profile.tag, interaction.id)).rowcount
+                    if not inserted and actor != self.target:
+                        # Staff can explicitly reconfirm a pre-cutoff duplicate in the current return.
+                        inserted = conn.execute("""UPDATE ticket_profiles SET message_id=%s,
+                            submitted_at=CURRENT_TIMESTAMP WHERE ticket_id=%s AND identity=%s AND profile_url=%s
+                            AND EXISTS (SELECT 1 FROM opgg_retired_members m JOIN pcl_return_reviews r
+                                ON r.guild_id=m.guild_id AND r.discord_id=m.discord_id
+                                WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed
+                                AND r.current_cycle AND r.ticket_id=%s AND r.status IN ('pending','syncing','hold')
+                                AND ticket_profiles.submitted_at < m.created_at)""",
+                            (interaction.id, ticket.id, profile.identity, profile.url,
+                             self.guild_id, self.target, ticket.id)).rowcount
+                        if inserted:
+                            ticket_event(conn, ticket, f"reconfirm-staff:{interaction.id}",
+                                         "Staff reconfirmed return OP.GG", {"Staff": f"<@{actor}>"})
                     if inserted:
                         ensure_intake(conn, ticket.id)
                         conn.execute("UPDATE ticket_intake SET revision=revision+1 WHERE ticket_id=%s", (ticket.id,))

@@ -220,6 +220,11 @@ class TicketStore:
         if actor_id == ticket.owner_id and not self_mgmt.authorized(proof, ticket.guild_id, actor_id):
             raise TicketError("Administrator self-closure authorization required.")
         with connect() as conn:
+            if not automatic and not inactive:
+                review = return_state.current(conn, ticket.guild_id, ticket.owner_id, lock=True)
+                if review and review.status in ("pending", "syncing"):
+                    raise TicketError("Return review unfinished. Use Approve or Deny on the ticket first. "
+                                      "Use Review Return for a deliberate hold. Closing does not approve a return.")
             if inactive:
                 reminders.commit_due(conn, ticket, inactive)
             else:

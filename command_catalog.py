@@ -178,7 +178,7 @@ rollback|Reverse the latest result since startup if still current.|Staff · imme
 clearqueue|Clear the current signup and waitlist. Reply to the other match's history post to cancel it instead.|Staff · immediate
 """)
     group("role_sync", "Restricted Administration", PRIVATE,
-          "syncroles|Recover Verified and clear retired markers.|preview|recover|apply recover|@player|apply @player|Administrator · matched preview required. Recovery closes cutoff reviews.")
+          "syncroles|Recover Verified or approve a closed return.|preview|recover|apply recover|@player|apply @player|preview return @player|apply return @player|Administrator · matching preview required. Return approval clears only the review.")
     group("voice_controls", "Restricted Administration", PRIVATE,
           "resetvc|Close one game's rooms. Spectators without General access disconnect.|Administrator · confirmation preview · select via !vclobby for multiple games")
     group("opgg_management", "Restricted Administration", PRIVATE,

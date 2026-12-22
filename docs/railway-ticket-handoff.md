@@ -303,6 +303,12 @@ The sandbox validates the shared UI and calculator with independent records. It 
 
 ## Returning-player rollout and recovery
 
+**Return review required after closure**
+
+For an open ticket, confirm the current OP.GG and use Approve. Staff may submit evidence or approve the public profile after the cutoff. Reconfirm a pre-cutoff duplicate in the current ticket. Resolve account conflicts before approval. Closing a ticket does not grant queue access.
+
+For a closed ticket, a Discord Administrator can run `!syncroles preview return @player` in a permitted channel. Check the DM for account, rank, flags and ticket. If correct, run `!syncroles apply return @player` within five minutes as the same administrator in the same channel. Use a Discord ID instead of a mention if preferred. Check queue status again. This records a new return approval without changing the archive, roles, ratings or penalties. If the account, membership, roles or ticket cannot be confirmed, have the player use Sign Up for a current review. A hold or denial cannot be overridden here.
+
 After approval, deploy one bot worker from the reviewed revision. Use the existing matching membership and native ticket guild, published panel, private archive and activity log. No additional environment variable is required. Verify Manage Roles and bot hierarchy above Verified, rank, queue and Missing OP.GG roles. Keep the existing Server Members and Message Content intents. Discord can limit ban event delivery. Never treat absent signals as a clean moderation history or grant Administrator to work around missing events.
 
 Startup creates `pcl_return_reviews` with a single current cycle per guild and player, plus `pcl_moderation_signals` for observed history. It does not backfill approvals or rewrite registrations. The existing private activity table retains attributed reasons. Pending returns remain blocked if native tickets are unavailable. Restore that service before handling approvals. Follow the [review guide](native-tickets.md#returning-members).

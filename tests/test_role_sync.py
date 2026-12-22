@@ -196,3 +196,31 @@ class RoleSync(IsolatedAsyncioTestCase):
             self.assertEqual([c.args[1] for c in finish.call_args_list], [2, 5])
             self.assertEqual([m.roles for m in roster.values()], [[self.v], [self.v], [self.v], []])
             self.member.remove_roles.assert_not_awaited()
+
+    async def test_closed_return_requires_matching_private_preview(self):
+        import discord
+        from discord.ext import commands
+        bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
+        sync.register(bot, self.app)
+        run = bot.get_command("syncroles").callback
+        actor = NS(id=3, guild_permissions=NS(administrator=True), send=AsyncMock())
+        ctx = NS(guild=self.guild, author=actor, send=AsyncMock(), channel=NS(id=4))
+        self.guild.fetch_member.side_effect = {2:self.member, 3:actor}.__getitem__
+        case = NS(review=NS(ticket_id=9, status="pending", reassess=False), history=(),
+                  context=({"approved":"private-profile", "rating":900, "primary_role":"Mid"}, (), ()))
+        with (patch.object(sync, "membership_guild_id", return_value=1),
+              patch.object(sync, "connect", side_effect=lambda: nullcontext(None)),
+              patch("returning.repair_closed_return", return_value=case) as repair):
+            await run(ctx, request="apply return 2")
+            repair.assert_not_called()
+            await run(ctx, request="preview return <@2>")
+            self.assertIn("private-profile", actor.send.await_args.args[0])
+            self.assertNotIn("private-profile", str(ctx.send.await_args_list))
+            ctx.channel.id = 5
+            await run(ctx, request="apply return 2")
+            self.assertEqual(repair.call_count, 1)
+            await run(ctx, request="preview return 2")
+            await run(ctx, request="apply return 2")
+            repair.assert_called_with(None, self.member, 3, case)
+            await run(ctx, request="apply return 2")
+            self.assertEqual(repair.call_count, 3)

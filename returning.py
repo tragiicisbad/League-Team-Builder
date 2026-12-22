@@ -42,6 +42,17 @@ def preferences(player, emoji=lambda _: ""):
     return "\n".join(lines)
 
 
+def fresh_staff_profiles(db, ticket):
+    return db.execute("""SELECT e.profile_url, e.region, e.game_name, e.tag_line
+        FROM staff_opgg_evidence e JOIN opgg_retired_members m ON m.discord_id=e.player_id
+        WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed AND e.ticket_scope IN (0,%s)
+        AND e.submitted_by<>m.discord_id AND e.submitted_at>=m.created_at
+        AND NOT EXISTS (SELECT 1 FROM ticket_profiles p JOIN ticket_profile_sources s
+            ON s.ticket_id=p.ticket_id AND s.message_id=p.message_id WHERE p.ticket_id=e.ticket_scope
+            AND p.identity=e.identity AND (s.edited OR s.deleted))
+        ORDER BY e.identity, e.ticket_scope""", (ticket.guild_id, ticket.owner_id, ticket.id)).fetchall()
+
+
 def retirement_evidence(db, ticket):
     """None for ordinary returns, otherwise whether this ticket has fresh evidence."""
     row = db.execute("""SELECT EXISTS (
@@ -52,7 +63,14 @@ def retirement_evidence(db, ticket):
             AND NOT COALESCE(s.edited,FALSE) AND NOT COALESCE(s.deleted,FALSE))
         FROM opgg_retired_members m WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed""",
         (ticket.id, ticket.guild_id, ticket.owner_id)).fetchone()
-    return bool(row[0]) if row else None
+    if not row or row[0]:
+        return bool(row[0]) if row else None
+    public = db.execute("""SELECT a.profile_url FROM approved_opgg_profiles a
+        JOIN opgg_retired_members m ON m.discord_id=a.discord_id
+        WHERE m.guild_id=%s AND m.discord_id=%s AND a.approved_by<>m.discord_id
+        AND a.approved_at>=m.created_at AND NOT m.completed""", (ticket.guild_id, ticket.owner_id)).fetchone()
+    urls = ([public[0]] if public else []) + [item[0] for item in fresh_staff_profiles(db, ticket)]
+    return any(url and (profile := parse_profile(url)) and profile.name and profile.tag for url in urls)
 
 
 def welcome(ticket, player, review, url, verified, *, evidence=None):
@@ -100,7 +118,7 @@ class Case:
         r, player = self.review, self.context[0]
         result = []
         if self.retirement_evidence is False:
-            result.append("A fresh OP.GG profile is required in this ticket before access can be restored.")
+            result.append("A fresh OP.GG is required. Submit it here or have staff submit or approve the public profile, then retry Approve.")
         if self.prior_ticket:
             result.append("Wait for the ticket refresh to reconcile the previous verification.")
         if r.status not in ("pending", "syncing") or self.held:
@@ -133,10 +151,27 @@ def read_case(db, ticket, member):
             or member.id != ticket.owner_id or member.bot or state.utc(member.joined_at) != state.utc(r.joined)):
         raise TicketError(STALE)
     context = snapshot(db, ticket.owner_id, ticket, editor=True)
-    player, _, reasons, _ = context
+    return review_case(db, ticket, member, r, context)
+
+
+def review_case(db, ticket, member, r, context, *, archived=False):
+    player, profiles, reasons, revision = context
+    evidence = retirement_evidence(db, ticket)
+    if evidence:
+        # Include independent staff submissions in the approval snapshot and conflict checks.
+        profiles = tuple(dict.fromkeys((*profiles, *fresh_staff_profiles(db, ticket))))
+        context = player, profiles, reasons, revision
     approved = parse_profile(player["approved"]) if player["approved"] else None
     conflict = bool(player["conflicts"] or any("different accounts" in reason for reason in reasons)
                     or (approved and account_conflict(db, member.id, approved.name, approved.tag)))
+    if evidence:
+        accounts = [parse_profile(row[0]) for row in profiles if row[0]]
+        if approved:
+            accounts.append(approved)
+        conflict = conflict or any(not a or not a.name or not a.tag or account_conflict(db, member.id, a.name, a.tag)
+                                   for a in accounts)
+        if not conflict:
+            conflict = len({(a.region, a.name.casefold(), a.tag.casefold()) for a in accounts}) != 1
     pending = db.execute("SELECT 1 FROM pending_rating_sync WHERE discord_id=%s", (member.id,)).fetchone()
     held = db.execute("SELECT 1 FROM native_ticket_waits WHERE ticket_id=%s AND state='hold'",
                       (ticket.id,)).fetchone()
@@ -147,8 +182,73 @@ def read_case(db, ticket, member):
     prior_ticket = player["verified_by"] or db.execute(
         "SELECT 1 FROM native_ticket_completion WHERE ticket_id=%s AND state<>'superseded'", (ticket.id,)).fetchone()
     return Case(r, context, conflict, bool(pending), bool(held), tuple(row[0] for row in history),
-                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket),
-                retirement_evidence(db, ticket))
+                member.is_timed_out() or r.moderation == "restricted", bool(prior_ticket) and not archived,
+                evidence)
+
+
+def repair_closed_return(db, member, actor, expected=None):
+    """Preview or explicitly approve a closed return without editing archived tickets."""
+    from ticketing import Ticket, TicketStore
+    from ticket_intake import peak_evidence
+
+    gid, uid = member.guild.id, member.id
+    if member.bot or uid == actor:
+        raise TicketError("Choose another human member.")
+    review = state.current(db, gid, uid, lock=True)
+    if not review or review.status == "approved":
+        raise TicketError("No unresolved return review. Check queue status again.")
+    if review.status not in ("pending", "syncing") or review.moderation == "restricted":
+        raise TicketError(f"Return status {review.status}, moderation {review.moderation}. Use staff review.")
+    if review.undo_verified or member.is_timed_out():
+        raise TicketError("Resolve the interrupted verification or active timeout first.")
+    if not review.joined or state.utc(member.joined_at) != state.utc(review.joined):
+        raise TicketError("Membership changed. Use Sign Up for a current return ticket.")
+    row = db.execute(f"""SELECT {TicketStore.columns} FROM native_tickets
+        WHERE guild_id=%s AND owner_id=%s AND kind='signup' ORDER BY id DESC LIMIT 1 FOR UPDATE""",
+        (gid, uid)).fetchone()
+    if not row or row[0] != review.ticket_id:
+        raise TicketError("No matching return ticket. Use Sign Up, then Approve on the current ticket.")
+    ticket = Ticket(*row)
+    if ticket.status != "closed":
+        raise TicketError(f"Ticket #{ticket.id} is {ticket.status}. Use Approve in the open ticket or wait for cleanup.")
+    if db.execute("SELECT 1 FROM native_ticket_departures WHERE ticket_id=%s AND status IN ('pending','deleting')",
+                  (ticket.id,)).fetchone():
+        raise TicketError("Wait for departure cleanup.")
+    player, staff, notes, _ = snapshot(db, uid, None, editor=True)
+    profiles, reasons, revision = peak_evidence(ticket, db)
+    profiles = tuple(profiles) + tuple(staff)
+    urls = [row[0] for row in profiles]
+    if player["approved"]:
+        urls.append(player["approved"])
+    parsed = [parse_profile(url) for url in urls]
+    if not parsed or any(not account or not account.name or not account.tag for account in parsed):
+        raise TicketError("A valid OP.GG account is required. Use Sign Up and submit a current profile.")
+    identities = {(a.region, a.name.casefold(), a.tag.casefold()) for a in parsed}
+    if len(identities) != 1 or account_conflict(db, uid, parsed[0].name, parsed[0].tag):
+        raise TicketError("Resolve conflicting OP.GG accounts in a return ticket.")
+    if db.execute("""SELECT 1 FROM ticket_profile_sources s JOIN ticket_profiles p USING(ticket_id,message_id)
+                      WHERE s.ticket_id=%s AND (s.edited OR s.deleted)""",
+                  (ticket.id,)).fetchone():
+        raise TicketError("Edited or removed profile. Use a fresh ticket for review.")
+    context = player, profiles, notes + reasons, (ticket.id, revision)
+    case = review_case(db, ticket, member, review, context, archived=True)
+    if case.approval_blockers:
+        raise TicketError(" / ".join(case.approval_blockers))
+    return_roles.confirm(member, player)
+    if expected is None:
+        return case
+    if case != expected:
+        raise TicketError("Return details changed. Preview again.")
+    checkpoint = update(db, case, actor, "approve")
+    if not db.execute("""UPDATE pcl_return_reviews SET status='approved',version=version+1,
+            updated_at=CURRENT_TIMESTAMP WHERE cycle=%s AND current_cycle AND version=%s
+            AND status='syncing' AND NOT undo_verified""", (checkpoint.cycle, checkpoint.version)).rowcount:
+        raise TicketError(STALE)
+    if case.retirement_evidence:
+        db.execute("UPDATE opgg_retired_members SET completed=TRUE WHERE guild_id=%s AND discord_id=%s",
+                   (gid, uid))
+    state.log(db, state.current(db, gid, uid), "Closed return approved by administrator", actor)
+    return case
 
 
 def card(service, case):

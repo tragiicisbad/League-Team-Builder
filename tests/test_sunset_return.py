@@ -21,6 +21,9 @@ class SunsetReturnTests(unittest.IsolatedAsyncioTestCase):
             INSERT INTO opgg_retired_members VALUES(1,2,'2026-12-19',FALSE);
             CREATE TABLE ticket_profiles(ticket_id,identity,profile_url,game_name,tag_line,message_id,submitted_at);
             CREATE TABLE ticket_profile_sources(ticket_id,message_id,edited,deleted);
+            CREATE TABLE approved_opgg_profiles(discord_id,profile_url,approved_by,approved_at);
+            CREATE TABLE staff_opgg_evidence(player_id,ticket_scope,identity,profile_url,region,
+                                             game_name,tag_line,submitted_by,submitted_at);
             CREATE TABLE ticket_intake(ticket_id,revision);
             INSERT INTO ticket_intake VALUES(3,1);
         """)
@@ -33,6 +36,21 @@ class SunsetReturnTests(unittest.IsolatedAsyncioTestCase):
 
     def evidence(self):
         return returning.retirement_evidence(self.db, self.ticket)
+
+    def test_fresh_independent_evidence_is_player_and_scope_bound(self):
+        self.db.execute("INSERT INTO approved_opgg_profiles VALUES (2,%s,9,'2026-12-18')", (self.url,))
+        self.assertIs(self.evidence(), False)
+        self.db.execute("UPDATE approved_opgg_profiles SET approved_at='2026-12-20'")
+        self.assertIs(self.evidence(), True)
+        self.db.execute("UPDATE approved_opgg_profiles SET approved_by=2")
+        self.assertIs(self.evidence(), False)
+        self.db.execute("""INSERT INTO staff_opgg_evidence VALUES
+            (2,4,'fixture',%s,'na','Fixture','TEST',9,'2026-12-20')""", (self.url,))
+        self.assertIs(self.evidence(), False)
+        self.db.execute("UPDATE staff_opgg_evidence SET ticket_scope=0")
+        self.assertIs(self.evidence(), True)
+        self.db.execute("UPDATE staff_opgg_evidence SET player_id=8")
+        self.assertIs(self.evidence(), False)
 
     def test_ticket_freshness_and_withdrawn_sources(self):
         self.assertIs(self.evidence(), False)

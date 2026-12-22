@@ -113,6 +113,43 @@ async def exercise(clock):
     ready = case()
     assert not ready.approval_blockers and not ready.review.reviewed_key
 
+    # A manual close must not silently strand an undecided review.
+    with check.assertRaisesRegex(TicketError, "Return review unfinished"):
+        store.begin_close(ticket, guild.staff.id, 13)
+    original_roles = guild.owner.roles
+    guild.owner.roles = managed
+    with database.connect() as db:
+        db.execute("INSERT INTO opgg_retired_members(guild_id,discord_id) VALUES (10,%s)", (owner,))
+        assert returning.read_case(db, ticket, guild.owner).retirement_evidence is False
+        approve_profile(owner, guild.staff.id, url, url, guild_id=10, conn=db, ticket_id=ticket.id)
+        assert returning.read_case(db, ticket, guild.owner).retirement_evidence is True
+        db.execute("UPDATE approved_opgg_profiles SET approved_at=now()-interval '1 day'")
+        db.execute("""INSERT INTO staff_opgg_evidence(player_id,ticket_scope,identity,original_url,
+            profile_url,region,game_name,tag_line,submitted_by) VALUES (%s,0,'fixture',%s,%s,'na','Fixture','TEST',31)""",
+            (owner, url, url))
+        assert not returning.read_case(db, ticket, guild.owner).approval_blockers
+        with check.assertRaisesRegex(TicketError, "open"):
+            returning.repair_closed_return(db, guild.owner, 31)
+        db.execute("UPDATE native_tickets SET status='closed',closed_by=31,closed_at=now() WHERE id=%s", (ticket.id,))
+        preview = returning.repair_closed_return(db, guild.owner, 31)
+        assert state.blocked(db, 10, owner)
+        db.execute("UPDATE pcl_return_reviews SET status='hold' WHERE current_cycle")
+        with check.assertRaises(TicketError):
+            returning.repair_closed_return(db, guild.owner, 31, preview)
+        db.execute("UPDATE pcl_return_reviews SET status='pending',version=version+1 WHERE current_cycle")
+        with check.assertRaisesRegex(TicketError, "changed"):
+            returning.repair_closed_return(db, guild.owner, 31, preview)
+        preview = returning.repair_closed_return(db, guild.owner, 31)
+        returning.repair_closed_return(db, guild.owner, 31, preview)
+        assert not state.blocked(db, 10, owner)
+        assert db.execute("SELECT completed FROM opgg_retired_members").fetchone() == (True,)
+        assert db.execute("SELECT * FROM players").fetchall() == before
+        assert db.execute("SELECT * FROM matches").fetchall() == matches
+        with check.assertRaises(TicketError):
+            returning.repair_closed_return(db, guild.owner, 31, preview)
+        db.rollback()
+    guild.owner.roles = original_roles
+
     async def incomplete(member, actor, player):
         member.roles = managed[1:]  # Verified present, rank silently missing.
 
@@ -159,7 +196,13 @@ async def exercise(clock):
         with check.assertRaises(TicketError):
             await returning.act(service, click, ticket, case(), "approve")
     assert guild.owner.roles == managed[:2]
+    # No new player submission in this ticket. A fresh public approval must survive
+    # the final snapshot comparison, role confirmation and concurrent Approve clicks.
+    with database.connect() as db:
+        db.execute("INSERT INTO opgg_retired_members(guild_id,discord_id) VALUES (10,%s)", (owner,))
+        approve_profile(owner, guild.staff.id, url, url, guild_id=10, conn=db, ticket_id=ticket.id)
     retry = case()
+    assert retry.retirement_evidence and not retry.approval_blockers
     guild.owner_id = owner
     click.user = guild.owner
     outcomes = await asyncio.gather(*(returning.act(service, click, ticket, retry, "approve")
@@ -171,6 +214,7 @@ async def exercise(clock):
     with database.connect() as db:
         job = completion.load(db, ticket)
         assert job.moderator == owner
+        assert db.execute("SELECT completed FROM opgg_retired_members").fetchone() == (True,)
         assert db.execute("""SELECT details::jsonb->>'Administrative self-action' FROM ticket_activity
             WHERE title='Returning player approved'""").fetchone() == ("Yes",)
         assert job.deadline == clock.return_value + 300
