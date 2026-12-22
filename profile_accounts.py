@@ -104,7 +104,14 @@ def approve_profile(player_id, staff_id, url, expected_url, *, guild_id=None, co
         if public_profile_owner_conflict(conn, player_id, profile):
             raise ProfileLinkError("This Riot ID is already linked to another player. Review the association before proceeding.")
         if row and row[1:] == (name, tag) and parsed_previous and parsed_previous.region == profile.region:
-            return parsed_previous.url
+            # Only a deliberate staff reapproval of stale cutoff evidence needs a new audit row.
+            if (not guild_id or player_id == staff_id or not conn.execute("""SELECT 1
+                    FROM opgg_retired_members m JOIN approved_opgg_profiles a ON a.discord_id=m.discord_id
+                    JOIN pcl_return_reviews r ON r.guild_id=m.guild_id AND r.discord_id=m.discord_id
+                    WHERE m.guild_id=%s AND m.discord_id=%s AND NOT m.completed AND r.current_cycle
+                    AND r.status IN ('pending','hold','syncing') AND a.approved_at < m.created_at""",
+                    (guild_id, player_id)).fetchone()):
+                return parsed_previous.url
         conn.execute("""INSERT INTO approved_opgg_profiles
             (discord_id, profile_url, game_name_key, tag_line_key, approved_by)
             VALUES (%s, %s, %s, %s, %s)
