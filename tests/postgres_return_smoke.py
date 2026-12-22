@@ -196,7 +196,13 @@ async def exercise(clock):
         with check.assertRaises(TicketError):
             await returning.act(service, click, ticket, case(), "approve")
     assert guild.owner.roles == managed[:2]
+    # No new player submission in this ticket. A fresh public approval must survive
+    # the final snapshot comparison, role confirmation and concurrent Approve clicks.
+    with database.connect() as db:
+        db.execute("INSERT INTO opgg_retired_members(guild_id,discord_id) VALUES (10,%s)", (owner,))
+        approve_profile(owner, guild.staff.id, url, url, guild_id=10, conn=db, ticket_id=ticket.id)
     retry = case()
+    assert retry.retirement_evidence and not retry.approval_blockers
     guild.owner_id = owner
     click.user = guild.owner
     outcomes = await asyncio.gather(*(returning.act(service, click, ticket, retry, "approve")
@@ -208,6 +214,7 @@ async def exercise(clock):
     with database.connect() as db:
         job = completion.load(db, ticket)
         assert job.moderator == owner
+        assert db.execute("SELECT completed FROM opgg_retired_members").fetchone() == (True,)
         assert db.execute("""SELECT details::jsonb->>'Administrative self-action' FROM ticket_activity
             WHERE title='Returning player approved'""").fetchone() == ("Yes",)
         assert job.deadline == clock.return_value + 300
