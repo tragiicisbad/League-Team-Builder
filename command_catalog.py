@@ -90,7 +90,7 @@ leaderboard3|Covered by the paged leaderboard.
 """)
     group("discord.ext.commands.help", "Directory exclusions", OMIT, "help|Separate built-in help system.")
     group("bot", "Queue & Match Management", STAFF, """
-queuepost|Refresh signup before a match. No staff check.|30m
+queuepost|Open or refresh signup; only a new opening pings its queue role. No staff check.|30m
 setqueuetime|Set duration before teams are set.|90m
 lockqueue|Lock the active queue.
 unlockqueue|Unlock before teams are set.

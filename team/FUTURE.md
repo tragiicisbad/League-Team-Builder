@@ -14,6 +14,11 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-queue-ping-acceptance-01 — Queue opening notification acceptance
+- Status — Live acceptance after implementation merges
+- Goal — Verify Emerald and Below pings only Chuds; all other modes ping only Verified without repeat notifications.
+- Done when — Owner confirms the [Discord checks](../docs/queue-recovery.md#first-opening-notifications) and records the running Railway revision separately.
+
 #### 70xrightt-match-result-vote-acceptance-01 — Player result confirmation acceptance
 - Status — Live acceptance after implementation merges
 - Goal — Verify that seven distinct match participants can record a result without staff, without affecting independent predictions.

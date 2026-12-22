@@ -38,6 +38,13 @@ The [original checklists](https://github.com/tragiicisbad/League-Team-Builder/bl
 
 Other merged work covered by the same owner confirmation includes GitHub reporting ([#131](https://github.com/tragiicisbad/League-Team-Builder/pull/131)), staff alerts ([#134](https://github.com/tragiicisbad/League-Team-Builder/pull/134)), Masters+ roles ([#148](https://github.com/tragiicisbad/League-Team-Builder/pull/148)), Dev Hour ([#159](https://github.com/tragiicisbad/League-Team-Builder/pull/159), [#160](https://github.com/tragiicisbad/League-Team-Builder/pull/160)) and staff undo and test queue repairs ([#212](https://github.com/tragiicisbad/League-Team-Builder/pull/212)).
 
+## 2026-12-22 — 70xrightt-queue-ping-01 — First queue opening role notification
+- By — @70xrightt
+- Changed — Reconcile the original #220 against current main; allow only the resolved Chuds role on Emerald and Below openings and only Verified on each other mode. Keep automatic promotion, recovery and reposts silent; preserve existing simultaneous games and predictions.
+- Public — New queue openings notify the intended role once in the signup card; missing or ambiguous roles do not prevent signup or notify a different group.
+- Verified — 972 Python tests (four new lifecycle tests), 29 disposable PostgreSQL scripts, all five JavaScript checks including both browser checks, command metadata, compilation and diff checks. No Discord or Railway changes or live validation.
+- Follow-up — 70xrightt-queue-ping-acceptance-01
+
 ## 2026-12-22 — 70xrightt-match-result-vote-01 — Participant result confirmation
 - By — @70xrightt
 - Changed — Use the existing match-history buttons for seven distinct actual players to agree on the winner; persist and recover votes per roster revision, retain staff confirmation and delegate to the unchanged result transaction. Prevent player voting before prediction lock.
