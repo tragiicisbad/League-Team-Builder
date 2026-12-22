@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-21 — 70xrightt-return-repair-02 — Return approval without reopening tickets
+- By — @70xrightt
+- Changed — Use independent account evidence in admin return previews. Ignore withdrawn messages and stale archive bindings when staff confirm the current public account.
+- Public — Staff can review a verified return without asking for another ticket.
+- Verified — Added a four-ticket PostgreSQL regression. See PR checks for results.
+- Follow-up — 70xrightt-return-verify-live-01
+
 ## 2026-12-21 — 70xrightt-return-repair-01 — Returning player verification
 - By — @70xrightt
 - Changed — Accept fresh staff and public evidence, guard undecided closes and add targeted Administrator return approval with a private preview.
