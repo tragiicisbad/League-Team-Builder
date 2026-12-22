@@ -11,6 +11,33 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-acceptance-review-02 — Record December 19 owner sign-off on merged work
+- By — @70xrightt
+- Changed — Recorded the 13 historical acceptance decisions from [PR #219](https://github.com/tragiicisbad/League-Team-Builder/pull/219). Removed 12 completed historical checklists; kept the returning-player checklist open for fixes merged after the sign-off. Other developers’ work, unmerged claims and future proposals remain separate.
+- Public — skip
+- Verified — PR #219 records @70xrightt’s December 19 confirmation of testing and completion. Rechecked all 28 linked PRs as merged. This is historical owner-reported acceptance, not independent live verification, new test results, or certification of any later release.
+- Follow-up — Independent reporting acceptance in #152 and new signup rating sync remain open; returning-player repair acceptance remains pending for #234 and #235, as does the new participant result-voting acceptance (#237).
+
+### Owner acceptance 2026-12-19
+
+The [original checklists](https://github.com/tragiicisbad/League-Team-Builder/blob/f56e5186f61634c348d9043b1b660df0a548e8ee/team/FUTURE.md) remain available for regression testing.
+
+- `70xrightt-pcl-live-acceptance-01` — PCL Live rollout ([#210](https://github.com/tragiicisbad/League-Team-Builder/pull/210), [#214](https://github.com/tragiicisbad/League-Team-Builder/pull/214), [#218](https://github.com/tragiicisbad/League-Team-Builder/pull/218))
+- `70xrightt-return-verify-live-01` — Returning player Discord acceptance ([#203](https://github.com/tragiicisbad/League-Team-Builder/pull/203), [#205](https://github.com/tragiicisbad/League-Team-Builder/pull/205)); later repairs [#234](https://github.com/tragiicisbad/League-Team-Builder/pull/234) and [#235](https://github.com/tragiicisbad/League-Team-Builder/pull/235) still require separate acceptance.
+- `70xrightt-rematch-acceptance-01` — Instant rematch staging acceptance ([#179](https://github.com/tragiicisbad/League-Team-Builder/pull/179))
+- `70xrightt-missingopgg-acceptance-01` — Saved OP.GG publication ([#162](https://github.com/tragiicisbad/League-Team-Builder/pull/162), [#164](https://github.com/tragiicisbad/League-Team-Builder/pull/164), [#211](https://github.com/tragiicisbad/League-Team-Builder/pull/211), [#213](https://github.com/tragiicisbad/League-Team-Builder/pull/213), [#215](https://github.com/tragiicisbad/League-Team-Builder/pull/215))
+- `70xrightt-proposed-changes-acceptance-01` — Proposed Changes live checks ([#158](https://github.com/tragiicisbad/League-Team-Builder/pull/158), [#196](https://github.com/tragiicisbad/League-Team-Builder/pull/196))
+- `70xrightt-community-stats-acceptance-01` — Community Statistics ([#132](https://github.com/tragiicisbad/League-Team-Builder/pull/132))
+- `70xrightt-queue-panel-acceptance-01` — Verify signup delivery and worker ownership ([#184](https://github.com/tragiicisbad/League-Team-Builder/pull/184))
+- `70xrightt-queue-stability-acceptance-01` — Verify queue and draft recovery ([#181](https://github.com/tragiicisbad/League-Team-Builder/pull/181), [#216](https://github.com/tragiicisbad/League-Team-Builder/pull/216))
+- `70xrightt-queue-recovery-acceptance-01` — Verify production ready penalties ([#217](https://github.com/tragiicisbad/League-Team-Builder/pull/217))
+- `70xrightt-rollover-acceptance-01` — Verify archive compatibility and receipt state ([#147](https://github.com/tragiicisbad/League-Team-Builder/pull/147))
+- `70xrightt-rating-sync-acceptance-01` — Confirm private recovery ([#145](https://github.com/tragiicisbad/League-Team-Builder/pull/145))
+- `70xrightt-voice-time-acceptance-01` — Verify community voice hours and private Wrapped ([#157](https://github.com/tragiicisbad/League-Team-Builder/pull/157))
+- `70xrightt-web-hero-acceptance-01` — Opera GX desktop overlay check ([#177](https://github.com/tragiicisbad/League-Team-Builder/pull/177))
+
+Other merged work covered by the same owner confirmation includes GitHub reporting ([#131](https://github.com/tragiicisbad/League-Team-Builder/pull/131)), staff alerts ([#134](https://github.com/tragiicisbad/League-Team-Builder/pull/134)), Masters+ roles ([#148](https://github.com/tragiicisbad/League-Team-Builder/pull/148)), Dev Hour ([#159](https://github.com/tragiicisbad/League-Team-Builder/pull/159), [#160](https://github.com/tragiicisbad/League-Team-Builder/pull/160)) and staff undo and test queue repairs ([#212](https://github.com/tragiicisbad/League-Team-Builder/pull/212)).
+
 ## 2026-12-22 — 70xrightt-match-result-vote-01 — Participant result confirmation
 - By — @70xrightt
 - Changed — Use the existing match-history buttons for seven distinct actual players to agree on the winner; persist and recover votes per roster revision, retain staff confirmation and delegate to the unchanged result transaction. Prevent player voting before prediction lock.

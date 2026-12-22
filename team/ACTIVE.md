@@ -30,12 +30,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
 
-## 70xrightt-acceptance-review-02 — Record owner acceptance of merged work
-- Owner and branch — @70xrightt • 70xrightt-acceptance-review-02
-- Status and last update — In progress • 2026-12-19
-- Scope — Team roadmap and changelog only. Preserve other owners and unmerged work.
-- Handoff — Retain links to the original acceptance checks.
-
 ## 70xrightt-queue-ping-01 — First queue opening role ping
 - Owner and branch — @70xrightt • 70xrightt-queue-ping-01
 - Status and last update — In progress • 2026-12-19
