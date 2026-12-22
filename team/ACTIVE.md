@@ -41,3 +41,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-19
 - Scope — bot.py initial signup announcement and focused tests. Emerald and Below mentions Chuds, other openings mention Verified.
 - Handoff — Check refresh and recovery do not repeat the ping.
+
+## 70xrightt-voice-verified-01 — Require Verified in match voice rooms
+- Owner and branch — @70xrightt • 70xrightt-voice-verified-01
+- Status and last update — In progress • 2026-12-21
+- Scope — voice_access.py, voice permission tests and docs/voice-lobbies.md. Keep opponent denies and require Verified to see and join.
+- Handoff — Check role removal and repair of existing rooms.
