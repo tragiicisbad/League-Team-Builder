@@ -14,6 +14,11 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
+#### 70xrightt-match-result-vote-acceptance-01 — Player result confirmation acceptance
+- Status — Live acceptance after implementation merges
+- Goal — Verify that seven distinct match participants can record a result without staff, without affecting independent predictions.
+- Done when — Complete the [isolated Discord checks](../docs/match-result-voting.md#isolated-discord-acceptance), including restart and simultaneous games, existing staff override, and expected PCL Coin settlement. Record the deployed revision and owner acceptance separately.
+
 #### 70xrightt-pcl-live-acceptance-01 — PCL Live rollout
 - Status — Planned
 - Goal — Verify independent opt-ins, Twitch playback, two live perspectives, Discord warnings and offline cleanup per PCL_LIVE.md.

@@ -1028,6 +1028,8 @@ test_voice_recalls = {}
 last_teams_message_id = None
 pending_team_post = None
 match_revision = 0
+result_vote_state = {}
+result_vote_attempts = set()
 history_problem = False
 pending_results = {}
 launcher_lock = asyncio.Lock()
@@ -1263,12 +1265,21 @@ def build_match_history_teams_embed(*, winner=None, actor=None, changes=None, ot
     game = other or {}
     mode = game.get("queue_type", active_queue_type)
     number = game.get("game_number", globals().get("game_number", 1))
-    return match_history_ui.build(
+    embed = match_history_ui.build(
         game.get("teams_message", last_teams_message_id), f"Game #{number} • {QUEUE_TYPES[mode]}",
         game.get("blue", last_blue_team), game.get("red", last_red_team),
         role_emoji, role_display_name, mayram=mode == "mayram", testing=game.get("test_mode", queue_test_mode),
         winner=winner, actor=actor, changes=changes,
     )
+
+    import result_votes
+    if not winner:
+        summary = result_votes.summary(globals(), other)
+        if summary:
+            embed.description += "\n" + summary
+    elif result_votes.confirmed(game.get("teams_message", last_teams_message_id), winner):
+        embed.set_footer(text=f"Confirmed by 7 match participants • {embed.footer.text}")
+    return embed
 
 
 def match_guild_id():
@@ -1814,8 +1825,8 @@ class MatchResultView(discord.ui.View):
 
     async def choose(self,interaction,winner):
         if not is_admin_member(interaction.user):
-            await interaction.response.send_message("Only staff can record results.",ephemeral=True)
-            return
+            import result_votes
+            return await result_votes.vote(globals(), interaction, winner)
         if not match_posts.allowed(interaction.guild, interaction.channel):
             await interaction.response.send_message(match_posts.guidance(interaction.guild), ephemeral=True)
             return
@@ -1927,6 +1938,12 @@ async def retry_missing_match_posts():
             await restore_match_result_buttons(missing_only=True)
         except Exception as exc:
             logging.warning("Match publication retry deferred (%s)", type(exc).__name__)
+    # A restart between saving the seventh vote and committing the result is recoverable.
+    try:
+        import result_votes
+        await result_votes.recover(globals())
+    except Exception as exc:
+        logging.warning("Participant result recovery deferred (%s)", type(exc).__name__)
 
 
 async def queue_control_error(i, error):
@@ -2963,6 +2980,7 @@ def rotate_signup(panel_id, channel_id, mode, number):
     waiting = recovery.recover({}, waitlist_queue, (),
                                lambda uid, player: uid not in player_queue and promotion_eligible(uid, player))
     previous = queue_snapshot()
+    votes = previous.pop("result_votes", {})
     for key in ("other_game", "pending_results", "test_voice_recalls"):
         previous.pop(key, None)
     previous.update(waitlist={}, draft=None, ready=None)
@@ -2971,7 +2989,8 @@ def rotate_signup(panel_id, channel_id, mode, number):
                  message_id=panel_id, channel_id=channel_id, locked=False, test_mode=False,
                  players=waiting.players, waitlist=waiting.waiting, revision=match_revision + 1,
                  started=now.isoformat(), activity=now.isoformat(), expires=None,
-                 pending_results=pending_results, test_voice_recalls=test_voice_recalls)
+                 pending_results=pending_results, test_voice_recalls=test_voice_recalls,
+                 result_votes=votes)
     global last_queue_snapshot
     state["retired_checks"] = previous.pop("retired_checks", [])
     with connect() as conn:
@@ -4491,10 +4510,12 @@ last_queue_snapshot = None
 
 
 def queue_snapshot():
+    import result_votes
     committed = globals().get("committed_match")
     description = globals().get("last_teams_embed_description") if last_teams_message_id else None
     return {
         "other_game": globals().get("other_game"), "game_number": globals().get("game_number", 1),
+        "result_votes": result_votes.snapshot(globals()),
         "revision": globals().get("match_revision", 0), "active_betting_id": globals().get("active_betting_id"),
         "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
@@ -4732,7 +4753,7 @@ def saved_other_result(game):
 
 
 async def restore_queue_snapshot():
-    global pending_team_post
+    global pending_team_post, result_vote_state
     global other_game, game_number, match_revision, active_betting_id, last_teams_embed_description, committed_match
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
@@ -4755,6 +4776,7 @@ async def restore_queue_snapshot():
         bot.pending_ready_edits = {item["message"]: item for item in state.get("retired_checks", [])}
         game_number = state.get("game_number", 1)
         match_revision = state.get("revision", 0)
+        result_vote_state = state.get("result_votes", {})
         active_betting_id = state.get("active_betting_id")
         last_teams_embed_description = state.get("embed_description")
         other_game = state.get("other_game")

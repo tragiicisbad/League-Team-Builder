@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-match-result-vote-01 — Participant result confirmation
+- By — @70xrightt
+- Changed — Use the existing match-history buttons for seven distinct actual players to agree on the winner; persist and recover votes per roster revision, retain staff confirmation and delegate to the unchanged result transaction. Prevent player voting before prediction lock.
+- Public — Seven players from the game can confirm the winner in #match-history, even without staff. You can change your vote until the result is recorded.
+- Verified — 968 Python tests, 29 isolated PostgreSQL scripts (including separate prediction pools and held coins), three non-browser JavaScript checks, compilation and diff checks. Two unchanged frontend browser checks blocked by unavailable Chromium. Discord and deployment not verified.
+- Follow-up — 70xrightt-match-result-vote-acceptance-01
+
 ## 2026-12-21 — 70xrightt-return-repair-02 — Return approval without reopening tickets
 - By — @70xrightt
 - Changed — Use independent account evidence in admin return previews. Ignore withdrawn messages and stale archive bindings when staff confirm the current public account.
