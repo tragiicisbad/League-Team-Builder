@@ -659,6 +659,109 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         app.apply_result = AsyncMock(side_effect=finish)
         return app.apply_result
 
+    def queue_ping_roles(self):
+        self.guild.roles = [
+            NS(name="Verified", id=111, mention="<@&111>"),
+            NS(name="cHuDs", id=222, mention="<@&222>"),
+        ]
+
+    def assert_queue_pings(self, sender, expected):
+        from discord.http import handle_message_parameters
+        seen = []
+        for call in sender.await_args_list:
+            payload = call.kwargs
+            if "view" not in payload:
+                continue
+            with handle_message_parameters(view=payload["view"],
+                                           allowed_mentions=payload["allowed_mentions"]) as params:
+                allowed = params.payload["allowed_mentions"]
+                self.assertEqual(allowed["parse"], [])
+                self.assertFalse(allowed.get("users"))
+                self.assertFalse(allowed.get("replied_user"))
+                roles = allowed.get("roles", [])
+                if roles:
+                    self.assertEqual(len(roles), 1)
+                    self.assertIsInstance(roles[0], int)
+                    self.assertIn(f"<@&{roles[0]}>", str(params.payload["components"]))
+                    other = 222 if roles[0] == 111 else 111
+                    self.assertNotIn(f"<@&{other}>", str(params.payload["components"]))
+                    seen.extend(roles)
+        self.assertEqual(seen, expected)
+
+    async def test_queue_ping_all_modes_and_repost(self):
+        app = self.app
+        self.queue_ping_roles()
+        for mode in app.QUEUE_TYPES:
+            with self.subTest(mode=mode):
+                await app.delete_queue_message()
+                with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+                    await self.launch(mode)
+                    await app.update_queue_message()
+                    await app.create_queue_message(self.channel, replace_existing=True)
+                    self.assert_queue_pings(send, [222 if mode == "emerald" else 111])
+
+    async def test_queue_ping_missing_or_duplicate_role_never_falls_back(self):
+        app = self.app
+        self.queue_ping_roles()
+        verified, chuds = self.guild.roles
+        for mode, roles in (
+            ("emerald", [verified]),
+            ("emerald", [verified, chuds, NS(name="Chuds", id=333, mention="<@&333>")]),
+            ("open", [chuds]),
+            ("diamond", [chuds, verified, NS(name="verified", id=444, mention="<@&444>")]),
+        ):
+            with self.subTest(mode=mode, roles=roles):
+                await app.delete_queue_message()
+                self.guild.roles = roles
+                with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+                    await self.launch(mode)
+                    self.assertIsNotNone(app.queue_message_id)
+                    self.assert_queue_pings(send, [])
+
+    async def test_queue_ping_queuepost_and_unannounced_recovery(self):
+        app = self.app
+        self.queue_ping_roles()
+        await app.delete_queue_message()
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await app.create_queue_message(self.channel, replace_existing=True)
+            self.assert_queue_pings(send, [111])
+        await app.delete_queue_message()
+        app.active_queue_type = "emerald"
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await app.create_queue_message(self.channel, replace_existing=True)
+            self.assert_queue_pings(send, [222])
+        await app.delete_queue_message()
+        app.player_queue.update(self.roster([10]))
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await app.create_queue_message(self.channel, replace_existing=False)
+            self.assert_queue_pings(send, [])
+        await app.delete_queue_message()
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await app.create_queue_message(self.channel, replace_existing=True)
+            self.assert_queue_pings(send, [])
+        # Lost panel replacement and restart are silent, even though roles exist.
+        del self.channel.posts[app.queue_message_id]
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await app.update_queue_message()
+            await app.flush_queue_snapshot()
+            await self.restart()
+            self.assert_queue_pings(send, [])
+
+    async def test_queue_ping_second_game_preserves_existing_votes(self):
+        app = self.app
+        self.queue_ping_roles()
+        first = await self.play(10)
+        card = app.last_match_history_message_id
+        await self.participant_vote(10, card, "blue")
+        with patch.object(self.channel, "send", wraps=self.channel.send) as send:
+            await self.launch("emerald")
+            await app.update_queue_message()
+            await self.launch("open")  # Both games already occupied.
+            self.assert_queue_pings(send, [222])
+        self.assertEqual(app.other_game["teams_message"], first)
+        self.assertIn("1/7", app.pcl_ui.text(self.guild.history.posts[card]))
+        self.assertEqual(app.active_queue_type, "emerald")
+
     async def test_participant_quorum_isolated_persistent_and_single_dispatch(self):
         app = self.app
         first = await self.play(10)
