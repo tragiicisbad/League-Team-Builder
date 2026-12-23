@@ -31,27 +31,6 @@ jobs:
       - name: Python suite
         if: success() || failure()
         run: python -m unittest discover -s tests
-      - name: Disposable PostgreSQL suite
-        if: success() || failure()
-        env:
-          PYTHONPATH: .:tests
-        run: |
-          failed=0
-          for test in tests/postgres_*.py; do
-            echo "$test"
-            python "$test" || { echo "::error::Failed $test"; failed=1; }
-          done
-          exit "$failed"
-      - name: JavaScript and browser checks
-        if: success() || failure()
-        run: |
-          npm install --no-save --ignore-scripts playwright
-          npx playwright install chromium
-          for test in tests/test_*.cjs; do
-            echo "$test"
-            node "$test"
-          done
-
       - uses: actions/checkout@v4
         if: success() || failure()
         with:
@@ -64,3 +43,25 @@ jobs:
         env:
           PYTHONPATH: .:tests
         run: python tests/postgres_dashboard_smoke.py
+      - name: Disposable PostgreSQL suite
+        if: success() || failure()
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          failed=0
+          for test in tests/postgres_*.py; do
+            echo "$test"
+            python "$test" || { echo "::error::Failed $test"; failed=1; }
+          done
+          grep -E 'ERROR: .*statement timeout|ERROR: .*lock timeout|ERROR: .*relation .* does not exist' "$RUNNER_TEMP/log55471" | tail -12 || true
+          exit "$failed"
+      - name: JavaScript and browser checks
+        if: success() || failure()
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install chromium
+          for test in tests/test_*.cjs; do
+            echo "$test"
+            node "$test"
+          done
+
