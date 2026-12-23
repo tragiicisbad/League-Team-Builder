@@ -29,3 +29,10 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress • 2026-12-17
 - Scope — Rating application, rank role sync, ticket retry and focused regression tests.
 - Handoff — Diagnose post-save failures and preserve pending writes.
+
+
+## 70xrightt-travo-01 — Opt-in voice vote and community totals
+- Owner and branch — @70xrightt • 70xrightt-travo-01
+- Status and last update — In progress • 2026-12-22
+- Scope — PCL-019, temporary voice mute, recovery, community panel and Wrapped. bot.py, travo modules, command catalog, community and Wrapped modules, tests and docs.
+- Handoff — Verify vote eligibility, moderation safeguards, timers and successful counts offline.
