@@ -108,7 +108,7 @@ def setup(connect):
                         ADD CONSTRAINT pcl_captain_spend_v2
                         CHECK (spent=0 OR (spent>=20 AND spent%2=0) OR (spent>=30 AND spent%5=0));
                 END IF;
-            END $""")
+            END $$""")
         db.execute("CREATE INDEX IF NOT EXISTS pcl_wallet ON pcl_captain_coins(guild,player)")
 
 
