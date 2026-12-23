@@ -14,20 +14,10 @@ Status applies to each entry. Confirmed means the requirement is agreed. Planned
 
 ## Development priorities
 
-#### 70xrightt-queue-ping-acceptance-01 — Queue opening notification acceptance
-- Status — Live acceptance after implementation merges
-- Goal — Verify Emerald and Below pings only Chuds; all other modes ping only Verified without repeat notifications.
-- Done when — Owner confirms the [Discord checks](../docs/queue-recovery.md#first-opening-notifications) and records the running Railway revision separately.
-
-#### 70xrightt-match-result-vote-acceptance-01 — Player result confirmation acceptance
-- Status — Live acceptance after implementation merges
-- Goal — Verify that seven distinct match participants can record a result without staff, without affecting independent predictions.
-- Done when — Complete the [isolated Discord checks](../docs/match-result-voting.md#isolated-discord-acceptance), including restart and simultaneous games, existing staff override, and expected PCL Coin settlement. Record the deployed revision and owner acceptance separately.
-
-#### 70xrightt-return-verify-live-01 — Returning player Discord acceptance
-- Status — New live acceptance pending for the December 21 repairs ([#234](https://github.com/tragiicisbad/League-Team-Builder/pull/234), [#235](https://github.com/tragiicisbad/League-Team-Builder/pull/235)); earlier implementation accepted December 19
-- Goal — Confirm the running Railway revision separately from GitHub. Follow the [return runbook](../docs/railway-ticket-handoff.md#returning-player-rollout-and-recovery).
-- Done when — A human confirms direct Approve and Deny on old and new tickets without forms, staff-only decisions, saved data, rating edits, rank and primary queue roles plus Verified, permission failure and restart recovery, private logs, cancellation, archive before deletion and unchanged new signup. Exercise failures in isolation only. Also verify the closed-return repair preview and fresh staff/public OP.GG evidence without another player ticket.
+#### 70xrightt-ticket-sync-02-live — New signup sync acceptance
+- Status — Live acceptance after offline verification. No new rollout required.
+- Goal — Confirm a fresh signup with Fill saves the reviewed ratings and receives the matching rank. Apply Ratings leaves verification unchanged. Apply & Verify also grants Verified and schedules completion.
+- Done when — Owner confirms both outcomes. If a sync is interrupted, reopen Set Peak Rank and use Retry Discord Sync. Preserve the original save. Exercise permission failures only in isolation.
 
 The projects below are in delivery order within each priority group. Claim a project separately before starting work. See the owner acceptance records for [December 15](CHANGELOG.md#owner-acceptance-2026-12-15) and [December 19](CHANGELOG.md#owner-acceptance-2026-12-19). Existing matchmaking, rating calculations, historical statistics and private Wrapped progression tracking stay in place.
 
