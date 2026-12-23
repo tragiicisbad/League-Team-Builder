@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-rank-icons-01 — Distinct Emerald and Platinum badges
+- By — @70xrightt
+- Changed — Use dedicated application emojis for PCL rating displays, including Match Ready team rows. Discord roles and rating calculations are unchanged.
+- Public — Emerald now uses a green badge and Platinum uses a blue badge.
+- Verified — Tests cover Match Ready payloads, artwork, reuse and lookup failures. Live acceptance pending.
+- Follow-up — Check both badges in a fresh profile, draft and Discord member list after deployment.
+
 ## 2026-12-22 — 70xrightt-house-predictions-01 — One-sided team predictions
 - By — @70xrightt
 - Changed — New team pools opt in at creation. Existing pools, duels and two-sided matching keep their rules.

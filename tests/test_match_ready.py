@@ -39,6 +39,29 @@ class MatchReadyTests(IsolatedAsyncioTestCase):
         exec(self.code, self.ns)
         self.build = self.ns["build_teams_embed"]
 
+    async def test_captains_rank_art_uses_position_rating_not_external_rank(self):
+        from unittest.mock import AsyncMock
+        import rank_icons
+
+        tree = ast.parse(Path("bot.py").read_text(encoding="utf8"))
+        helper = next(n for n in tree.body if getattr(n, "name", "") == "rank_emoji")
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "bot.py", "exec"), self.ns)
+        self.ns["RANK_EMOJIS"] = {}
+        self.ns["active_queue_type"] = "captains"
+        green = "<:pcl_rank_emerald_v1:111111111111111111>"
+        blue = "<:pcl_rank_platinum_v1:222222222222222222>"
+        self.bot.fetch_application_emojis = AsyncMock(return_value=[])
+        self.bot.create_application_emoji = AsyncMock(side_effect=[green, blue])
+        await rank_icons.sync(self.bot, 42, self.ns["RANK_EMOJIS"])
+        for team, rating in zip(self.teams, (2385, 1670)):
+            player = next(p for p in team if p["assigned_role"] == "Jungle")
+            player["role_ratings"]["Jungle"] = rating
+        card = self.build(ranks={11: " — Emerald III", 21: " — Diamond IV"})
+        with handle_message_parameters(embed=card) as params:
+            fields = params.payload["embeds"][0]["fields"]
+            self.assertIn(f"{green} **2,385** — Emerald III", fields[0]["value"])
+            self.assertIn(f"{blue} **1,670** — Diamond IV", fields[1]["value"])
+
     def test_paired_fields_and_rank_links(self):
         suffix = " — [Gold III](https://op.gg/lol/summoners/na/Example-NA1)"
         for mode in ("open", "diamond", "emerald", "captains"):
