@@ -2495,6 +2495,9 @@ class CaptainDraftView(pcl_ui.View):
         name = " ".join((member.display_name if member else player["name"]).split()) or "Player"
         rank = rating_select_rank_label(player["rating"])
         configured_emoji = rank_emoji(rank)
+        # Application emojis are not in the guild emoji cache.
+        if configured_emoji.startswith("<:pcl_rank_"):
+            return name, rank, option_emoji(configured_emoji)
         emoji = bot.get_emoji(option_emoji(configured_emoji).id) if configured_emoji else None
         if emoji and (not emoji.is_usable() or (
             emoji.guild_id != guild.id and not self.channel.permissions_for(guild.me).external_emojis
@@ -4385,6 +4388,8 @@ async def on_ready():
         bot.add_view(QueueLauncherView())
         bot.add_view(MatchResultView())
         persistent_views_registered = True
+        import rank_icons
+        rank_icons.start(bot, membership_guild_id() or 1515283503657259108, RANK_EMOJIS)
     await restore_queue_snapshot()
     opgg_sunset.start(sys.modules[__name__])
     if captain_auction.enabled() and queue_snapshot_restored and prediction_service is None:
