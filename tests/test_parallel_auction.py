@@ -63,18 +63,18 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_captain_prices_and_voice_ids_survive_restart(self):
         sim = self.sim
-        await self.lock_teams(await self.open_draft(10, 20))
+        await self.lock_teams(await self.open_draft(10, 30))
         await sim.launch("captains")
-        d = await self.open_draft(20, 32)
+        d = await self.open_draft(20, 35)
         stale = sim.interaction(d.message.id)
         stale.user = SimpleNamespace(id=19)
-        await auction.submit(d, stale, 52)
-        self.assertEqual(auction.leader(d.auction), [29, 32])
+        await auction.submit(d, stale, 55)
+        self.assertEqual(auction.leader(d.auction), [29, 35])
         await self.lock_teams(d)
         await sim.restart()
         first = sim.app.other_game
         second = sim.app.queue_snapshot()
-        for game, uid, price in ((first,19,20), (second,29,32)):
+        for game, uid, price in ((first,19,30), (second,29,35)):
             self.assertEqual([(p["discord_id"], p["captain_price"]) for p in
                               game["blue"]+game["red"] if "captain_price" in p], [(uid,price)])
             self.assertEqual(game["voice"]["captains"], [uid,uid-1])
@@ -84,26 +84,26 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancel_later_auction_keeps_original_price_and_rooms(self):
         sim = self.sim
-        await self.lock_teams(await self.open_draft(10, 22))
+        await self.lock_teams(await self.open_draft(10, 35))
         await sim.launch("captains")
         before = deepcopy(sim.app.other_game)
-        d = await self.open_draft(20, 36)
+        d = await self.open_draft(20, 40)
         stale = sim.interaction(d.message.id)
         stale.user = SimpleNamespace(id=28)
         with patch.object(auction, "settle") as settle:
             await sim.app.run_clear_queue_from_button(sim.interaction(sim.app.queue_message_id), "5v5")
-            await auction.submit(d, stale, 40)
+            await auction.submit(d, stale, 50)
             settle.assert_not_called()
         self.assertEqual(sim.app.other_game, before)
         self.assertIsNone(sim.app.captain_draft)
         self.assertTrue(d.is_finished())
         await sim.restart()
-        self.assertEqual(sim.app.other_game["blue"][0]["captain_price"], 22)
+        self.assertEqual(sim.app.other_game["blue"][0]["captain_price"], 35)
         self.assertIsNone(sim.app.captain_draft)
 
     async def test_cancel_first_match_keeps_second_auction(self):
         sim = self.sim
-        await self.lock_teams(await self.open_draft(10, 26))
+        await self.lock_teams(await self.open_draft(10, 45))
         await sim.launch("captains")
         d = await self.open_draft(20, 30)
         before = deepcopy(d.auction)
@@ -118,7 +118,7 @@ class ParallelAuction(unittest.IsolatedAsyncioTestCase):
         sim = self.sim
         await sim.play(10, testing=True)
         await sim.launch("captains")
-        d = await self.open_draft(20, 28)
+        d = await self.open_draft(20, 35)
         before = deepcopy(d.auction)
         await sim.complete(sim.app.other_game)
         self.assertIs(sim.app.captain_draft, d)
