@@ -2228,6 +2228,7 @@ class CaptainDraftView(pcl_ui.View):
     def open_auction(self):
         import captain_auction as auction
         if self.captains and not queue_test_mode and auction.bidding_enabled():
+            self.fallback_pair = False  # Auction pairings replace the provisional draw.
             self.auction = auction.begin()
 
     def schedule_auction(self):
@@ -2637,7 +2638,7 @@ class CaptainDraftView(pcl_ui.View):
 
             self.bind(self, redraw, redraw_pair)
         else:
-            # Honor pre-pause auctions already published to Discord.
+            # Auction winners and their opponents can be excused individually.
             for side in (0, 1):
                 button = discord.ui.Button(label=f"Excuse Captain {side + 1}", style=discord.ButtonStyle.secondary,
                                            disabled=self.next_captain() is None)
@@ -3150,7 +3151,7 @@ async def publish_launcher(repost):
     actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "Random captains by PCL rank: 1/2, 3/4, 5/6, 7/8 or 9/10. Pairs must be within 400 PCL and allow both teams to cover every role. First pick or side is drawn separately.")):
         if key == "captains" and captain_auction.bidding_enabled():
-            details = ("Public bids start at 20 coins, in steps of 2. By lobby PCL rating, a winning #2 faces #1 "
+            details = ("Public bids start at 30 coins, in steps of 5. By lobby PCL rating, a winning #2 faces #1 "
                        "and #9 faces #10. Other winners face the closest eligible rating. No bids keeps the two "
                        "lowest. First pick or side is drawn separately.")
         actions["pcl_queue_" + key] = details

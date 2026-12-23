@@ -31,7 +31,9 @@ def enabled():
 
 
 # Pause bidding independently of wallet, rewards, predictions and existing settlements.
-BIDDING_PAUSED = True
+BIDDING_PAUSED = False
+OPENING_BID = 30
+BID_STEP = 5
 MAX_CAPTAIN_GAP = 400
 
 
@@ -85,7 +87,8 @@ def setup(connect):
         db.execute("""CREATE TABLE IF NOT EXISTS pcl_captain_coins (
             guild BIGINT NOT NULL, game BIGINT NOT NULL, player BIGINT NOT NULL,
             earned SMALLINT NOT NULL CHECK (earned IN (2,4,5,8,25,28)),
-            spent BIGINT NOT NULL CHECK (spent=0 OR (spent>=20 AND spent%2=0)),
+            spent BIGINT NOT NULL CONSTRAINT pcl_captain_spend_v2
+                CHECK (spent=0 OR (spent>=20 AND spent%2=0) OR (spent>=30 AND spent%5=0)),
             PRIMARY KEY (guild,game,player))""")
         import coin_pools
         coin_pools.setup(db)
@@ -98,7 +101,14 @@ def setup(connect):
                         DROP CONSTRAINT IF EXISTS pcl_captain_coins_earned_check,
                         ADD CONSTRAINT pcl_coin_reward_fill_v1 CHECK (earned IN (2,4,5,8,25,28));
                 END IF;
-            END $$""")
+                -- Keep historical even bids valid, including pending results.
+                IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='pcl_captain_coins'::regclass
+                               AND conname='pcl_captain_spend_v2') THEN
+                    ALTER TABLE pcl_captain_coins DROP CONSTRAINT IF EXISTS pcl_captain_coins_spent_check,
+                        ADD CONSTRAINT pcl_captain_spend_v2
+                        CHECK (spent=0 OR (spent>=20 AND spent%2=0) OR (spent>=30 AND spent%5=0));
+                END IF;
+            END $""")
         db.execute("CREATE INDEX IF NOT EXISTS pcl_wallet ON pcl_captain_coins(guild,player)")
 
 
@@ -127,7 +137,7 @@ def settle(db, guild, game, roster, winners):
 
 def begin():
     now = time.time()
-    return dict(end=now+30, limit=now+60, bids=[], closed=False)
+    return dict(end=now+30, limit=now+60, bids=[], closed=False, pricing=2)
 
 
 def live(draft):
@@ -138,17 +148,25 @@ def leader(a):
     return a["bids"][-1] if a and a["bids"] else (None, 0)
 
 
+def next_bid(price):
+    return max(OPENING_BID, (price // BID_STEP + 1) * BID_STEP)
+
+
 def offer(a, uid, amount, funds, now):
     previous, price = leader(a)
     if a["closed"] or now >= a["end"]:
         raise ValueError("Bidding has closed.")
     if previous == uid:
         raise ValueError("You already lead this auction.")
-    minimum = price + 2 if price else 20
-    if type(amount) is not int or amount < minimum or amount % 2:
-        raise ValueError(f"Bid an even amount of at least {minimum} coins.")
+    minimum = next_bid(price)
+    if type(amount) is not int or amount < minimum or amount % BID_STEP:
+        raise ValueError(f"Bid at least {minimum} coins in multiples of {BID_STEP}.")
     if funds < amount:
         raise ValueError(f"You have {funds} coins available.")
+    if "pricing" not in a:
+        # Preserve the old leader until a new bid succeeds.
+        a["pricing"] = 2
+        a["bids"] = []
     a["bids"] = a["bids"][-3:] + [[uid, amount]]
     a["end"] = min(a["limit"], max(a["end"], now+5))
     return previous
@@ -194,9 +212,14 @@ def restore(d, a):
                 or len(a["bids"]) > 4 or not enabled() and not a["closed"]
                 or not a["closed"] and (d.started or d.priority_captain is not None or d.excused)):
             return False
-        last = 18
+        # Unversioned snapshots were published before the bidding pause.
+        legacy = "pricing" not in a
+        if not legacy and a["pricing"] != 2:
+            return False
+        floor, step = (20, 2) if legacy else (OPENING_BID, BID_STEP)
+        last = floor - step
         for uid, amount in a["bids"]:
-            if uid not in d.roster or type(amount) is not int or amount <= last or amount%2:
+            if uid not in d.roster or type(amount) is not int or amount <= last or amount % step:
                 return False
             last = amount
         winner, _ = leader(a)
@@ -212,9 +235,9 @@ def panel(d):
     a = d.auction
     uid, price = leader(a)
     high = f"<@{uid}> • **{price} coins**" if price else "No bids yet"
-    minimum = price+2 if price else 20
+    minimum = next_bid(price)
     embed = discord.Embed(title="Captain auction", color=0xF7CB72,
-        description=f"{high}\nNext bid **{minimum}+** in steps of 2  •  Ends <t:{math.ceil(a['end'])}:R>\n"
+        description=f"{high}\nNext bid **{minimum}+** in steps of {BID_STEP}  •  Ends <t:{math.ceil(a['end'])}:R>\n"
                     "By lobby PCL rating, a winning #2 faces #1 and a winning #9 faces #10. "
                     "Other winners face the closest eligible rating. No bids? The two lowest captain.")
     if price:
@@ -225,7 +248,7 @@ def panel(d):
 
 
 class Custom(discord.ui.Modal, title="Public captain bid"):
-    amount = discord.ui.TextInput(label="Total coins, even amounts only", max_length=18)
+    amount = discord.ui.TextInput(label="Total coins, multiples of 5", max_length=18)
 
     def __init__(self, draft):
         super().__init__(timeout=60)
@@ -307,10 +330,11 @@ def controls(d):
         d.add_item(button)
 
     if price:
-        for step in (2, 10, 20):
-            add(f"+{step} ({price+step})", price+step)
+        for step in (BID_STEP, 10, 20):
+            total = next_bid(price) + step - BID_STEP
+            add(f"+{total-price} ({total})", total)
     else:
-        add("Bid 20", 20)
+        add(f"Bid {OPENING_BID}", OPENING_BID)
     add("Custom bid", "custom")
     add("My coins", None)
 
