@@ -9,25 +9,37 @@ import coin_pools as pools
 from database import connect
 
 
-def panel(number, deadline, state, picks):
+def panel(number, deadline, state, picks, *, house=False):
     title = {"open": "Predict the winner", "locked": "Predictions locked",
              "void": "Canceled · stakes refunded", "blue": "🔵 Blue wins", "red": "🔴 Red wins"}
     card = discord.Embed(title=f"Game #{number} · {title[state]}", color=0x5865F2)
     if state == "open":
         card.description = f"Closes <t:{int(deadline)}:R> · One pick per person. Players back their own side."
     if state in pools.SIDES:
-        net = pools.payouts(picks, state)
+        net = pools.payouts(picks, state, house=house)
         card.description = (f"**{sum(max(0, x) for x in net.values()):,} coins won** · "
                             "Select My coins for your return and net result.")
-    matched = pools.allocation(picks)
+    against_house = house and pools.one_sided(picks) and state != "void"
+    if against_house or (house and not picks and state == "open"):
+        label = "House if only one side at close" if state == "open" else "House betting"
+        card.description = ((card.description or "") + f"\n🏦 **{label}** · "
+                            f"First {pools.HOUSE_CAP} coins per person at risk. "
+                            "Wins earn 50% profit rounded down. Excess refunded.").strip()
+    matched = pools.allocation(picks, house=house)
     for side, icon in zip(pools.SIDES, ("🔵", "🔴")):
         total = sum(a for _, team, a in picks if team == side)
         used = sum(matched[u] for u, team, _ in picks if team == side)
         odds = f"{sum(matched.values()) / used:.2f}× matched stake" if used else "No match"
+        if against_house:
+            odds = f"{used:,} vs house" if used else "No picks"
         card.add_field(name=f"{icon} {side.upper()} TEAM", value=(
             f"🪙 **{total:,}**\n{odds}\n{total-used:,} unmatched" if state != "void"
             else f"🪙 {total:,} returned"))
-    card.set_footer(text="Odds lock after 2 minutes · Unmatched coins refunded · 3× maximum return")
+    if against_house:
+        card.set_footer(text="Opposing picks before close switch everyone to normal odds."
+                        if state == "open" else "House terms locked")
+    else:
+        card.set_footer(text="Odds lock after 2 minutes · Unmatched coins refunded · 3× maximum return")
     return card
 
 
@@ -163,7 +175,7 @@ class Service:
             return
         try:
             channel = msg.channel
-            sent = await channel.send(embed=panel(number, deadline, "open", []))
+            sent = await channel.send(embed=panel(number, deadline, "open", [], house=True))
             try:
                 context(self.snapshot(), msg.id, 0)
             except ValueError:
@@ -173,6 +185,7 @@ class Service:
                 db.execute("""INSERT INTO pcl_pools(guild,post,channel,panel,deadline,number)
                               VALUES (%s,%s,%s,%s,%s,%s)""",
                            (guild.id, msg.id, channel.id, sent.id, deadline, number))
+                db.execute("INSERT INTO pcl_house_pools(post) VALUES (%s)", (msg.id,))
             self.watch(msg.id, sent.id, deadline)
             asyncio.create_task(self.refresh(msg.id))
         except Exception:
@@ -219,7 +232,8 @@ class Service:
                 if not row:
                     return
                 channel, panel_id, number, deadline, state = row
-                card = panel(number, deadline, state, pools.get(db, post))
+                card = panel(number, deadline, state, pools.get(db, post),
+                             house=pools.house_enabled(db, post))
             if state != "open":
                 self.posts.pop(panel_id, None)
                 timer = self.timers.pop(post, None)

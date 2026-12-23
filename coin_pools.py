@@ -1,7 +1,8 @@
-"""Guild PCL Coins. Only matched stakes transfer, on the official result transaction."""
+"""Guild PCL Coins. Settle matched and house stakes in the result transaction."""
 import time
 
 SIDES = ("blue", "red")
+HOUSE_CAP = 500
 
 
 def setup(db):
@@ -9,6 +10,9 @@ def setup(db):
         guild BIGINT NOT NULL, post BIGINT PRIMARY KEY, channel BIGINT NOT NULL,
         panel BIGINT UNIQUE, deadline DOUBLE PRECISION NOT NULL, number BIGINT NOT NULL,
         state TEXT NOT NULL DEFAULT 'open', game BIGINT)""")
+    # Only new team panels opt in. Existing pools and duels retain their terms.
+    db.execute("""CREATE TABLE IF NOT EXISTS pcl_house_pools (
+        post BIGINT PRIMARY KEY REFERENCES pcl_pools(post) ON DELETE CASCADE)""")
     db.execute("""CREATE TABLE IF NOT EXISTS pcl_picks (
         post BIGINT REFERENCES pcl_pools(post), player BIGINT, side TEXT NOT NULL
         CHECK (side IN ('blue','red')), stake BIGINT NOT NULL CHECK (stake>0),
@@ -53,7 +57,18 @@ def split(stakes, target):
     return {uid: q + int(i < extra) for i, (uid, q, _) in enumerate(ordered)}
 
 
-def allocation(picks):
+def house_enabled(db, post):
+    return post > 0 and db.execute(
+        "SELECT 1 FROM pcl_house_pools WHERE post=%s", (post,)).fetchone() is not None
+
+
+def one_sided(picks):
+    return len({side for _, side, _ in picks}) == 1
+
+
+def allocation(picks, *, house=False):
+    if house and one_sided(picks):
+        return {uid: min(stake, HOUSE_CAP) for uid, _, stake in picks}
     out = {}
     for side, opposite in (SIDES, SIDES[::-1]):
         stakes = {uid: a for uid, team, a in picks if team == side}
@@ -62,10 +77,13 @@ def allocation(picks):
     return out
 
 
-def payouts(picks, winner):
+def payouts(picks, winner, *, house=False):
     if winner not in SIDES:
         raise ValueError("Unknown winner")
-    matched = allocation(picks)
+    matched = allocation(picks, house=house)
+    if house and one_sided(picks):
+        return {uid: matched[uid] // 2 if side == winner else -matched[uid]
+                for uid, side, _ in picks}
     net = {uid: -matched[uid] for uid, side, _ in picks if side != winner}
     winners = {uid: matched[uid] for uid, side, _ in picks if side == winner}
     net.update(split(winners, -sum(net.values())))
@@ -97,7 +115,8 @@ def place(db, guild, post, uid, side, stake, own, reserved=0, *, preview=False):
             raise ValueError("Predictions are closed.")
         db.execute("INSERT INTO pcl_picks(post,player,side,stake) VALUES (%s,%s,%s,%s)",
                    (post, uid, side, stake))
-    return stake, allocation(picks)[uid], payouts(picks, side)[uid]
+    house = house_enabled(db, post)
+    return stake, allocation(picks, house=house)[uid], payouts(picks, side, house=house)[uid]
 
 
 def finish(db, guild, post, state, game=None):
@@ -108,8 +127,9 @@ def finish(db, guild, post, state, game=None):
     if state == "locked" and (row[0] == "locked" or time.time() < row[1]):
         return False
     picks = get(db, post)
-    matched = allocation(picks)
-    net = payouts(picks, state) if state in SIDES else {}
+    house = house_enabled(db, post)
+    matched = allocation(picks, house=house)
+    net = payouts(picks, state, house=house) if state in SIDES else {}
     for uid, _, _ in picks:
         db.execute("UPDATE pcl_picks SET matched=%s,delta=%s WHERE post=%s AND player=%s",
                    (matched[uid], None if state == "locked" else net.get(uid, 0), post, uid))
