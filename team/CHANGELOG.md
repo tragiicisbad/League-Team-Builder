@@ -13,9 +13,9 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 
 ## 2026-12-22 — 70xrightt-rank-icons-01 — Distinct Emerald and Platinum badges
 - By — @70xrightt
-- Changed — Reuse bot-owned rank emojis and update only the matching editable role icons where supported. No rating or assignment changes.
+- Changed — Use dedicated application emojis for PCL rating displays, including Match Ready team rows. Discord roles and rating calculations are unchanged.
 - Public — Emerald now uses a green badge and Platinum uses a blue badge.
-- Verified — Offline tests for scope, artwork, reuse, missing features, duplicate roles and permission failures. Live acceptance pending.
+- Verified — Tests cover Match Ready payloads, artwork, reuse and lookup failures. Live acceptance pending.
 - Follow-up — Check both badges in a fresh profile, draft and Discord member list after deployment.
 
 ## 2026-12-22 — 70xrightt-house-predictions-01 — One-sided team predictions
