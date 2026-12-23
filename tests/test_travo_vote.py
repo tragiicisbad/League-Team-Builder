@@ -29,7 +29,8 @@ class VoiceVote(IsolatedAsyncioTestCase):
         self.state = {}
         self.clock = 10000000
         self.enterContext(patch.object(vote, "time", NS(time=lambda: self.clock)))
-        self.enterContext(patch.multiple(vote.store, target=lambda uid: uid == 8, current=lambda: None,
+        self.enterContext(patch.object(vote.store, "target", lambda uid: uid == 8))
+        self.enterContext(patch.multiple(vote.store, current=lambda: None,
                                          load=lambda g: deepcopy(self.state), save=self.save))
         self.audit(99)
 
