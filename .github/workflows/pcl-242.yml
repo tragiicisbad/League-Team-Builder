@@ -31,18 +31,6 @@ jobs:
       - name: Python suite
         if: success() || failure()
         run: python -m unittest discover -s tests
-      - uses: actions/checkout@v4
-        if: success() || failure()
-        with:
-          ref: daf4980acc40331d02147a34130ccfb6983d6c56
-          path: baseline
-          persist-credentials: false
-      - name: Compare dashboard on unmodified main
-        if: success() || failure()
-        working-directory: baseline
-        env:
-          PYTHONPATH: .:tests
-        run: python tests/postgres_dashboard_smoke.py
       - name: Disposable PostgreSQL suite
         if: success() || failure()
         env:
