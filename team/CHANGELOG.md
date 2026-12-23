@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-captain-bids-01 — Restore captain bidding
+- By — @70xrightt
+- Changed — Resume live auctions, preserve historical charges and allow 5-coin increments through recovery and settlement.
+- Public — Captains Draft bidding opens at 30 coins and goes up in multiples of 5.
+- Verified — Local pricing, timers, environment gates, recovery, controls and SQLite ledger checks. PostgreSQL and Discord acceptance pending.
+- Follow-up — cxal-auction-acceptance-01
+
 ## 2026-12-22 — 70xrightt-devhub-sync-acceptance-01 — Retire superseded acceptance claim
 - By — @70xrightt
 - Public — skip
