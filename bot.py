@@ -1830,7 +1830,7 @@ def can_offer_host(other):
 
 
 class MatchResultView(discord.ui.View):
-    def __init__(self, *, show_host=True):
+    def __init__(self, *, show_host=False):
         super().__init__(timeout=None)
         if not show_host:
             self.remove_item(self.host_lobby)
@@ -4405,7 +4405,7 @@ async def on_ready():
         bot.add_view(ReadyControls())
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
-        bot.add_view(MatchResultView())
+        bot.add_view(MatchResultView(show_host=True))
         persistent_views_registered = True
         import rank_icons
         rank_icons.start(bot, membership_guild_id() or 1515283503657259108, RANK_EMOJIS)
