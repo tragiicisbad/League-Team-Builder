@@ -1,0 +1,69 @@
+name: Captain PR 244 validation
+on:
+  push:
+    branches: [70xrightt-captain-bids-01-tests]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c1d2f349791f536f6402f3b5f5bd64990279e74a
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Local test database
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+          grep -hEo 'port=[0-9]+ dbname=[a-z]+ user=[a-z_]+' tests/postgres_*.py | sort -u
+      - run: python -m unittest discover -s tests -p test_command_directory.py
+      - if: success() || failure()
+        run: python -m unittest discover -s tests
+      - name: JavaScript tests
+        if: success() || failure()
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install chromium
+          for test in tests/test_*.cjs; do
+            echo "$test"
+            node "$test"
+          done
+      - name: Disposable PostgreSQL suite
+        if: success() || failure()
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          failed=0
+          for test in tests/postgres_*.py; do
+            echo "$test"
+            python "$test" || failed=1
+          done
+          exit "$failed"
+      - name: Upgrade legacy auction ledger twice
+        if: success() || failure()
+        run: |
+          python - <<'PY'
+          import captain_auction as a, psycopg
+          def connect():
+              return psycopg.connect('host=127.0.0.1 port=55471 user=fixture dbname=postgres', options='-c search_path=bid244')
+          with connect() as db:
+              db.execute('create schema bid244')
+              db.execute('create table pcl_captain_coins(guild bigint, game bigint, player bigint, earned smallint, spent bigint check(spent=0 or (spent>=20 and spent%2=0)), primary key(guild,game,player))')
+              db.execute('insert into pcl_captain_coins values(1,1,1,5,22)')
+          a.setup(connect)
+          a.setup(connect)
+          with connect() as db:
+              for _ in range(2): a.settle(db,1,2,[dict(discord_id=1,captain_price=35)],[])
+              assert db.execute('select sum(spent) from pcl_captain_coins').fetchone()[0] == 57
+          PY
