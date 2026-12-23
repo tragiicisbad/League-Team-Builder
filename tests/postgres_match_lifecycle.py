@@ -137,7 +137,10 @@ async def simulate():
             mid = app.last_match_history_message_id
             assert len(server.history.posts) == index
             post = server.history.posts[mid]
-            assert controls(post) == {"pcl_match_result_blue", "pcl_match_result_red"}
+            expected_controls = {"pcl_match_result_blue", "pcl_match_result_red"}
+            if mode != "test":
+                expected_controls.add("pcl_lobby_host")
+            assert controls(post) == expected_controls
             await app.result.callback(queues, "red")
             assert app.queue_locked and server.staff.send.await_count >= index
             if mode == "open":

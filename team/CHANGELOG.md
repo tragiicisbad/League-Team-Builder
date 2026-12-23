@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-lobby-host-01 — Volunteer lobby host
+- By — @70xrightt
+- Changed — First eligible participant claims the existing match card. Save host by match across swaps and refreshes. Exclude test and completed cards.
+- Public — Choose Host Lobby in match history to share your Riot ID and host the custom game.
+- Verified — Five isolated tests with simulated dependencies and Python compilation. Full suite and live acceptance pending.
+- Follow-up — Check competing clicks and card redraw in Discord after deployment.
+
 ## 2026-12-22 — 70xrightt-captain-bids-01 — Restore captain bidding
 - By — @70xrightt
 - Changed — Resume live auctions, preserve historical charges and allow 5-coin increments through recovery and settlement.

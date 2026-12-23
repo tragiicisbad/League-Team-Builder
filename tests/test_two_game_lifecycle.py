@@ -121,13 +121,16 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(check["confirmed"]), 10)
         return check["task"]
 
-    def assert_scoring_card(self, teams_id, history_id):
+    def assert_scoring_card(self, teams_id, history_id, *, testing=False):
         ui = self.app.pcl_ui
         card = self.guild.history.posts[history_id]
         self.assertTrue(ui.marked(card, f"PCL result {teams_id}"))
         buttons = [c["custom_id"] for c in ui.walk(ui.components(card))
                    if c.get("type") == 2 and not c.get("disabled")]
-        self.assertEqual(buttons, ["pcl_match_result_blue", "pcl_match_result_red"])
+        expected = ["pcl_match_result_blue", "pcl_match_result_red"]
+        if not testing:
+            expected.insert(0, "pcl_lobby_host")
+        self.assertEqual(buttons, expected)
 
     def team_posts(self):
         return [p.id for p in self.channel.posts.values()
@@ -198,7 +201,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         await app.teams.callback(app.InteractionResultContext(interaction))
         interaction.followup.send.assert_not_awaited()
         self.assertEqual(self.team_posts(), [app.last_teams_message_id])
-        self.assert_scoring_card(app.last_teams_message_id, app.last_match_history_message_id)
+        self.assert_scoring_card(app.last_teams_message_id, app.last_match_history_message_id, testing=True)
 
     async def test_open_ambiguous_team_posts_never_bind_or_repost(self):
         send = self.channel.send
