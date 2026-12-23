@@ -25,6 +25,63 @@ class CoinTests(unittest.TestCase):
     def place(self, uid, side, amount, own=None, reserved=0, post=11, preview=False):
         return pools.place(self.db, 10, post, uid, side, amount, own, reserved, preview=preview)
 
+    def enable_house(self):
+        self.db.execute("INSERT INTO pcl_house_pools(post) VALUES (11)")
+
+    def test_house_lock_win_and_reverse(self):
+        self.enable_house()
+        self.assertEqual(self.place(1, "blue", None, preview=True), (1000, 500, 250))
+        self.assertEqual(self.place(1, "blue", 900), (900, 500, 250))
+        self.assertEqual(self.place(2, "blue", 101), (101, 101, 50))
+        self.assertEqual(self.place(3, "blue", 1), (1, 1, 0))
+        self.assertEqual(auction.balance(self.db, 10, 1), 100)
+        self.db.execute("UPDATE pcl_pools SET deadline=1 WHERE post=11")
+        self.assertTrue(pools.finish(self.db, 10, 11, "locked"))
+        self.assertEqual(auction.balance(self.db, 10, 1), 500)
+        with self.assertRaises(ValueError):
+            self.place(3, "red", 50)
+        self.assertTrue(pools.finish(self.db, 10, 11, "blue", 30))
+        self.assertFalse(pools.finish(self.db, 10, 11, "blue", 30))
+        self.assertEqual(pools.balances(self.db, 10), {1: (1250, 0), 2: (1050, 0), 3: (1000, 0)})
+        self.assertEqual(pools.reverse(self.db, 10, 30), 11)
+        self.assertEqual(pools.balances(self.db, 10), dict.fromkeys((1, 2, 3), (1000, 0)))
+
+    def test_house_loss_and_legacy_hold(self):
+        self.enable_house()
+        self.place(1, "red", 700)
+        self.place(1, "red", 200, post=12)
+        pools.finish(self.db, 10, 11, "blue", 30)
+        self.assertEqual(pools.balances(self.db, 10)[1], (500, 200))
+        pools.finish(self.db, 10, 12, "blue", 31)
+        self.assertEqual(auction.balance(self.db, 10, 1), 500)
+
+    def test_house_void_and_duel(self):
+        self.enable_house()
+        self.place(1, "red", 100)
+        pools.finish(self.db, 10, 11, "void")
+        self.assertEqual(auction.balance(self.db, 10, 1), 1000)
+        self.db.execute("UPDATE pcl_pools SET post=-12 WHERE post=12")
+        self.assertEqual(self.place(1, "blue", 100, post=-12), (100, 0, 0))
+        pools.finish(self.db, 10, -12, "red")
+        self.assertEqual(auction.balance(self.db, 10, 1), 1000)
+
+    def test_opposing_pick_replaces_house(self):
+        self.enable_house()
+        self.place(1, "red", 900)
+        self.assertEqual(self.place(2, "blue", 800), (800, 800, 900))
+        pools.finish(self.db, 10, 11, "blue", 30)
+        self.assertEqual(auction.balance(self.db, 10, 1), 100)
+        self.assertEqual(auction.balance(self.db, 10, 2), 1900)
+
+    def test_house_display(self):
+        picks = [(1, "blue", 800)]
+        card = panel(1, 100, "open", picks, house=True)
+        self.assertIn("500 vs house", card.fields[0].value)
+        self.assertIn("300 unmatched", card.fields[0].value)
+        self.assertIn("250 coins won", panel(1, 100, "blue", picks, house=True).description)
+        self.assertNotIn("house", panel(1, 100, "void", picks, house=True).title.lower())
+        self.assertEqual(pools.payouts([], "blue", house=True), {})
+
     def test_extreme_and_proportional(self):
         picks = [(1, "red", 1000), (2, "blue", 1)]
         self.assertEqual(pools.payouts(picks, "red"), {1: 1, 2: -1})
