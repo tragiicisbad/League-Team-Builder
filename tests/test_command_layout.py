@@ -53,7 +53,8 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
         for retired in ("opggpanel", "syncopggroles", "pendingopgg"):
             self.assertIsNone(bot.get_command(retired))
-        self.assertEqual(inv.total, 106)
+        self.assertEqual(inv.total, 107)
+        self.assertEqual(bot.get_command("mutetravo").extras["directory"].access, catalog.PLAYER)
         self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
         self.assertIs(bot.get_command("syncprimaryroles"), bot.get_command("syncqueueroles"))
         self.assertIsNot(bot.get_command("syncroles"), bot.get_command("syncqueueroles"))
@@ -66,7 +67,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 22, 1), ("staff", 57, 3), ("restricted", 17, 1)):
+        for key, published, panels in (("player", 23, 1), ("staff", 57, 3), ("restricted", 17, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)

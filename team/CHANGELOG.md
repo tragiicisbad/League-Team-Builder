@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-travo-01 — PCL-019 voice vote
+- By — @70xrightt
+- Changed — Restore the vote and mute deadline after restart. Check audit ownership before release. Count successful community mutes on Statistics and in the participant's Wrapped.
+- Public — Use !mutetravo in Travo’s voice channel. Five Verified Yes votes in 60 seconds start a three-minute voice mute. Travo or staff can stop it.
+- Verified — Offline vote, recovery and PostgreSQL checks. Live acceptance pending.
+- Follow-up — Check Mute Members, View Audit Log and a consented voice test after deployment.
+
 ## 2026-12-22 — 70xrightt-rank-icons-01 — Distinct Emerald and Platinum badges
 - By — @70xrightt
 - Changed — Use dedicated application emojis for PCL rating displays, including Match Ready team rows. Discord roles and rating calculations are unchanged.

@@ -148,6 +148,8 @@ def pages(data):
         progression.append(d["milestone"])
     progression.append(earned)
     legacy = [titles]
+    if "vote_mutes" in d:
+        legacy.append(f"Community vote mutes  **{d['vote_mutes']}**")
     if place:
         legacy.extend([standing, f"Games **#{place[2]}**  ·  Wins **#{place[3]}**  ·  Win rate **#{place[4]}**"])
     if not any(legacy):

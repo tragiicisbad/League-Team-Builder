@@ -14,6 +14,7 @@ import staff_dashboard
 import command_directory
 import wrapped_store
 import wrapped_discord
+import travo_vote
 import voice_access
 import voice_lobbies
 import queue_ranks
@@ -4370,6 +4371,7 @@ async def on_ready():
     global season_standings_board, prediction_service
 
     setup_database()
+    bot.travo_vote.start()
     if captain_auction.enabled():
         captain_auction.setup(connect)
     mayram_ratings.setup()
@@ -8142,6 +8144,7 @@ queue_commands.register(bot, is_admin_member, admission_status)
 register_opgg_commands(bot, is_admin_member, VERIFIED_ROLE_NAME)
 role_sync.register(bot, sys.modules[__name__])
 wrapped_discord.register(bot)
+travo_vote.register(bot, sys.modules[__name__])
 import season_center
 season_center.register(bot, sys.modules[__name__])
 command_directory.register(bot, sys.modules[__name__])

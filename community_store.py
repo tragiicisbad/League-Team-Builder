@@ -9,10 +9,11 @@ from psycopg.types.json import Jsonb
 
 import database
 import voice_time
+import travo_store
 from community_reports import DEFAULTS, ET
 from pcl_ratings import normalized_preference as role
 
-SCHEMA = voice_time.SCHEMA + """
+SCHEMA = travo_store.SCHEMA + voice_time.SCHEMA + """
 CREATE TABLE IF NOT EXISTS community_config(
  guild bigint PRIMARY KEY, config jsonb NOT NULL, revision int NOT NULL DEFAULT 1,
  active uuid REFERENCES title_seasons, generation bigint NOT NULL DEFAULT 0,

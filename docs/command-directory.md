@@ -119,3 +119,11 @@ Use an isolated server, fictional accounts and a disposable database. No destruc
 ## Community Statistics
 
 Staff can run `!communitystatus`. Admins can use `!communitysetup`, `!communitypanel` and `!communityrefresh`. Players use Explore Statistics. See [configuration and recovery](community-statistics.md).
+
+## PCL-019 voice vote
+
+**!mutetravo** opens a 60-second poll for Verified members sharing Travo's voice channel. The starter must cast a vote separately. Five distinct eligible Yes votes trigger a three-minute server voice mute. Each voter gets one choice. Only the fixed participant is eligible for the mute. Staff or Travo can use **Stop** or **!mutetravo stop** during either phase.
+
+The bot needs Mute Members in the voice channel and View Audit Log. It refuses an existing server mute. It records intent before applying the mute, checks Discord's audit record before releasing it and retries after a disconnect. Missing audit evidence requires staff review. Do not remove a separate moderation mute. Cooldowns run for 15 minutes from a successful vote and five minutes after an unsuccessful vote.
+
+Statistics show successful community mutes from rollout onward, using Eastern days and Monday weeks. Only the participant's eligible Wrapped story shows the seasonal count. Verify a fresh vote, early stop, timeout and automatic release with the participant's consent.
