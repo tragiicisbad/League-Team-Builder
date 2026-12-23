@@ -160,7 +160,7 @@ class ParallelCoins(unittest.IsolatedAsyncioTestCase):
                        (post, post))
 
         def record(sql, args=()):
-            if any(table in sql for table in ("pcl_captain_coins", "pcl_pools", "pcl_picks")):
+            if any(table in sql for table in ("pcl_captain_coins", "pcl_pools", "pcl_picks", "pcl_house_pools")):
                 return db.execute(sql, args)
         fixture.conn.execute.side_effect = record
         with patch.object(auction, "enabled", return_value=True):
