@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-house-predictions-01 — One-sided team predictions
+- By — @70xrightt
+- Changed — New team pools opt in at creation. Existing pools, duels and two-sided matching keep their rules.
+- Public — If only one team has picks at close, the house covers up to 500 PCL Coins per person. Wins earn 50% profit rounded down. Losses cost the covered amount. Excess coins return at lock.
+- Verified — Ten isolated SQLite tests with simulated Discord embeds, compilation and diff checks. Full suite and PostgreSQL pending.
+- Follow-up — Verify house and two-sided panels in staging alongside cxal-coin-predictions-acceptance-01.
+
 ## 2026-12-22 — 70xrightt-acceptance-review-02 — Record December 19 owner sign-off on merged work
 - By — @70xrightt
 - Changed — Recorded the 13 historical acceptance decisions from [PR #219](https://github.com/tragiicisbad/League-Team-Builder/pull/219). Removed 12 completed historical checklists; kept the returning-player checklist open for fixes merged after the sign-off. Other developers’ work, unmerged claims and future proposals remain separate.
