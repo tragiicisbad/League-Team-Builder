@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
+
+## 70xrightt-captain-bids-01 — Restore captain bidding
+- Owner and branch — @70xrightt • 70xrightt/70xrightt-captain-bids-01
+- Status and last update — In progress • 2026-12-22
+- Scope — Captain auction gate, 30/5 pricing, ledger compatibility, queue copy, recovery, tests and docs. No prediction changes.
+- Handoff — Verify settlement and draft recovery before review.
