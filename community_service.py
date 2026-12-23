@@ -247,6 +247,8 @@ async def publish(guild, state):
     ch = await destination(guild, cfg)
     data = await asyncio.to_thread(store.load, g, members(guild, cfg))
     text = await asyncio.to_thread(overview, data, cfg)
+    if cfg["enabled"]:
+        text += "\n\n" + await asyncio.to_thread(store.travo_store.summary, g)
     now = int(datetime.now(UTC).timestamp())
     old = ch
     if panel and panel["channel"] != ch.id:

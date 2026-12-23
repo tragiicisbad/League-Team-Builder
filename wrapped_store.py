@@ -225,4 +225,8 @@ def load(gid, season, uid):
         story = recap(uid, season, rows[0], places_row, awards, timeline, games, names)
         if voice := voice_time.personal(db, gid, season.sid, uid):
             story["voice"] = voice
+        import travo_store
+        count = travo_store.personal(db, gid, season.sid, uid)
+        if count is not None:
+            story["vote_mutes"] = count
         return story

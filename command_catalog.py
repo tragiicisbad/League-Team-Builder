@@ -65,6 +65,8 @@ versus|Results on opposing teams.|@player|@blue @red
 queue|View current signup.
 waitlist|View waiting players.
 """)
+    group("travo_vote", "Queue & Games", PLAYER,
+          "mutetravo|Verified in Travo’s voice channel. 5 Yes in 60s mute him for 3m. Staff or Travo can stop.||stop")
     group("queue_commands", "Queue & Games", PLAYER, "cooldown|Check eligibility and strikes privately.")
     group("bot", "Rankings & Standings", PLAYER, """
 leaderboard|Filter overall or role ratings and find your rank.|2
