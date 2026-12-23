@@ -11,13 +11,18 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-22 — 70xrightt-devhub-sync-acceptance-01 — Retire superseded acceptance claim
+- By — @70xrightt
+- Public — skip
+- Changed — The new DevHub app supersedes the legacy site and relay acceptance plan in #152. Close the old claim at the owner's request. No changes to current reporting, app configuration or bot behavior.
+
 ## 2026-12-22 — 70xrightt-ticket-sync-02 — Signup sync review and owner acceptance
 - By — @70xrightt
 - Public — skip
 - Owner verified — Queue opening pings (#239), player result confirmation (#237), returning player repairs (#234 and #235), house predictions (#240), rank badges (#241) and the Travo vote (#242). This records the owner's sign-off separately from Railway deployment evidence. Deployment of #242 remains unconfirmed at review time.
 - Reviewed — New signup already acknowledges both rating actions, saves a checkpoint and retries Discord work without rewriting ratings. No runtime change. See #120 and the existing PostgreSQL signup tests.
 - Verified offline — [Run 51226657698](https://github.com/tragiicisbad/League-Team-Builder/actions/runs/51226657698) passed 994 Python tests and the PostgreSQL rating smoke and recovery scripts. Five additional isolated checks with simulated Discord and database boundaries covered both actions, rank failures on each, and a Verified failure. Each retry saved ratings only once.
-- Follow-up — 70xrightt-ticket-sync-02-live for fresh signup confirmation. DevHub #152 and other developers' work remain separate.
+- Follow-up — 70xrightt-ticket-sync-02-live for fresh signup confirmation. Other developers' work remains separate.
 
 ## 2026-12-22 — 70xrightt-travo-01 — PCL-019 voice vote
 - By — @70xrightt
