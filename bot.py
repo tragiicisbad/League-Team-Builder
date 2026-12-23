@@ -1030,6 +1030,7 @@ last_teams_message_id = None
 pending_team_post = None
 match_revision = 0
 result_vote_state = {}
+lobby_hosts = {}
 result_vote_attempts = set()
 history_problem = False
 pending_results = {}
@@ -1277,7 +1278,8 @@ def build_match_history_teams_embed(*, winner=None, actor=None, changes=None, ot
     if not winner:
         summary = result_votes.summary(globals(), other)
         if summary:
-            embed.description += "\n" + summary
+            import lobby_host
+            embed.description += "\n" + summary + "\n" + lobby_host.summary(globals(), other)
     elif result_votes.confirmed(game.get("teams_message", last_teams_message_id), winner):
         embed.set_footer(text=f"Confirmed by 7 match participants • {embed.footer.text}")
     return embed
@@ -1320,7 +1322,7 @@ async def sync_history_locked(guild, closing, reopen, other=None):
             if closing and not mid:
                 return False
             message = await match_posts.render(channel, match, mid,
-                closing or build_match_history_teams_embed(other=other), None if closing else MatchResultView(), reopen=reopen)
+                closing or build_match_history_teams_embed(other=other), None if closing else MatchResultView(show_host=can_offer_host(other)), reopen=reopen)
             if other:
                 other.update(history_message=message.id, history_channel=channel.id, history_problem=False)
             else:
@@ -1820,9 +1822,23 @@ class MatchResultConfirmView(pcl_ui.View):
             logging.info("Private confirmation already unavailable")
 
 
+def can_offer_host(other):
+    import lobby_host
+    import result_votes
+    game = other if other is not None else result_votes.slots(globals())[0][0]
+    return bool(result_votes.roster(game)) and str(game["teams_message"]) not in lobby_host.snapshot(globals())
+
+
 class MatchResultView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, *, show_host=True):
         super().__init__(timeout=None)
+        if not show_host:
+            self.remove_item(self.host_lobby)
+
+    @discord.ui.button(label="Host Lobby", style=discord.ButtonStyle.success, custom_id="pcl_lobby_host")
+    async def host_lobby(self, interaction, button):
+        import lobby_host
+        await lobby_host.claim(globals(), interaction)
 
     async def choose(self,interaction,winner):
         if not is_admin_member(interaction.user):
@@ -2995,7 +3011,7 @@ def rotate_signup(panel_id, channel_id, mode, number):
                  players=waiting.players, waitlist=waiting.waiting, revision=match_revision + 1,
                  started=now.isoformat(), activity=now.isoformat(), expires=None,
                  pending_results=pending_results, test_voice_recalls=test_voice_recalls,
-                 result_votes=votes)
+                 result_votes=votes, lobby_hosts=previous.pop("lobby_hosts", {}))
     global last_queue_snapshot
     state["retired_checks"] = previous.pop("retired_checks", [])
     with connect() as conn:
@@ -4538,12 +4554,14 @@ last_queue_snapshot = None
 
 
 def queue_snapshot():
+    import lobby_host
     import result_votes
     committed = globals().get("committed_match")
     description = globals().get("last_teams_embed_description") if last_teams_message_id else None
     return {
         "other_game": globals().get("other_game"), "game_number": globals().get("game_number", 1),
         "result_votes": result_votes.snapshot(globals()),
+        "lobby_hosts": lobby_host.snapshot(globals()),
         "revision": globals().get("match_revision", 0), "active_betting_id": globals().get("active_betting_id"),
         "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
@@ -4781,7 +4799,7 @@ def saved_other_result(game):
 
 
 async def restore_queue_snapshot():
-    global pending_team_post, result_vote_state
+    global pending_team_post, result_vote_state, lobby_hosts
     global other_game, game_number, match_revision, active_betting_id, last_teams_embed_description, committed_match
     global last_match_history_message_id, last_match_history_channel_id, pending_results
     global voice_game
@@ -4805,6 +4823,7 @@ async def restore_queue_snapshot():
         game_number = state.get("game_number", 1)
         match_revision = state.get("revision", 0)
         result_vote_state = state.get("result_votes", {})
+        lobby_hosts = state.get("lobby_hosts", {})
         active_betting_id = state.get("active_betting_id")
         last_teams_embed_description = state.get("embed_description")
         other_game = state.get("other_game")
