@@ -1,0 +1,52 @@
+name: PCL 240 validation
+on:
+  push:
+    branches: [pcl-240-validation]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 713306bf2a823797f7108702b4bd5332e033dcb9
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Local databases
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          for port in 55471 55479 55683 55532; do
+            user=opgg
+            if [ "$port" = 55471 ]; then user=fixture; fi
+            initdb -U "$user" -A trust -D "$RUNNER_TEMP/db$port" >/dev/null
+            pg_ctl -D "$RUNNER_TEMP/db$port" -l "$RUNNER_TEMP/log$port" -o "-p $port -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          done
+      - run: python -m unittest discover -s tests -p test_command_directory.py
+      - name: Python suite
+        if: success() || failure()
+        run: python -m unittest discover -s tests
+      - name: Disposable PostgreSQL suite
+        if: success() || failure()
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          failed=0
+          for test in tests/postgres_*.py; do
+            echo "$test"
+            python "$test" || failed=1
+          done
+          exit "$failed"
+      - name: JavaScript and browser checks
+        if: success() || failure()
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install chromium
+          for test in tests/test_*.cjs; do
+            echo "$test"
+            node "$test"
+          done
