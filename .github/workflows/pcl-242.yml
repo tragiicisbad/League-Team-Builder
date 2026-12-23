@@ -39,7 +39,7 @@ jobs:
           failed=0
           for test in tests/postgres_*.py; do
             echo "$test"
-            python "$test" || failed=1
+            python "$test" || { echo "::error::Failed $test"; failed=1; }
           done
           exit "$failed"
       - name: JavaScript and browser checks
@@ -51,3 +51,16 @@ jobs:
             echo "$test"
             node "$test"
           done
+
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          ref: daf4980acc40331d02147a34130ccfb6983d6c56
+          path: baseline
+          persist-credentials: false
+      - name: Compare dashboard on unmodified main
+        if: success() || failure()
+        working-directory: baseline
+        env:
+          PYTHONPATH: .:tests
+        run: python tests/postgres_dashboard_smoke.py
