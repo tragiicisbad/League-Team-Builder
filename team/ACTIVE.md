@@ -17,9 +17,3 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
-
-## cxal-draft-balance-01 — Pre-draft Discord balance and format vote
-- Owner and branch — @cxal-dev · cxal-dev/cxal-draft-balance-01-vote-release
-- Status and last update — In review · 2026-12-26
-- Scope — draft_projection.py, draft_vote.py, bot.py setup, confirmed team generation and successor waitlist mode, tests and documentation.
-- Handoff — Preserve the independent queue substitution, match tracking, archive and history changes. No mid-draft pick suggestions or real game testing.
