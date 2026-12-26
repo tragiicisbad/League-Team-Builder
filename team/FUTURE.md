@@ -46,7 +46,8 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Done when — Use authoritative snapshots, handle gaps explicitly and preserve membership, private Wrapped data, official standings and title eligibility.
 
 #### 70xrightt-queue-substitution-01 — Player Substitution System
-- Status — Planned
+- Status - Live acceptance for pre-team Open Queue only. Captains Draft and already-posted teams remain separate decisions.
+- Acceptance - Verify the staff picker, private consent, ready restart, role warning and audit persistence in isolated Discord and PostgreSQL staging. Check that other queues retain their existing limits.
 - Priority — Medium
 - Goal — Let staff replace a departing player **before the match begins** from **Staff Dashboard → Queue & Matches** while keeping the rest of the lobby registered.
 - Workflow — Select the departure, show eligible waitlisted replacements in queue priority order with role compatibility and relevant rating differences, then request private confirmation with a configurable timeout. Recheck eligibility and roster state before applying the accepted substitution.
