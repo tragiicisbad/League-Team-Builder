@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 — cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
+- By — @cxal-dev • PCL-87b7d95b • Claim #249
+- Changed — Explain how much each player risks if only one team gets picks and warn that a late opposing pick can put the full amount at risk. Show refunds, total back and net changes privately. Distinguish a one-coin win from a void. Settlement and auction rules are unchanged.
+- Public — Review your potential win, loss and refund before confirming, then choose My coins for your private receipt.
+- Verified — All 1,026 tests passed with local asyncio and in-process HTTP adapters, including 21 coin tests and 25 command checks. Independent payout checks matched 16,464 previews and 32,928 settled receipts. Live Discord acceptance is pending.
+- Follow-up — cxal-coin-predictions-live-01
+
 ## 2026-12-26 — 70xrightt-stats-boards-01-history — Season history and leaderboard filters
 - By — @cxal-dev
 - Changed — Verified members can browse one finalized Season 1 archive, positive net lane points on Overall and active current streaks by role or Overall. Break ties by games, rating, then player ID. No changes to scoring, public posts, website controls or titles.
