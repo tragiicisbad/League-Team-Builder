@@ -25,6 +25,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 1,015 Python tests including 15 new regressions, 900 Discord component combinations and both website frontend and live-page Node checks passed offline.
 - Follow-up — Check the private menus, rank lookup and archive against a Verified account in Discord. Weekly snapshots remain separate under 70xrightt-stats-boards-01-history-weekly.
 
+## 2026-12-26 — 70xrightt-match-explorer-01 — Match History Explorer
+- By — @cxal-dev
+- Changed — Added a read-only Discord match browser with eligibility checks, player and date filters, archive navigation, team rosters, recorded role assignments and team base changes.
+- Public — Use `!matches` to find a game by season, player or date. Select View to see both teams and the result.
+- Verified — 1,040 offline tests, disposable PostgreSQL checks and 19 preview layouts passed. Live Discord acceptance pending.
+- Follow-up — Verify the new command, search controls, roster navigation and idle timeout in Discord.
+
 ## 2026-12-22 — 70xrightt-lobby-host-01 — Volunteer lobby host
 - By — @70xrightt
 - Changed — First eligible participant claims the existing match card. Save host by match across swaps and refreshes. Exclude test and completed cards.

@@ -7957,6 +7957,13 @@ async def leaderboard3(ctx):
     await leaderboard_page(ctx, page=3)
 
 @bot.command()
+async def matches(ctx, *, player: str = ""):
+    """Browse completed PCL games by season, player and date."""
+    from match_explorer import open_matches
+    await open_matches(ctx, player, match_guild_id())
+
+
+@bot.command()
 async def history(ctx, member: discord.Member = None):
     if member is not None:
         await send_player_match_history(ctx, member)

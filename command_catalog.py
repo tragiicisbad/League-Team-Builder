@@ -52,6 +52,7 @@ def bind(bot):
 profile|View player statistics.||@player
 twitch|Open Twitch settings when PCL Live is enabled.
 history|Browse recent or player matches.||@player
+matches|Find games by player, season or date.||@player
 myhistory|Your match history.|2
 playerhistory|A player's match history.|@player 2
 """)
