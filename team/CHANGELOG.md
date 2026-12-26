@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 - 70xrightt-queue-substitution-01 - Pre-match Open Queue substitutions
+- By - @cxal-dev
+- Changed - Staff can compare lane gaps and rating changes in waitlist order. Earlier players with warnings remain available alongside the first in-range option. A confirmed exception applies only to that lineup. An off-role assignment needs separate player consent.
+- Public - Open Queue substitute invites show your projected matchup and any warning. You can decline to keep your place or volunteer for a specific missing role when offered.
+- Verified - 1,038 offline tests including 23 substitution tests, 200 simulated lineups and eight Discord preview states at two widths. No live Discord or PostgreSQL validation.
+- Follow-up - Review substitution policy for active drafts, captains and finalized rosters separately. Verify permissions, private delivery, recovery and audit on staging.
+
 ## 2026-12-26 — cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
 - By — @cxal-dev • PCL-87b7d95b • Claim #249
 - Changed — Explain how much each player risks if only one team gets picks and warn that a late opposing pick can put the full amount at risk. Show refunds, total back and net changes privately. Distinguish a one-coin win from a void. Settlement and auction rules are unchanged.
@@ -25,12 +32,6 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 1,015 Python tests including 15 new regressions, 900 Discord component combinations and both website frontend and live-page Node checks passed offline.
 - Follow-up — Check the private menus, rank lookup and archive against a Verified account in Discord. Weekly snapshots remain separate under 70xrightt-stats-boards-01-history-weekly.
 
-## 2026-12-26 - 70xrightt-queue-substitution-01 - Pre-match Open Queue substitutions
-- By - @cxal-dev
-- Changed - Staff can compare lane gaps and rating changes in waitlist order. Earlier players with warnings remain available alongside the first in-range option. A confirmed exception applies only to that lineup. An off-role assignment needs separate player consent.
-- Public - Open Queue substitute invites show your projected matchup and any warning. You can decline to keep your place or volunteer for a specific missing role when offered.
-- Verified - 1,038 offline tests including 23 substitution tests, 200 simulated lineups and eight Discord preview states at two widths. No live Discord or PostgreSQL validation.
-- Follow-up - Review substitution policy for active drafts, captains and finalized rosters separately. Verify permissions, private delivery, recovery and audit on staging.
 ## 2026-12-26 — 70xrightt-match-explorer-01 — Match History Explorer
 - By — @cxal-dev
 - Changed — Added a read-only Discord match browser with eligibility checks, player and date filters, archive navigation, team rosters, recorded role assignments and team base changes.
