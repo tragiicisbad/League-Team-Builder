@@ -192,6 +192,7 @@ TRIGGER_GIFS = {
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
 MAX_QUEUE_SIZE = 10
+SUBSTITUTION_SECONDS = 60  # Private pre-match offer, bounded by the ready deadline.
 QUEUE_INACTIVITY_TIMEOUT_SECONDS = 60 * 60
 BASE_RATING_CHANGE = 30
 MIN_RATING_CHANGE = 30
@@ -3656,7 +3657,16 @@ async def start_ready_check(channel):
         import three_roles
         version = signup_sync.version()
         pool = {**player_queue, **waitlist_queue}
-        selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
+        import queue_substitution
+        cap = (queue_substitution.exception_cap(signup_sync.app)
+               if getattr(globals().get("bot"), "substitution_exception", None) else None)
+        if cap is not None:
+            # Only the exact accepted ten may use this exception, never a
+            # different set drawn from the waitlist.
+            selected = tuple(player_queue)
+        else:
+            bot.substitution_exception = None
+            selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
         if (version != signup_sync.version() or ready_check or captain_draft or queue_locked
                 or not bot.is_ready()):
             return
@@ -4403,6 +4413,8 @@ async def on_ready():
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView(volunteer=True))
         bot.add_view(ReadyControls())
+        import queue_substitution
+        bot.add_view(queue_substitution.Reply(signup_sync.app))
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
         bot.add_view(MatchResultView(show_host=True))
@@ -4562,6 +4574,8 @@ def queue_snapshot():
         "other_game": globals().get("other_game"), "game_number": globals().get("game_number", 1),
         "result_votes": result_votes.snapshot(globals()),
         "lobby_hosts": lobby_host.snapshot(globals()),
+        "replacement": getattr(bot, "replacement", None),
+        "substitution_exception": getattr(bot, "substitution_exception", None),
         "revision": globals().get("match_revision", 0), "active_betting_id": globals().get("active_betting_id"),
         "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
@@ -4627,7 +4641,7 @@ async def flush_queue_snapshot():
             panel.wake.set()
 
 
-def save_queue_snapshot():
+def save_queue_snapshot(*, audit=None):
     global last_queue_snapshot
     if not queue_snapshot_restored:
         return
@@ -4635,8 +4649,14 @@ def save_queue_snapshot():
     if payload == last_queue_snapshot:
         return
     with connect() as conn:
-        conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
-                     "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
+        if audit:
+            if conn.execute("UPDATE bot_queue_state SET payload = %s WHERE id = 1 AND payload = %s",
+                            (payload, last_queue_snapshot)).rowcount != 1:
+                raise OSError("Queue snapshot ownership changed")
+            audit(conn)
+        else:
+            conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
+                         "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
     last_queue_snapshot = payload
     if voice := getattr(bot, "voice_service", None):
         voice.checkpoint(globals().get("voice_game"), queue_locked, last_teams_message_id)
@@ -4820,6 +4840,8 @@ async def restore_queue_snapshot():
         last_queue_snapshot = row[0]
         state = json.loads(row[0])
         bot.pending_ready_edits = {item["message"]: item for item in state.get("retired_checks", [])}
+        bot.replacement = state.get("replacement")
+        bot.substitution_exception = state.get("substitution_exception")
         game_number = state.get("game_number", 1)
         match_revision = state.get("revision", 0)
         result_vote_state = state.get("result_votes", {})
@@ -6861,7 +6883,16 @@ async def generate_teams(ctx, drafted=None):
         best_blue = [dict(p) for i,p in enumerate(players) if i in indices]
         best_red = [dict(p) for i,p in enumerate(players) if i not in indices]
     else:
-        plan = await asyncio.to_thread(find_balanced_teams, players)
+        import queue_substitution
+        cap = (queue_substitution.exception_cap(signup_sync.app)
+               if getattr(globals().get("bot"), "substitution_exception", None) else None)
+        if cap is None:
+            plan = await asyncio.to_thread(find_balanced_teams, players)
+        else:
+            import three_roles
+            plan = await asyncio.to_thread(three_roles.balance, players, substitution_cap=cap)
+            if cap != queue_substitution.exception_cap(signup_sync.app):
+                return False
         if not plan or players != list(player_queue.values()) or (not queue_test_mode and
                 (not ready_check or not ready_check.get("passed") or not check_current(ready_check))):
             await ctx.send("Waiting for ten compatible players within the 500 MMR lane limit.")

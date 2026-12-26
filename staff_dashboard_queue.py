@@ -203,6 +203,12 @@ async def queue(page, i):
                 value=f"{draft.turn} picks • {sum(map(len, draft.assignments))}/10 roles • {sum(draft.confirmed)}/2 confirmed")
         await detail.show(j)
 
+    import queue_substitution
+    if queue_substitution.available(a):
+        async def replace(j):
+            check(a, expected)
+            await queue_substitution.picker(page, j)
+        page.button("Replace player", replace, 3)
     page.button("Queue Diagnostics", diagnostics, 3)
     if panel:
         page.button("Repair Ready Check", lambda j: request(j, "Repair Ready Check"), 3)
