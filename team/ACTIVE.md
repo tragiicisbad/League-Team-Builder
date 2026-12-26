@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
+
+## 70xrightt-queue-substitution-01 - Open Queue pre-match substitutions
+- Owner and branch - @cxal-dev on cxal-dev/70xrightt-queue-substitution-01-release
+- Status - In review 2026-12-26
+- Scope - Staff dashboard waitlist offers, consent, ready checks, queue recovery and lane warnings in staff_dashboard_queue.py, queue_substitution.py, bot.py, three_roles.py and substitution tests.
+- Handoff - Before teams only. Keep Captains, posted matches, bids and results separate. Preserve parallel releases and their claims.
