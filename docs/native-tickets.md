@@ -140,6 +140,16 @@ The bot records the moderator and request time, restricts posting and archives t
 
 For isolated acceptance, repeat the close with archive Attach Files denied and then restored. Separately deny Manage Channels on a disposable ticket while leaving the archive usable. After archival, open a replacement ticket, restart the bot and restore deletion permission. Confirm exactly one transcript per part, one deletion event, and that the replacement channel and player records remain intact.
 
+## Archive checks after a departure
+
+Before deleting a departed member's channel, the bot reads every recorded message in the original private archive. It compares the bot author, part number, filename, attachment ID and byte count with the saved references. The bot checks channel identity and membership again after reading the final part. This checks Discord metadata without downloading another copy of the transcript.
+
+If the record is missing, incomplete or changed, the channel stays in place. The private activity log records the failed check once per ticket, even when a previous deletion attempt already failed. Restore access to the original files and let recovery retry. A replacement upload has a new identity. If an original was lost, preserve the channel and escalate for staff review. Never invent references or remove the source manually.
+
+Older staff jobs keep their original full message list and attachment checks. A legacy departure with only the first message ID cannot prove the number of parts and stays on hold. No historical deletion jobs are created.
+
+For isolated acceptance, issue a two-part transcript and deny deletion on a disposable channel. Make the second message temporarily inaccessible, restart and verify the original channel stays present. Re-enable access and verify there is one deletion and no duplicate uploads. Repeat with a returning owner and confirm the channel remains.
+
 ## Storage and retention
 
 With native tickets enabled, startup creates the panel, ticket, transcript staging, profile, source-message, intake, review reason, and departure tables. The existing one-active-ticket constraint continues to apply. The independent `pcl_membership` table stores last confirmed eligibility. Unknown membership is initially eligible, so migration does not hide existing players. `ticket_activity` persists delivery state for staff events. Signup progress is derived from the existing player record. The peak and rating boxes reflect staff approval. A manual exception without qualifying history is labeled separately. The Verified box advances after Discord role confirmation and the database checkpoint.
