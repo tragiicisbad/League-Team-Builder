@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-tickets-cutover-01-archive — Verify native ticket archives before cleanup
-- Owner and branch — @cxal-dev · cxal-dev/70xrightt-tickets-cutover-01-archive
-- Status and last update — In review · 2026-12-26
-- Scope — Multipart archive receipts and safe retries in ticketing.py, ticket tests and configuration notes.
-- Handoff — Protection only. Keep the parent Tickety cutover checklist open. No change to intake or legacy cases.
-
 ## 70xrightt-queue-substitution-01 - Open Queue pre-match substitutions
 - Owner and branch - @cxal-dev on cxal-dev/70xrightt-queue-substitution-01-release
 - Status - In review 2026-12-26

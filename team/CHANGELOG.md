@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 — 70xrightt-tickets-cutover-01-archive — Protect multipart signup archives
+- By — @cxal-dev
+- Changed — Record archive message and attachment references with the original checkpoint. Retain the source on incomplete evidence, recheck every part on retry and report a failed departure check privately. No legacy intake or case migration changes.
+- Public — The bot keeps a departed member's signup channel when it cannot verify the complete archived transcript.
+- Verified — All 1,024 Python tests passed, including nine archive regressions. Disposable PostgreSQL 16.2 checks passed for new and upgraded tables, recovery and transaction rollback. Discord interactions were simulated.
+- Follow-up — 70xrightt-tickets-cutover-01 remains pending staff checks, including live Discord acceptance. Keep Tickety operational.
+
 ## 2026-12-26 — cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
 - By — @cxal-dev • PCL-87b7d95b • Claim #249
 - Changed — Explain how much each player risks if only one team gets picks and warn that a late opposing pick can put the full amount at risk. Show refunds, total back and net changes privately. Distinguish a one-coin win from a void. Settlement and auction rules are unchanged.
