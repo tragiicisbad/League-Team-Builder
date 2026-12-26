@@ -221,11 +221,29 @@ def fill_offer(roster, waiting, uid):
     return (result[3], False) if result and result[3] else None
 
 
-def balance(players):
+def minimum_lane_cap(players):
+    """Smallest possible worst gap across all role-legal assignments of these ten."""
+    edges = pair_edges(players, float("inf"))
+
+    @lru_cache(None)
+    def visit(k, mask):
+        if k == len(edges):
+            return 0
+        return min((max(abs(gap), visit(k + 1, mask | bits))
+                    for bits, _, _, gap in edges[k][1] if not mask & bits),
+                   default=float("inf"))
+
+    cap = visit(0, 0)
+    return None if cap == float("inf") else cap
+
+
+def balance(players, *, substitution_cap=None):
     if len(players) != 10 or len({p["discord_id"] for p in players}) != 10:
         return None
     leaders = set(sorted(range(10), key=lambda i: -players[i]["rating"])[:2])
-    for cap in (400, 500):
+    # Only a reviewed substitution can supply an exception. Keep the normal
+    # limit on match records so swaps and over-cap reporting stay unchanged.
+    for cap in ((substitution_cap,) if substitution_cap is not None else (400, 500)):
         edges = pair_edges(players, cap)
         best = None
         chosen = None
@@ -278,7 +296,7 @@ def balance(players):
             teams = [{}, {}]
             for (r, _), (_, i, j, _) in zip(edges, path):
                 for a in (i, j):
-                    teams[int(a not in blue)][r] = dict(players[a], assigned_role=r, lane_cap=cap)
+                    teams[int(a not in blue)][r] = dict(players[a], assigned_role=r, lane_cap=min(cap, 500))
             return (*[[team[r] for r in ROLES] for team in teams], best[-1],
                     sum(abs(edge[3]) for edge in path), best[1])
     return None

@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 - 70xrightt-queue-substitution-01 - Pre-match Open Queue substitutions
+- By - @cxal-dev
+- Changed - Staff can compare lane gaps and rating changes in waitlist order. Earlier players with warnings remain available alongside the first in-range option. A confirmed exception applies only to that lineup. An off-role assignment needs separate player consent.
+- Public - Open Queue substitute invites show your projected matchup and any warning. You can decline to keep your place or volunteer for a specific missing role when offered.
+- Verified - 1,074 offline tests including 23 substitution tests, 200 simulated lineups and eight Discord preview states at two widths. No live Discord or PostgreSQL validation.
+- Follow-up - Review substitution policy for active drafts, captains and finalized rosters separately. Verify permissions, private delivery, recovery and audit on staging.
+
 ## 2026-12-26 — 70xrightt-tickets-cutover-01-archive — Protect multipart signup archives
 - By — @cxal-dev
 - Changed — Record archive message and attachment references with the original checkpoint. Retain the source on incomplete evidence, recheck every part on retry and report a failed departure check privately. No legacy intake or case migration changes.
