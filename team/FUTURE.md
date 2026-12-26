@@ -196,9 +196,3 @@ PCL Live proposals still under consideration include VODs, multiview, broadcaste
 - Owner — @cxal-dev
 - Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
 - Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.
-
-#### cxal-coin-predictions-acceptance-01 — Validate PCL Coin predictions
-- Status — Planned · PCL-87b7d95b
-- Goal — Verify the new guild wallet views and matched predictions in staging.
-- Done when — Follow docs/coin-predictions.md with two simultaneous games, a rematch, restart, reversal and rejected picks.
-- Notes — Preserve disabled legacy betting and the independent captain auction.
