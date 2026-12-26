@@ -17,6 +17,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Public - Open Queue substitute invites show your projected matchup and any warning. You can decline to keep your place or volunteer for a specific missing role when offered.
 - Verified - 1,038 offline tests including 23 substitution tests, 200 simulated lineups and eight Discord preview states at two widths. No live Discord or PostgreSQL validation.
 - Follow-up - Review substitution policy for active drafts, captains and finalized rosters separately. Verify permissions, private delivery, recovery and audit on staging.
+## 2026-12-26 — 70xrightt-tickets-cutover-01-archive — Protect multipart signup archives
+- By — @cxal-dev
+- Changed — Record archive message and attachment references with the original checkpoint. Retain the source on incomplete evidence, recheck every part on retry and report a failed departure check privately. No legacy intake or case migration changes.
+- Public — The bot keeps a departed member's signup channel when it cannot verify the complete archived transcript.
+- Verified — All 1,024 Python tests passed, including nine archive regressions. Disposable PostgreSQL 16.2 checks passed for new and upgraded tables, recovery and transaction rollback. Discord interactions were simulated.
+- Follow-up — 70xrightt-tickets-cutover-01 remains pending staff checks, including live Discord acceptance. Keep Tickety operational.
 
 ## 2026-12-26 — cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
 - By — @cxal-dev • PCL-87b7d95b • Claim #249

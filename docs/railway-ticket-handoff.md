@@ -23,6 +23,12 @@ League Team Builder runs a Discord bot with a native signup-ticket service and a
 
 Start with [the decision tree](#diagnostic-decision-tree). Find the code in [bot.py](../bot.py), [ticketing.py](../ticketing.py), [signup_sandbox.py](../signup_sandbox.py), [database.py](../database.py), [membership.py](../membership.py), [ticket_activity.py](../ticket_activity.py), and [ticket_intake.py](../ticket_intake.py). Use the [native tickets runbook](native-tickets.md) for full Discord acceptance. Report findings and the smallest proposed correction before applying production changes. Keep all secrets and player information private.
 
+## Archive receipt upgrade
+
+Ticket startup creates `native_ticket_archive_receipts` using existing schema privileges. No new variables, packages or Discord permissions are needed. Each newly archived ticket records the source channel, archive channel, part count and ordered message IDs, attachment IDs and byte counts. These metadata, the first-message reference and removal of staged text commit together. An interrupted write rolls back and recovery can reuse the existing bot uploads.
+
+Check [departure recovery](native-tickets.md#archive-checks-after-a-departure) with an isolated guild and database before rollout. Preserve the table during rollback. Older workers lack the multipart departure check. If rollback is required, pause affected cleanup under staff supervision and reconcile pending departures before an older worker can delete a channel.
+
 ## Season readiness recovery
 
 Startup requires permission to create the additive `rating_sync_recovery` audit table. No new credentials are needed. For unresolved role writes see [private recovery](season-management.md#unfinished-rating-writes). Existing open tickets also support **Set Peak Rank → Retry Discord Sync** when the original snapshot still matches. Check **Tickets → Role sync retry** for active tickets. Use the season panel for closed tickets or confirmed departures.
