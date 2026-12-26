@@ -179,7 +179,7 @@ class Channel:
         if file:
             data = file.fp.read()
             self.uploads.append(data.decode())
-            message.attachments = [SimpleNamespace(filename=file.filename, size=len(data))]
+            message.attachments = [SimpleNamespace(id=uid + 1000000, filename=file.filename, size=len(data))]
             if self.fail_after_upload:
                 self.fail_after_upload = False
                 raise discord.HTTPException(SimpleNamespace(status=500, reason="Unavailable"), "interrupted acknowledgement")
