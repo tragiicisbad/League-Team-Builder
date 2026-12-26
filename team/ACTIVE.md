@@ -17,3 +17,10 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
+
+
+## 70xrightt-nato-vote-01 — Additional voice vote command
+- Owner and branch — @70xrightt · 70xrightt/nato-vote-01
+- Status and last update — In progress · 2026-12-25
+- Scope — Extend the existing voice vote service and persistence for a second fixed participant, command directory, tests and documentation. Preserve Travo recovery and existing statistics; no prediction changes.
+- Handoff — Land board-only claim before implementation; isolate vote state, cooldowns and counts. Consented voice acceptance remains pending.
