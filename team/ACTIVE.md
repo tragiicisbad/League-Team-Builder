@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-queue-substitution-01 - Open Queue pre-match substitutions
-- Owner and branch - @cxal-dev on cxal-dev/70xrightt-queue-substitution-01-release
-- Status - In review 2026-12-26
-- Scope - Staff dashboard waitlist offers, consent, ready checks, queue recovery and lane warnings in staff_dashboard_queue.py, queue_substitution.py, bot.py, three_roles.py and substitution tests.
-- Handoff - Before teams only. Keep Captains, posted matches, bids and results separate. Preserve parallel releases and their claims.
-
 ## 70xrightt-match-explorer-01 — Match History Explorer
 - Owner and branch — @cxal-dev · cxal-dev/70xrightt-match-explorer-01
 - Status and last update — In review · 2026-12-26
