@@ -12,12 +12,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
-## 70xrightt-stats-boards-01-history — Leaderboard history and additional views
-- Owner and branch — @cxal-dev · cxal-dev/70xrightt-stats-boards-01-history
-- Status and last update — In progress · 2026-12-26
-- Scope — Verified Discord Browse Leaderboard. Season 1, current win streaks and overall net lane points. interactive_board.py, leaderboard_post.py, shared archive reads in website_standings.py and season_one.py, tests and team notes.
-- Handoff — Keep public rankings, website behavior and private Wrapped unchanged. Weekly changes await a separate snapshot decision.
-
 ## cxal-coin-predictions-01 — PCL Coin balances and matched predictions
 - Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-01
 - Status and last update — In progress · 2026-12-16

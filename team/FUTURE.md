@@ -40,6 +40,11 @@ The projects below are in delivery order within each priority group. Claim a pro
 ### Medium priority
 
 
+#### 70xrightt-stats-boards-01-history-weekly — Weekly leaderboard movement
+- Status — Decision required after the season and streak browser in 70xrightt-stats-boards-01-history
+- Goal — Agree on the weekly boundary, reliable snapshot source, comparison eligibility and tie rules before showing movement.
+- Done when — Use authoritative snapshots, handle gaps explicitly and preserve membership, private Wrapped data, official standings and title eligibility.
+
 #### 70xrightt-queue-substitution-01 — Player Substitution System
 - Status — Planned
 - Priority — Medium

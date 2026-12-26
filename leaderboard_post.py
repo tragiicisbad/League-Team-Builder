@@ -80,9 +80,13 @@ class Panel(ui.LayoutView):
     async def browse(self, interaction, filters=None):
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            view = await board.Board(interaction.user.id, self.service.scope, filters or board.Filters()).render()
+            view = await board.Board(interaction.user.id, self.service.scope, filters or board.Filters(),
+                                     private=True).render(interaction)
             view.message = await interaction.followup.send(
                 view=view, ephemeral=True, wait=True, allowed_mentions=board.NO_PINGS)
+        except board.Changed:
+            await interaction.followup.send("Check your Verified membership and reopen Browse Leaderboard.",
+                                            ephemeral=True)
         except Exception as exc:
             logging.warning("Private leaderboard unavailable (%s)", type(exc).__name__)
             await interaction.followup.send("Standings unavailable. Try again shortly.", ephemeral=True)

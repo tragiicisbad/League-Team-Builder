@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 — 70xrightt-stats-boards-01-history — Season history and leaderboard filters
+- By — @cxal-dev
+- Changed — Verified members can browse one finalized Season 1 archive, positive net lane points on Overall and active current streaks by role or Overall. Break ties by games, rating, then player ID. No changes to scoring, public posts, website controls or titles.
+- Public — Open Browse Leaderboard in #leaderboard to revisit Season 1, see active win streaks by role or sort Overall by net lane points.
+- Verified — 1,015 Python tests including 15 new regressions, 900 Discord component combinations and both website frontend and live-page Node checks passed offline.
+- Follow-up — Check the private menus, rank lookup and archive against a Verified account in Discord. Weekly snapshots remain separate under 70xrightt-stats-boards-01-history-weekly.
+
 ## 2026-12-22 — 70xrightt-lobby-host-01 — Volunteer lobby host
 - By — @70xrightt
 - Changed — First eligible participant claims the existing match card. Save host by match across swaps and refreshes. Exclude test and completed cards.
