@@ -62,14 +62,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 
 ### Low priority — future consideration
 
-#### 70xrightt-match-explorer-01 — Match History Explorer
-- Status — Proposed
-- Priority — Low
-- Goal — Browse completed PCL matches in a Components V2 card. Show match date, winner, Blue and Red rosters, assigned roles where available and reliable rating changes.
-- Done when — Players can filter by player, season or date, page through matches and move between individual games inside the card. Use authoritative match records and approved recovered identities under existing privacy and historical eligibility rules. Omit missing details without guessing. Baseline browsing requires no external Riot API.
-- Dependencies — Match and season archives, identity recovery and existing player history navigation.
-- Open decisions — Consider `!matches` as an entry point and decide the default season and date range.
-
 #### 70xrightt-tickets-types-01 — Additional specialized ticket categories
 - Status — Deferred
 - Priority — Low
