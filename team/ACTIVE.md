@@ -17,3 +17,9 @@ One heading per claim. Copy the template below outside the code block. Keep your
 - Status and last update — In progress · 2026-12-16
 - Scope — PCL-87b7d95b. Captain wallet views in Discord and web profiles and standings, isolated prediction module, match card and result hooks, tests and docs.
 - Handoff — Preserve queue recovery, rematches, bid rewards and archived standings. Reconcile shared hooks with 70xrightt and Season 1 before integration. No production operations.
+
+## cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
+- Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-acceptance-01
+- Status and last update — In review · 2026-12-26
+- Scope — PCL-87b7d95b. Reviewed prediction panels, previews and private receipts in coin_predictions.py, coin tests and docs/coin-predictions.md.
+- Handoff — Keep payout rules and shared match hooks unchanged. Coordinate team notes with the archive and Match History releases. Live Discord acceptance remains separate.
