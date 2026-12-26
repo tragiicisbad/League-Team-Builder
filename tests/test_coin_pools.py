@@ -76,8 +76,8 @@ class CoinTests(unittest.TestCase):
     def test_house_display(self):
         picks = [(1, "blue", 800)]
         card = panel(1, 100, "open", picks, house=True)
-        self.assertIn("500 vs house", card.fields[0].value)
-        self.assertIn("300 unmatched", card.fields[0].value)
+        self.assertIn("500 at risk", card.fields[0].value)
+        self.assertIn("300 refund", card.fields[0].value)
         self.assertIn("250 coins won", panel(1, 100, "blue", picks, house=True).description)
         self.assertNotIn("house", panel(1, 100, "void", picks, house=True).title.lower())
         self.assertEqual(pools.payouts([], "blue", house=True), {})
