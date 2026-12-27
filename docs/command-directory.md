@@ -122,7 +122,7 @@ Staff can run `!communitystatus`. Admins can use `!communitysetup`, `!communityp
 
 ## PCL-019 voice vote
 
-**!mutetravo** opens a 60-second poll for Verified members sharing Travo's voice channel. The starter must cast a vote separately. Five distinct eligible Yes votes trigger a three-minute server voice mute. Each voter gets one choice. Only the fixed participant is eligible for the mute. Staff or Travo can use **Stop** or **!mutetravo stop** during either phase.
+**!mutetravo** and **!mutenato** each open a 60-second poll for Verified members in the named player's voice channel. The starter must vote separately. Five distinct Yes votes trigger a three-minute server mute. Each player has independent votes, cooldowns and counts. Only staff other than the target can end a poll or mute early with **Stop** or the matching command followed by **stop**.
 
 The bot needs Mute Members in the voice channel and View Audit Log. It refuses an existing server mute. It records intent before applying the mute, checks Discord's audit record before releasing it and retries after a disconnect. Missing audit evidence requires staff review. Do not remove a separate moderation mute. Cooldowns run for 15 minutes from a successful vote and five minutes after an unsuccessful vote.
 
