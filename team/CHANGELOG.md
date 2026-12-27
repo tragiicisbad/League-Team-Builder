@@ -11,6 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-27 — 70xrightt-nato-vote-01 — Fixed voice vote controls
+- By — @70xrightt
+- Public — Use !mutenato in Nato’s voice channel. Five Verified Yes votes in 60 seconds trigger a three-minute mute. Neither Nato nor Travo can cancel their own vote or mute.
+- Changed — Independent polls, recovery, cooldowns and statistics. Other staff retain Stop and the matching stop command.
+- Verified — 12 isolated voice tests passed with simulated dependencies. Full CI and live voice acceptance pending.
+
 ## 2026-12-27 — 70xrightt-queue-substitution-01-captains — Staff restart before Captains match creation
 - By — @cxal-dev · Claim #260
 - Changed — Staff can record a departure and restart from a fresh ready check. Preserve the other nine and waitlist priority. Discard abandoned bids, picks, roles and confirmations. Match creation closes the control.

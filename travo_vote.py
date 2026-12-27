@@ -1,4 +1,4 @@
-"""PCL-019. One fixed participant, one gateway owner and one persistent voting panel."""
+"""PCL-019. One persistent voting panel per fixed participant."""
 import asyncio
 import logging
 import time
@@ -18,8 +18,8 @@ def channel(member):
     return member.voice.channel if member and member.voice else None
 
 
-def eligible(member, room):
-    return bool(member and not member.bot and not store.target(member.id)
+def eligible(member, room, target):
+    return bool(member and not member.bot and not target(member.id)
                 and channel(member) and channel(member).id == room
                 and any(r.name == VERIFIED_ROLE_NAME for r in member.roles))
 
@@ -33,7 +33,7 @@ def allowed(guild, member):
 
 def tally(guild, state):
     votes = [yes for uid, yes in state["votes"].items()
-             if eligible(guild.get_member(int(uid)), state["room"])]
+             if eligible(guild.get_member(int(uid)), state["room"], lambda uid: uid == state["target"])]
     return sum(votes), len(votes) - sum(votes)
 
 
@@ -65,7 +65,7 @@ class Controls(discord.ui.View):
         ):
             if not voting and action != "stop":
                 continue
-            item = discord.ui.Button(label=label, style=style, custom_id=f"pcl:travo:{action}")
+            item = discord.ui.Button(label=label, style=style, custom_id=f"pcl:{service.name.lower()}:{action}")
 
             async def respond(i, choice=action):
                 await i.response.defer(ephemeral=True, thinking=True)
@@ -81,7 +81,9 @@ class Controls(discord.ui.View):
 
 
 class Service:
-    def __init__(self, bot, app):
+    def __init__(self, bot, app, name="Travo"):
+        self.name = name
+        self.target = {"Travo": store.target, "Nato": store.nato_target}[name]
         self.bot, self.app = bot, app
         self.lock = asyncio.Lock()
         self.wake = asyncio.Event()
@@ -94,7 +96,7 @@ class Service:
         self.wake.set()
 
     async def save(self, guild, state):
-        await asyncio.to_thread(store.save, guild.id, state)
+        await asyncio.to_thread(store.save, guild.id, state, self.name)
         self.wake.set()
 
     async def draw(self, guild, state, text, view=None):
@@ -116,19 +118,19 @@ class Service:
         if not guild or guild.id != self.app.match_guild_id():
             return "Use this command in PCL."
         async with self.lock:
-            state = await asyncio.to_thread(store.load, guild.id)
+            state = await asyncio.to_thread(store.load, guild.id, self.name)
             if state.get("phase"):
                 return "A vote or mute is already active."
             if state.get("cooldown", 0) > time.time():
                 return f"The next vote is available <t:{int(state['cooldown'])}:R>."
             room = channel(ctx.author)
-            if not room or not eligible(ctx.author, room.id):
-                return "Join Travo in voice as a Verified member."
-            member = next((m for m in room.members if store.target(m.id)), None)
+            if not room or not eligible(ctx.author, room.id, self.target):
+                return f"Join {self.name} in voice as a Verified member."
+            member = next((m for m in room.members if self.target(m.id)), None)
             if not member or not channel(member) or channel(member).id != room.id:
-                return "You must be in the same voice channel as Travo."
+                return f"You must be in the same voice channel as {self.name}."
             if not allowed(guild, member):
-                return "Travo is already muted or the bot lacks Mute Members or View Audit Log."
+                return f"{self.name} is already muted or the bot lacks Mute Members or View Audit Log."
             state = dict(phase="vote", channel=ctx.channel.id, target=member.id, room=room.id,
                          votes={}, until=time.time() + VOTE)
             msg = await ctx.send(self.question(guild, state), view=Controls(self))
@@ -141,23 +143,23 @@ class Service:
 
     def question(self, guild, state):
         yes, no = tally(guild, state)
-        return ("🔇 **Mute Travo in voice for 3 minutes?**\n"
+        return (f"🔇 **Mute {self.name} in voice for 3 minutes?**\n"
                 f"**{yes}/{QUORUM} Yes** · {no} No · Ends <t:{int(state['until'])}:R>\n"
-                "Verified members in the same voice channel can vote. Staff or Travo can stop it.")
+                "Verified members in the same voice channel can vote. Only staff other than the target can stop it.")
 
     async def act(self, guild, actor, post, choice):
         if not guild or guild.id != self.app.match_guild_id() or actor.bot:
             return "Unavailable here."
         async with self.lock:
-            state = await asyncio.to_thread(store.load, guild.id)
+            state = await asyncio.to_thread(store.load, guild.id, self.name)
             if not state.get("phase") or (post is not None and state["post"] != post):
                 return "This vote has ended."
-            if not store.target(state["target"]):
+            if not self.target(state["target"]):
                 return "Target mismatch. Contact staff."
             member = guild.get_member(state["target"])
             if choice == "stop":
-                if not (store.target(actor.id) or self.app.is_admin_member(actor)):
-                    return "Only staff or Travo can stop this."
+                if actor.id == state["target"] or not self.app.is_admin_member(actor):
+                    return "Only staff other than the target can stop this."
                 if state["phase"] == "vote":
                     return await self.close(guild, state, "Vote canceled.")
                 state["until"] = 0
@@ -165,7 +167,7 @@ class Service:
                 return "Early release requested. Only the bot’s own mute can be removed."
             if state["phase"] != "vote" or time.time() >= state["until"]:
                 return "Voting has closed."
-            if choice not in ("yes", "no") or not eligible(guild.get_member(actor.id), state["room"]):
+            if choice not in ("yes", "no") or not eligible(guild.get_member(actor.id), state["room"], self.target):
                 return "Only Verified members in the original voice channel can vote."
             if not allowed(guild, member) or channel(member).id != state["room"]:
                 return await self.close(guild, state, "Voting conditions changed. No mute applied.")
@@ -200,13 +202,13 @@ class Service:
     async def confirm(self, guild, state):
         state.update(phase="muted", cooldown=state["started"] + PASS_WAIT)
         await self.save(guild, state)
-        text = f"🔇 **5 Yes · Travo muted** until <t:{int(state['until'])}:T>. Staff or Travo can stop it."
+        text = f"🔇 **5 Yes · {self.name} muted** until <t:{int(state['until'])}:T>. Only staff other than the target can stop it."
         await self.draw(guild, state, text, Controls(self, voting=False))
         return text
 
     async def tick(self, guild):
-        state = await asyncio.to_thread(store.load, guild.id)
-        if not state.get("phase") or not store.target(state["target"]):
+        state = await asyncio.to_thread(store.load, guild.id, self.name)
+        if not state.get("phase") or not self.target(state["target"]):
             return None
         member = guild.get_member(state["target"])
         left = state["until"] - time.time()
@@ -233,7 +235,7 @@ class Service:
             # Discord may retain a server mute while disconnected. Retry on reconnect.
             return 60
         if not member.voice.mute:
-            await self.close(guild, state, "Travo is no longer server muted.")
+            await self.close(guild, state, f"{self.name} is no longer server muted.")
             return None
         owned = await ownership(guild, state)
         if owned is None:
@@ -244,7 +246,7 @@ class Service:
             return None
         if channel(member) and member.voice.mute:
             await member.edit(mute=False, reason="End " + reason(state))
-        await self.close(guild, state, "🔊 Travo’s community mute has ended.")
+        await self.close(guild, state, f"🔊 {self.name}’s community mute has ended.")
         return None
 
     async def worker(self):
@@ -267,18 +269,33 @@ def register(bot, app):
     service = Service(bot, app)
     bot.travo_vote = service
 
+    nato = Service(bot, app, "Nato")
+
+    @bot.listen("on_ready")
+    async def start_nato():
+        nato.start()
+
     @bot.listen("on_voice_state_update")
-    async def travo_changed(member, before, after):
-        if store.target(member.id) and member.guild.id == app.match_guild_id():
-            service.wake.set()
+    async def voice_vote_changed(member, before, after):
+        if member.guild.id == app.match_guild_id():
+            for vote in (service, nato):
+                if vote.target(member.id):
+                    vote.wake.set()
+
+    async def dispatch(ctx, action, vote):
+        if action.strip().lower() == "stop":
+            reply = await vote.act(ctx.guild, ctx.author, None, "stop")
+        elif action:
+            reply = f"Use !mute{vote.name.lower()} with no target."
+        else:
+            reply = await vote.begin(ctx)
+        if reply:
+            await ctx.send(reply, delete_after=12)
 
     @bot.command()
     async def mutetravo(ctx, *, action=""):
-        if action.strip().lower() == "stop":
-            reply = await service.act(ctx.guild, ctx.author, None, "stop")
-        elif action:
-            reply = "Use !mutetravo with no target."
-        else:
-            reply = await service.begin(ctx)
-        if reply:
-            await ctx.send(reply, delete_after=12)
+        await dispatch(ctx, action, service)
+
+    @bot.command()
+    async def mutenato(ctx, *, action=""):
+        await dispatch(ctx, action, nato)

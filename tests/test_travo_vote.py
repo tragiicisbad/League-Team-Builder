@@ -25,16 +25,16 @@ class VoiceVote(IsolatedAsyncioTestCase):
         self.bot = Mock()
         self.bot.get_partial_messageable.return_value.get_partial_message.return_value.edit = AsyncMock()
         self.app = NS(match_guild_id=lambda: 42, is_admin_member=lambda m: m.id == 7)
+        self.enterContext(patch.object(vote.store, "target", lambda uid: uid == 8))
         self.svc = vote.Service(self.bot, self.app)
         self.state = {}
         self.clock = 10000000
         self.enterContext(patch.object(vote, "time", NS(time=lambda: self.clock)))
-        self.enterContext(patch.object(vote.store, "target", lambda uid: uid == 8))
         self.enterContext(patch.multiple(vote.store, current=lambda: None,
-                                         load=lambda g: deepcopy(self.state), save=self.save))
+                                         load=lambda g, name: deepcopy(self.state), save=self.save))
         self.audit(99)
 
-    def save(self, guild, state):
+    def save(self, guild, state, name):
         self.state = deepcopy(state)
 
     def audit(self, actor):
@@ -99,9 +99,45 @@ class VoiceVote(IsolatedAsyncioTestCase):
         self.assertEqual(self.state["cooldown"], self.clock + 300)
         self.clock += 301
         await self.svc.begin(self.ctx)
-        await self.cast(8, "stop")
+        self.assertIn("Only staff", await self.cast(8, "stop"))
+        self.assertEqual(self.state["phase"], "vote")
+        await self.cast(7, "stop")
         self.assertNotIn("phase", self.state)
         self.target.edit.assert_not_awaited()
+
+    async def test_no_self_release_even_for_staff(self):
+        await self.pass_vote()
+        self.app.is_admin_member = lambda m: True
+        before = deepcopy(self.state)
+        for post in (100, None):
+            self.assertIn("Only staff", await self.cast(8, "stop", post))
+            self.assertEqual(self.state, before)
+        await self.cast(7, "stop", None)
+        await self.svc.tick(self.guild)
+        self.assertFalse(self.target.edit.await_args.kwargs["mute"])
+
+    async def test_independent_nato_poll_and_staff_target(self):
+        states = {}
+        with patch.multiple(vote.store, nato_target=lambda uid: uid == 7,
+                            load=lambda g, name: deepcopy(states.get(name, {})),
+                            save=lambda g, state, name: states.update({name: deepcopy(state)})):
+            nato = vote.Service(self.bot, self.app, "Nato")
+            await self.svc.begin(self.ctx)
+            self.ctx.send.return_value = NS(id=101)
+            await nato.begin(self.ctx)
+            self.assertIn("Nato", self.ctx.send.await_args.args[0])
+            self.assertEqual(states["Nato"]["target"], 7)
+            self.assertEqual(states["Travo"]["target"], 8)
+            self.assertIn("ended", await nato.act(self.guild, self.members[1], 100, "yes"))
+            for uid in range(1, 6):
+                await nato.act(self.guild, self.members[uid], 101, "yes")
+            self.members[7].edit.assert_awaited_once_with(mute=True, reason="PCL-019 community vote 101")
+            for post in (101, None):
+                self.assertIn("Only staff", await nato.act(self.guild, self.members[7], post, "stop"))
+            self.assertEqual(states["Nato"]["until"], self.clock + 180)
+            self.assertEqual(states["Travo"]["votes"], {})
+            self.target.edit.assert_not_awaited()
+            self.assertEqual(vote.Controls(nato).children[0].custom_id, "pcl:nato:yes")
 
     async def test_existing_mute_and_missing_permissions(self):
         self.target.voice.mute = True
