@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-27 — 70xrightt-stats-boards-01-history-weekly — Weekly leaderboard movement
+- By — @cxal-dev · Claim #258
+- Public — In #leaderboard, choose Browse Leaderboard → Current → Overall → Weekly movement to see your rank and rating changes since Monday. The first comparison needs a Monday snapshot.
+- Changed — Compare the same minimum at both times using a Monday Eastern snapshot. Show green up and red down arrows with direction labels, a blue dot for held rank and separate states for new players and missing history. Preserve scoring, public standings and season archives.
+- Verified — 1,168 Python tests, 13 isolated PostgreSQL 16.2 scenarios and 288 simulated preview layouts passed on the release candidate. No live game used.
+- Follow-up — Verify the private view, custom arrows and first Monday observation in Discord. See docs/weekly-standings.md.
+
 ## 2026-12-27 — 70xrightt-nato-vote-01 — Fixed voice vote controls
 - By — @70xrightt
 - Public — Use !mutenato in Nato’s voice channel. Five Verified Yes votes in 60 seconds trigger a three-minute mute. Neither Nato nor Travo can cancel their own vote or mute.

@@ -18,6 +18,8 @@ from player_relationships import Record, tournament_evidence
 from profile_accounts import approved_profile_urls
 import queue_ranks
 import season_one
+import weekly_board
+import weekly_standings
 from seasonal_title_storage import Changed
 
 ROLES = ("Overall", "Top", "Jungle", "Mid", "ADC", "Support")
@@ -292,14 +294,20 @@ async def page_content(visible, offset=0, filters=Filters()):
 
 
 class Board(ui.LayoutView):
-    def __init__(self, owner, scope, filters, *, private=False):
+    def __init__(self, owner, scope, filters, *, private=False, weekly=None):
         super().__init__(timeout=300)
         if not private and (filters.season != "Current" or filters.sort not in SORTS):
             raise ValueError("Private leaderboard filters require Browse Leaderboard")
         self.owner, self.scope, self.filters = owner, scope, filters
         self.private = private
+        if weekly is not None and not self.can_compare():
+            raise ValueError("Weekly movement requires the private current Overall board")
+        self.weekly = weekly
         self.message = None
         self.lock = asyncio.Lock()
+
+    def can_compare(self):
+        return self.private and self.filters.season == "Current" and self.filters.board == "Overall"
 
     def select(self, field, title, choices):
         current = getattr(self.filters, field)
@@ -346,6 +354,12 @@ class Board(ui.LayoutView):
 
     async def render(self, interaction=None):
         scope = self.checked_scope(interaction)
+        if self.weekly is not None:
+            report = await asyncio.to_thread(weekly_standings.read, scope, self.filters.minimum)
+            self.recheck(scope, interaction)
+            for card in weekly_board.cards(report, self.owner, self.filters.minimum, self.weekly, self.navigate):
+                self.add_item(card)
+            return self
         rows = await asyncio.to_thread(read_rows, scope, self.filters)
         count = len(rows) if rows is not None else 0
         pages = max(1, math.ceil(count / PAGE))
@@ -374,7 +388,10 @@ class Board(ui.LayoutView):
                         f"\n-# Consecutive {f.board} wins only. Other lanes leave this streak intact.")
         elif f.sort == NET:
             caption += "\n-# Points won minus points lost across all roles. Only positive totals appear."
-        footer = "-# Only you can see your rank lookup."
+        footer = ui.TextDisplay("-# Only you can see your rank lookup.")
+        if self.can_compare():
+            footer = ui.ActionRow(weekly_board.link("Weekly movement", self.navigate, weekly_board.Page(),
+                                                    emoji="📈"))
         controls = [self.select("season", "Season", SEASONS)] if self.private else []
         container = ui.Container(
             ui.TextDisplay(title),
@@ -387,7 +404,7 @@ class Board(ui.LayoutView):
                          self.button("Next", disabled=f.page == pages),
                          self.button("Find My Rank", style=discord.ButtonStyle.primary),
                          self.button("Refresh")),
-            ui.TextDisplay(footer), accent_colour=0x19C6B2)
+            footer, accent_colour=0x19C6B2)
         self.add_item(container)
         return self
 
@@ -406,17 +423,22 @@ class Board(ui.LayoutView):
         await interaction.followup.send(result, ephemeral=True, allowed_mentions=NO_PINGS)
 
     async def change(self, interaction, step=0, **updates):
+        filters = self.filters.changed(**updates) if updates else replace(
+            self.filters, page=self.filters.page + step)
+        await self.navigate(interaction, None, filters=filters)
+
+    async def navigate(self, interaction, weekly, *, filters=None):
         if interaction.user.id != self.owner:
             return await interaction.response.send_message(
+                "Open Browse Leaderboard for your own controls." if self.private else
                 "Use !leaderboard for your own controls.", ephemeral=True)
         await interaction.response.defer()
         async with self.lock:
             if self.is_finished():
                 return await interaction.followup.send("Board changed. Use the latest controls.", ephemeral=True)
-            filters = self.filters.changed(**updates) if updates else replace(
-                self.filters, page=self.filters.page + step)
             try:
-                new = await Board(self.owner, self.scope, filters, private=self.private).render(interaction)
+                new = await Board(self.owner, self.scope, filters or self.filters,
+                                  private=self.private, weekly=weekly).render(interaction)
                 if self.is_finished():
                     return
                 new.message = await interaction.edit_original_response(view=new, allowed_mentions=NO_PINGS)
