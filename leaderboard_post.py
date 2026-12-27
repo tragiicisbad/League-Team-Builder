@@ -10,6 +10,7 @@ from discord import ui
 import database
 import interactive_board as board
 import pcl_ui
+import weekly_standings
 
 CHANNEL = "leaderboard"
 MARKER = "PCL managed leaderboard v1"
@@ -183,19 +184,39 @@ class Publisher:
                 # Avoid exposing player data or failed Discord payloads in logs.
                 logging.warning("PCL #leaderboard refresh deferred (%s)", type(exc).__name__)
 
+    async def capture_week(self, conn, scope):
+        # Only the event loop reads Discord. The database worker rechecks
+        # the roster immediately before committing this week's snapshot.
+        loop = asyncio.get_running_loop()
+
+        async def check_members():
+            return self.scope() == scope
+
+        def still_current():
+            return asyncio.run_coroutine_threadsafe(check_members(), loop).result(timeout=3)
+
+        try:
+            await asyncio.to_thread(weekly_standings.capture_if_due, conn, scope,
+                                    still_current=still_current)
+        except Exception as exc:
+            logging.warning("Weekly standings capture unavailable (%s)", type(exc).__name__)
+
     async def update(self, force=False):
         async with self.lock:
             guild = self.bot.get_guild(self.guild_id)
             if guild is None:
                 self.result |= force
                 return
-            scope = self.scope()  # Require a complete verified membership snapshot.
+            self.scope()  # Fail closed before trying to publish.
             guard = publication(guild.id)
             conn = await asyncio.to_thread(guard.__enter__)
             try:
                 if conn is None:
                     self.result |= force
                     return
+                if weekly_standings.due():
+                    await self.capture_week(conn, self.scope())
+                scope = self.scope()
                 rows = await asyncio.to_thread(board.read_rows, scope, board.Filters())
                 content = (await board.page_content(rows[:board.PAGE]) if rows else
                            "No eligible players yet. Play five rated games to qualify.")
@@ -205,6 +226,9 @@ class Publisher:
                     raise ConfigurationError("Check #leaderboard permissions")
                 saved = await asyncio.to_thread(previous, conn, guild.id)
                 post = await recover(channel, saved, self.bot.user.id)
+                if scope != self.scope():
+                    self.result |= force
+                    return
                 view = Panel(self, content, int(time.time()))
                 if post is None:
                     post = await channel.send(view=view, allowed_mentions=board.NO_PINGS)
