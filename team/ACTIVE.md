@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-queue-substitution-01-captains — Staff reset before Captains match creation
+- Owner and branch — @cxal-dev · cxal-dev/70xrightt-queue-substitution-01-captains
+- Status and last update — In review · 2026-12-26
+- Scope — Captains follow-up to 70xrightt-queue-substitution-01. Staff departure controls, queue priority, readiness and draft invalidation in bot.py, staff_dashboard_queue.py and draft_departure modules with tests and docs.
+- Handoff — Keep the Open Queue pilot, format vote, pick-history capture and weekly movement separate. No post-creation roster changes or remakes.
+
 ## 70xrightt-stats-boards-01-history-weekly — Weekly leaderboard movement
 - Owner and branch — @cxal-dev · cxal-dev/70xrightt-stats-boards-01-history-weekly
 - Status and last update — In progress · 2026-12-26
