@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-26 — cxal-draft-balance-01 — Pre-draft Discord format vote
+- By — @cxal-dev · Claim #257
+- Changed — Compare the projected gap with an eligible Open Queue lineup before priority is revealed. The current game changes only after six Yes votes and explicit captain or staff confirmation. Preserve the Captains waitlist and any other game.
+- Public — Before first pick, a large projected gap can trigger a private ballot for the ten ready players. Compare both Open Queue teams and roles. A tie keeps Captains Draft.
+- Verified — 1,104 offline tests passed, including 21 projection and format vote tests, 23 Open Queue substitution tests and 25 command directory tests. Live acceptance pending.
+- Follow-up — cxal-draft-balance-live-01
+
 ## 2026-12-26 - 70xrightt-queue-substitution-01 - Pre-match Open Queue substitutions
 - By - @cxal-dev
 - Changed - Staff can compare lane gaps and rating changes in waitlist order. Earlier players with warnings remain available alongside the first in-range option. A confirmed exception applies only to that lineup. An off-role assignment needs separate player consent.

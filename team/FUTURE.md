@@ -91,6 +91,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 
 ### Captains Draft
 
+#### cxal-draft-balance-live-01 — Verify the pre-draft format vote in staging
+- Status — Pending live acceptance
+- Goal — Check Discord rendering, voter privacy, confirmation timeout, recovery and the game record with isolated staging accounts and PostgreSQL.
+- Done when — A tie retains the same draft and a confirmed switch uses the displayed teams without a captain charge or waitlist mode change. Follow docs/draft-format-vote.md.
+
 #### cxal-auction-acceptance-01 — Verify captain bidding in live Discord
 - Status — Live acceptance
 - Goal — Check [auction behavior](../docs/captain-auction.md) on the PCL bot, including balance, shared game isolation and leader notifications.
