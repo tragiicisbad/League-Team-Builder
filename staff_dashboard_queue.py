@@ -67,6 +67,9 @@ async def queue(page, i):
     if ready:
         page.embed.add_field(name=f"Confirmed {len(confirmed)}/10", value=mentions(confirmed))
         page.embed.add_field(name="Waiting for", value=mentions(uid for uid in a.player_queue if uid not in confirmed))
+    if panel and a.active_queue_type == "captains":
+        import draft_departure_ui
+        draft_departure_ui.add(page)
 
     async def apply(j, action, value=None):
         if action in ("Refresh Draft Controls", "Resume Interrupted Draft"):

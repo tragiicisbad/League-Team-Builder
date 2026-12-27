@@ -166,7 +166,8 @@ def admission_status(uid):
 
 
 def in_active_game(uid):
-    return (queue_commands.in_game(globals().get("other_game"), uid)
+    from draft_departure import protected
+    return (protected(globals(), uid) or queue_commands.in_game(globals().get("other_game"), uid)
             or (queue_locked and any(p["discord_id"] == uid for p in last_blue_team + last_red_team)))
 
 
@@ -1004,6 +1005,10 @@ def refresh_player_in_queues(discord_id):
     if discord_id in waitlist_queue:
         waitlist_queue[discord_id] = adjusted_player
 
+    from draft_departure import waiting_for_sub
+    if waiting_for_sub(globals()):
+        refill_active_queue_from_waitlist()
+
 
 # Short-lived runtime state. These values reset when the bot restarts.
 queue_message_id = None
@@ -1531,6 +1536,12 @@ def place_queue_player(user_id, player):
         waitlist_queue[user_id] = player
         return "waitlist_locked"
 
+    from draft_departure import waiting_for_sub
+    if waiting_for_sub(globals()):
+        waitlist_queue[user_id] = player
+        refill_active_queue_from_waitlist()
+        return "active" if user_id in player_queue else "waitlist"
+
     if waitlist_queue and len(player_queue) < MAX_QUEUE_SIZE:
         refill_active_queue_from_waitlist()
     if len(player_queue) < MAX_QUEUE_SIZE:
@@ -1563,6 +1574,7 @@ async def send_embed(ctx, title, description, color):
 
 # Queue message builders and queue-post lifecycle.
 def build_queue_embed(ranks=None):
+    from draft_departure import waiting_for_sub
     size = len(player_queue)
     state = "Locked • Waitlist open" if queue_locked else (
         "Ready check • Waitlist open" if ready_check else
@@ -1577,7 +1589,9 @@ def build_queue_embed(ranks=None):
     embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game #{globals().get('game_number', 1)}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
-    if coverage_blocked():
+    if waiting_for_sub(globals()):
+        embed.description += "\n**9 places held** · Waiting for a player who can complete both lineups."
+    elif coverage_blocked():
         embed.description += ("\n**Waiting for a valid lineup** · Everyone keeps priority. "
                               + ("More players can join, or volunteer with Emergency Fill for +20 coins."
                                  if active_queue_type == "captains" else
@@ -1693,6 +1707,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
 
     player_queue.clear()
     waitlist_queue.clear()
+    bot.draft_priority = None
     active_queue_type = "open"
     queue_locked = False
     last_blue_team = []
@@ -3582,6 +3597,9 @@ class ReadyControls(discord.ui.View):
                 elif accept:
                     if await confirm_ready(check, uid, received=received):
                         text = "✅ Ready confirmed."
+                elif check["players"] == check["confirmed"] and check["mode"] == "captains":
+                    from draft_departure import ASK_STAFF
+                    text = ASK_STAFF
                 else:
                     await website_leave_queue(uid)
                     text = "You left the queue. The remaining players keep their positions."
@@ -3848,7 +3866,11 @@ async def finish_ready_check(check, channel):
         def evaluate():
             if not all(promotion_eligible(uid, p) for uid, p in roster.items()):
                 raise ValueError("Eligibility changed")
-            return recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
+            result = recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
+            if check["mode"] == "captains" and getattr(bot, "draft_priority", None):
+                from draft_departure import keep_priority
+                return keep_priority(result, bot.draft_priority, check["game_number"])
+            return result
 
         # JOIN/LEAVE can change the waitlist during database lookups. Recompute
         # promotions against the new order without restarting all ten players.
@@ -4654,6 +4676,7 @@ def queue_snapshot():
         "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
         "players": player_queue, "waitlist": waitlist_queue,
+        "draft_priority": getattr(bot, "draft_priority", None) if active_queue_type == "captains" and not queue_locked else None,
         "draft": captain_draft.saved if captain_draft and not queue_locked else None,
         "retired_checks": list(getattr(bot, "pending_ready_edits", {}).values()),
         "ready": None if captain_draft or (ready_check or {}).get("passed") else recovery.checkpoint(ready_check),
@@ -4926,6 +4949,7 @@ async def restore_queue_snapshot():
         if other_game:
             other_game["players"] = {int(uid): player for uid, player in other_game["players"].items()}
         active_queue_type = state.get("queue_type", "open")
+        bot.draft_priority = state.get("draft_priority")
         queue_test_mode = state.get("test_mode", False)
         player_queue = {int(uid): player for uid, player in state["players"].items()}
         waitlist_queue = {int(uid): player for uid, player in state["waitlist"].items()}
@@ -5188,10 +5212,13 @@ async def website_queue_ready(discord_id, check_id):
 
 async def website_leave_queue(discord_id):
     from aiohttp import web
+    from draft_departure import ASK_STAFF, protected
     if not bot.is_ready():
         raise web.HTTPServiceUnavailable(text="Discord bot is reconnecting.")
     if discord_id in player_queue and queue_locked:
         raise web.HTTPConflict(text="The game has started. You cannot leave this lineup.")
+    if protected(globals(), discord_id):
+        raise web.HTTPConflict(text=ASK_STAFF)
     changed = False
     if discord_id in player_queue:
         del player_queue[discord_id]
@@ -5775,6 +5802,9 @@ def refill_active_queue_from_waitlist():
     """
     Promotes waitlisted players until the active queue is full again.
     """
+    import draft_departure
+    if draft_departure.waiting_for_sub(globals()):
+        return draft_departure.refill(player_queue, waitlist_queue, promotion_eligible, bot.draft_priority)
     result = recovery.recover(player_queue, waitlist_queue, player_queue, promotion_eligible)
     player_queue.update(result.players)
     waitlist_queue.clear()
@@ -6951,6 +6981,10 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
         if drafted is not captain_draft or set(player_queue) != set(drafted.roster):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
+        if (not queue_test_mode and globals().get("membership_monitor") is not None
+                and any(queued_return(uid) for uid in player_queue)):
+            await ctx.send("A player is unavailable. Ask staff to review the roster before confirming.")
+            return False
         import three_roles
         if (not all(len(x) == 5 for x in drafted.assignments)
                 or not three_roles.possible(player_queue, drafted.teams, drafted.assignments)):
@@ -8124,8 +8158,9 @@ membership_monitor = None
 
 
 async def refresh_membership_boards(guild):
+    from draft_departure import protected
     for uid in list(waitlist_queue) + ([] if queue_locked else list(player_queue)):
-        if awaiting_return(uid):
+        if not protected(globals(), uid) and awaiting_return(uid):
             await website_leave_queue(uid)
     winrates_updated = await update_winrate_channel(guild)
     if season_standings_board is not None:
