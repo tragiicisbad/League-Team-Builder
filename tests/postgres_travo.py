@@ -30,6 +30,12 @@ def exercise():
     store.save(43, dict(state, post=114))
     store.save(42, {"cooldown": 123})
     assert "1 today · 2 this week · 2 this season · 3 all-time" in store.summary(42, now)
+    assert not store.load(42, "Nato")
+    for _ in range(2):
+        store.save(42, dict(state, post=115), "Nato")
+    assert store.load(42, "Nato")["post"] == 115
+    assert store.load(42) == {"cooldown": 123}
+    assert "Nato vote mutes** · 1 today · 1 this week · 1 this season · 1 all-time" in store.summary(42, now)
     with database.connect() as db, patch.object(store, "target", lambda uid: uid == 8):
         assert store.personal(db, 42, sid, 8) == 2
         assert store.personal(db, 42, sid, 9) is None
