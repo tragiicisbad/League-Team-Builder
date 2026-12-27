@@ -41,14 +41,15 @@ The projects below are in delivery order within each priority group. Claim a pro
 
 
 #### 70xrightt-queue-substitution-01 — Player Substitution System
-- Status - Live acceptance for pre-team Open Queue only. Captains Draft and already-posted teams remain separate decisions.
+- Status - Live acceptance for pre-team Open Queue and staff-confirmed pre-match Captains restarts.
+- Captains - In isolated Discord and PostgreSQL, verify staff permissions, waitlist order, a fresh ten-player check, canceled bids and ballots, stale controls, audit rollback and restart recovery. Recheck clean pick history when the tracker lands.
 - Acceptance - Verify the staff picker, private consent, ready restart, role warning and audit persistence in isolated Discord and PostgreSQL staging. Check that other queues retain their existing limits.
 - Priority — Medium
 - Goal — Let staff replace a departing player **before the match begins** from **Staff Dashboard → Queue & Matches** while keeping the rest of the lobby registered.
 - Workflow — Select the departure, show eligible waitlisted replacements in queue priority order with role compatibility and relevant rating differences, then request private confirmation with a configurable timeout. Recheck eligibility and roster state before applying the accepted substitution.
 - Done when — Authorized changes update team assignments, supported draft or roster state, existing team announcements and temporary voice permissions. Remove obsolete access and audit each substitution. Prevent duplicate participants, incorrect rating attribution and unnecessary resets. Recover safely from declines, expired offers and restarts while preserving valid offers and eligible participants.
 - Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
-- Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
+- Open decisions — Keep post-creation remakes, tournament lobby changes and any changes to replacement or timeout policy separate.
 
 #### cxal-dev-hour-acceptance-01 — Dev Hour isolated Discord acceptance
 - Status — Live acceptance
