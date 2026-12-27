@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-27 — 70xrightt-queue-substitution-01-captains — Staff restart before Captains match creation
+- By — @cxal-dev · Claim #260
+- Changed — Staff can record a departure and restart from a fresh ready check. Preserve the other nine and waitlist priority. Discard abandoned bids, picks, roles and confirmations. Match creation closes the control.
+- Public — If you have to leave during Captains Draft, contact staff. Once a replacement joins, all ten ready up and draft again from the beginning.
+- Verified — 1,135 offline tests passed against the format vote release, including 100 focused checks. Four additional pick-history simulations passed. No live Discord or PostgreSQL acceptance.
+- Follow-up — 70xrightt-queue-substitution-01 for staging. Keep post-creation remakes separate.
+
 ## 2026-12-26 — cxal-draft-balance-01 — Pre-draft Discord format vote
 - By — @cxal-dev · Claim #257
 - Changed — Compare the projected gap with an eligible Open Queue lineup before priority is revealed. The current game changes only after six Yes votes and explicit captain or staff confirmation. Preserve the Captains waitlist and any other game.
