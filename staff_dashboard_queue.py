@@ -67,6 +67,9 @@ async def queue(page, i):
     if ready:
         page.embed.add_field(name=f"Confirmed {len(confirmed)}/10", value=mentions(confirmed))
         page.embed.add_field(name="Waiting for", value=mentions(uid for uid in a.player_queue if uid not in confirmed))
+    if panel and a.active_queue_type == "captains":
+        import draft_departure_ui
+        draft_departure_ui.add(page)
 
     async def apply(j, action, value=None):
         if action in ("Refresh Draft Controls", "Resume Interrupted Draft"):
@@ -203,6 +206,12 @@ async def queue(page, i):
                 value=f"{draft.turn} picks • {sum(map(len, draft.assignments))}/10 roles • {sum(draft.confirmed)}/2 confirmed")
         await detail.show(j)
 
+    import queue_substitution
+    if queue_substitution.available(a):
+        async def replace(j):
+            check(a, expected)
+            await queue_substitution.picker(page, j)
+        page.button("Replace player", replace, 3)
     page.button("Queue Diagnostics", diagnostics, 3)
     if panel:
         page.button("Repair Ready Check", lambda j: request(j, "Repair Ready Check"), 3)

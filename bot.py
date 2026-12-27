@@ -166,7 +166,8 @@ def admission_status(uid):
 
 
 def in_active_game(uid):
-    return (queue_commands.in_game(globals().get("other_game"), uid)
+    from draft_departure import protected
+    return (protected(globals(), uid) or queue_commands.in_game(globals().get("other_game"), uid)
             or (queue_locked and any(p["discord_id"] == uid for p in last_blue_team + last_red_team)))
 
 
@@ -192,6 +193,7 @@ TRIGGER_GIFS = {
     "bot dont lie": "https://tenor.com/view/patrick-patrick-star-jolly-happy-rainbow-and-sunshine-gif-11154688262827409004"
 }
 MAX_QUEUE_SIZE = 10
+SUBSTITUTION_SECONDS = 60  # Private pre-match offer, bounded by the ready deadline.
 QUEUE_INACTIVITY_TIMEOUT_SECONDS = 60 * 60
 BASE_RATING_CHANGE = 30
 MIN_RATING_CHANGE = 30
@@ -1003,6 +1005,10 @@ def refresh_player_in_queues(discord_id):
     if discord_id in waitlist_queue:
         waitlist_queue[discord_id] = adjusted_player
 
+    from draft_departure import waiting_for_sub
+    if waiting_for_sub(globals()):
+        refill_active_queue_from_waitlist()
+
 
 # Short-lived runtime state. These values reset when the bot restarts.
 queue_message_id = None
@@ -1390,6 +1396,9 @@ async def finish_match(guild, embed, *, rollback=None, other=None):
         if not queue_message_id or (queue_locked and last_teams_message_id):
             await ensure_queue_launcher(repost=True)
         return
+    if waitlist_queue:
+        from draft_vote import waitlist_mode
+        active_queue_type = waitlist_mode(active_queue_type, last_blue_team)
     clear_completed_game_players()
     promoted = refill_active_queue_from_waitlist()
     if promoted:
@@ -1527,6 +1536,12 @@ def place_queue_player(user_id, player):
         waitlist_queue[user_id] = player
         return "waitlist_locked"
 
+    from draft_departure import waiting_for_sub
+    if waiting_for_sub(globals()):
+        waitlist_queue[user_id] = player
+        refill_active_queue_from_waitlist()
+        return "active" if user_id in player_queue else "waitlist"
+
     if waitlist_queue and len(player_queue) < MAX_QUEUE_SIZE:
         refill_active_queue_from_waitlist()
     if len(player_queue) < MAX_QUEUE_SIZE:
@@ -1559,17 +1574,24 @@ async def send_embed(ctx, title, description, color):
 
 # Queue message builders and queue-post lifecycle.
 def build_queue_embed(ranks=None):
+    from draft_departure import waiting_for_sub
     size = len(player_queue)
     state = "Locked • Waitlist open" if queue_locked else (
         "Ready check • Waitlist open" if ready_check else
         "Waitlist open" if size == MAX_QUEUE_SIZE else "Registration open")
     expiry = queue_expiration_text()
+    if queue_locked:
+        from draft_vote import waitlist_mode
+        if waitlist_mode(active_queue_type, globals().get("last_blue_team", [])) != active_queue_type:
+            state += " · Waitlist stays in Captains Draft"
     if expiry:
         state += f" • Closes {expiry}"
     embed = discord.Embed(title=f"PCL | {QUEUE_TYPES[active_queue_type]} • Game #{globals().get('game_number', 1)}",
         description=f"**{state}**\n{pcl_ui.progress(size, MAX_QUEUE_SIZE)}  {size}/{MAX_QUEUE_SIZE} registered",
         colour=queue_color())
-    if coverage_blocked():
+    if waiting_for_sub(globals()):
+        embed.description += "\n**9 places held** · Waiting for a player who can complete both lineups."
+    elif coverage_blocked():
         embed.description += ("\n**Waiting for a valid lineup** · Everyone keeps priority. "
                               + ("More players can join, or volunteer with Emergency Fill for +20 coins."
                                  if active_queue_type == "captains" else
@@ -1685,6 +1707,7 @@ async def clear_5v5_queue_state_unlocked(refund_reason="Queue was cleared."):
 
     player_queue.clear()
     waitlist_queue.clear()
+    bot.draft_priority = None
     active_queue_type = "open"
     queue_locked = False
     last_blue_team = []
@@ -2209,6 +2232,8 @@ class CaptainDraftView(pcl_ui.View):
         self.saved = None
         self.auction = None
         self.auction_task = None
+        self.format_vote = None
+        self.vote_timer = None
         self.interrupted = False
         self.editors = {}
         self.role_controls = ()
@@ -2296,7 +2321,8 @@ class CaptainDraftView(pcl_ui.View):
         revision = self.revision
         fields = ("captains", "teams", "excused", "assignments", "confirmed", "order", "turn",
                   "priority_captain", "first_pick_captain", "started", "invalid_ratings",
-                  "rating_lookup_failed", "eligibility_order", "participation", "fallback_pair", "auction")
+                  "rating_lookup_failed", "eligibility_order", "participation", "fallback_pair", "auction",
+                  "format_vote")
         previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
         previous["roster"] = self.roster.copy()
         try:
@@ -2408,8 +2434,10 @@ class CaptainDraftView(pcl_ui.View):
                 self.sync_role_controls()
             else:
                 self.refresh_controls()
+            mentions = (discord.AllowedMentions.none() if self.format_vote else
+                        discord.AllowedMentions(users=True, roles=False, everyone=False))
             payload = pcl_ui.card(split=True, content=content, embed=embed, view=self, edit=True,
-                                  allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+                                  allowed_mentions=mentions)
             if interaction is not None and private is None and not public:
                 await interaction.edit_original_response(**payload)
             else:
@@ -2549,6 +2577,9 @@ class CaptainDraftView(pcl_ui.View):
 
     def refresh_controls(self):
         self.clear_items()
+        if self.format_vote:
+            import draft_vote
+            return draft_vote.controls(self)
         if self.auction and not self.auction["closed"]:
             import captain_auction as auction
             return auction.controls(self)
@@ -2687,9 +2718,58 @@ class CaptainDraftView(pcl_ui.View):
             if self.draw is None or self.draw[0] != tuple(self.captains):
                 self.draw = (tuple(self.captains), random.choice(self.captains))
             self.priority_captain = self.draw[1]
+            if self.guaranteed() and not queue_test_mode:
+                import draft_vote
+                # Save the ordinary priority draw, never an in-flight vote. If
+                # interrupted, recovery resumes Captains without a second draw.
+                self.format_vote = await draft_vote.prepare(
+                    self, player_queue, queue_message_id, globals().get("game_number", 1))
+                if self.format_vote and self.vote_current():
+                    await self.publish(interaction, None)
+                    self.vote_timer = asyncio.create_task(draft_vote.expire(self))
+                    return
+                self.format_vote = None
             await self.publish(interaction, f'{self.draft_label(self.priority_captain)}, you won the draw. Choose first pick or a side.')
 
         self.bind(self, start, begin)
+
+    def vote_current(self):
+        return (self.format_vote is not None and self.auction_current() and not queue_test_mode
+                and active_queue_type == "captains" and not self.interrupted
+                and self.format_vote.matches(self, player_queue, queue_message_id,
+                                             globals().get("game_number", 1)))
+
+    async def confirm_open_queue(self, interaction):
+        import draft_vote
+        from types import SimpleNamespace
+        vote = self.format_vote
+        if interaction.user.id not in vote.captains and not is_admin_member(interaction.user):
+            return await interaction.followup.send("Either captain or staff must confirm.", ephemeral=True)
+        async with team_generation_lock:
+            if not self.auction_current() or self.is_finished():
+                return
+            if not self.vote_current() or draft_vote.time() >= vote.deadline:
+                return await draft_vote.advance(self, interaction)
+            if not vote.passed or vote.yes < draft_vote.NEEDED:
+                return
+            ctx = SimpleNamespace(send=self.channel.send, channel=self.channel, guild=self.channel.guild)
+            vote.confirming = True
+            try:
+                await generate_teams(ctx, open_vote=self)
+            finally:
+                vote.confirming = False
+        if not self.completed:
+            if self.auction_current():
+                return await draft_vote.resume(self, interaction, "Open Queue setup failed.")
+            return
+        await interaction.edit_original_response(**pcl_ui.card(
+            content=f"**Open Queue confirmed · Game #{vote.game}**\n{vote.tally} · "
+                    f"{vote.offer.open_gap:,} MMR gap. See the teams post.", edit=True))
+
+    def stop(self):
+        if self.vote_timer and not self.vote_timer.done():
+            self.vote_timer.cancel()
+        super().stop()
 
     def add_priority_controls(self):
         choosing_priority = self.first_pick_captain is None
@@ -2734,6 +2814,9 @@ class CaptainDraftView(pcl_ui.View):
         return True
 
     async def embed(self):
+        if self.format_vote:
+            import draft_vote
+            return draft_vote.panel(self, role_emoji)
         if self.auction and not self.auction["closed"]:
             import captain_auction as auction
             return auction.panel(self)
@@ -2996,8 +3079,11 @@ def rotate_signup(panel_id, channel_id, mode, number):
     global active_betting_id, voice_game, last_teams_embed_description, history_problem
 
     # Waitlist joins can arrive while Discord publishes the new panel.
-    if waitlist_queue and mode != active_queue_type:
-        raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[active_queue_type]}.")
+    if waitlist_queue:
+        from draft_vote import waitlist_mode
+        expected = waitlist_mode(active_queue_type, last_blue_team)
+        if mode != expected:
+            raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[expected]}.")
     waiting = recovery.recover({}, waitlist_queue, (),
                                lambda uid, player: uid not in player_queue and promotion_eligible(uid, player))
     previous = queue_snapshot()
@@ -3057,8 +3143,11 @@ async def open_second_queue(channel, queue_type):
         raise ValueError("Finish the current ready check and draft before opening another queue.")
     if riot.pending_game():
         raise ValueError("Finish the pending Riot tournament game before opening another queue.")
-    if waitlist_queue and queue_type != active_queue_type:
-        raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[active_queue_type]}.")
+    if waitlist_queue:
+        from draft_vote import waitlist_mode
+        expected = waitlist_mode(active_queue_type, last_blue_team)
+        if queue_type != expected:
+            raise ValueError(f"Keep the waitlist in order by choosing {QUEUE_TYPES[expected]}.")
     if not await sync_history(channel.guild):
         raise ValueError("Repair the current match in #match-history before starting another queue.")
     async with queue_creation_lock:
@@ -3151,6 +3240,7 @@ async def ensure_queue_launcher(repost=False):
 
 
 async def publish_launcher(repost):
+    from draft_vote import waitlist_mode
     guild = bot.get_guild(membership_guild_id() or 1515283503657259108)
     if guild is None:
         return
@@ -3162,7 +3252,7 @@ async def publish_launcher(repost):
         row = conn.execute("SELECT message_id FROM queue_launcher WHERE channel_id=%s",(channel.id,)).fetchone()
     embed = discord.Embed(title="PCL | Custom Games", colour=pcl_ui.TEAL,
         description="Up to two games can run at once. Once teams are posted, open the next signup here."
-                    + (f"\nPlayers are waiting for **{QUEUE_TYPES[active_queue_type]}**. Choose that mode to keep their spots."
+                    + (f"\nPlayers are waiting for **{QUEUE_TYPES[waitlist_mode(active_queue_type, last_blue_team)]}**. Choose that mode to keep their spots."
                        if queue_locked and waitlist_queue else ""))
     actions = {}
     for key, details in (("open", "All ranks welcome."), ("emerald", "PCL rating below Diamond IV."), ("diamond", "PCL rating Diamond IV or higher."), ("mayram", "Balanced teams without lanes. No lane-rating changes."), ("captains", "Random captains by PCL rank: 1/2, 3/4, 5/6, 7/8 or 9/10. Pairs must be within 400 PCL and allow both teams to cover every role. First pick or side is drawn separately.")):
@@ -3507,6 +3597,9 @@ class ReadyControls(discord.ui.View):
                 elif accept:
                     if await confirm_ready(check, uid, received=received):
                         text = "✅ Ready confirmed."
+                elif check["players"] == check["confirmed"] and check["mode"] == "captains":
+                    from draft_departure import ASK_STAFF
+                    text = ASK_STAFF
                 else:
                     await website_leave_queue(uid)
                     text = "You left the queue. The remaining players keep their positions."
@@ -3656,7 +3749,16 @@ async def start_ready_check(channel):
         import three_roles
         version = signup_sync.version()
         pool = {**player_queue, **waitlist_queue}
-        selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
+        import queue_substitution
+        cap = (queue_substitution.exception_cap(signup_sync.app)
+               if getattr(globals().get("bot"), "substitution_exception", None) else None)
+        if cap is not None:
+            # Only the exact accepted ten may use this exception, never a
+            # different set drawn from the waitlist.
+            selected = tuple(player_queue)
+        else:
+            bot.substitution_exception = None
+            selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
         if (version != signup_sync.version() or ready_check or captain_draft or queue_locked
                 or not bot.is_ready()):
             return
@@ -3764,7 +3866,11 @@ async def finish_ready_check(check, channel):
         def evaluate():
             if not all(promotion_eligible(uid, p) for uid, p in roster.items()):
                 raise ValueError("Eligibility changed")
-            return recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
+            result = recovery.recover(roster, waiting, check["confirmed"], promotion_eligible)
+            if check["mode"] == "captains" and getattr(bot, "draft_priority", None):
+                from draft_departure import keep_priority
+                return keep_priority(result, bot.draft_priority, check["game_number"])
+            return result
 
         # JOIN/LEAVE can change the waitlist during database lookups. Recompute
         # promotions against the new order without restarting all ten players.
@@ -4403,6 +4509,8 @@ async def on_ready():
     if not persistent_views_registered:
         bot.add_view(QueueTeamsView(volunteer=True))
         bot.add_view(ReadyControls())
+        import queue_substitution
+        bot.add_view(queue_substitution.Reply(signup_sync.app))
         bot.add_view(QueueRestartView())
         bot.add_view(QueueLauncherView())
         bot.add_view(MatchResultView(show_host=True))
@@ -4562,10 +4670,13 @@ def queue_snapshot():
         "other_game": globals().get("other_game"), "game_number": globals().get("game_number", 1),
         "result_votes": result_votes.snapshot(globals()),
         "lobby_hosts": lobby_host.snapshot(globals()),
+        "replacement": getattr(bot, "replacement", None),
+        "substitution_exception": getattr(bot, "substitution_exception", None),
         "revision": globals().get("match_revision", 0), "active_betting_id": globals().get("active_betting_id"),
         "committed_result": committed[1] if committed and committed[0] == last_teams_message_id else None,
         "embed_description": None if (description or "").startswith("Tournament lobby code:") else description,
         "players": player_queue, "waitlist": waitlist_queue,
+        "draft_priority": getattr(bot, "draft_priority", None) if active_queue_type == "captains" and not queue_locked else None,
         "draft": captain_draft.saved if captain_draft and not queue_locked else None,
         "retired_checks": list(getattr(bot, "pending_ready_edits", {}).values()),
         "ready": None if captain_draft or (ready_check or {}).get("passed") else recovery.checkpoint(ready_check),
@@ -4627,7 +4738,7 @@ async def flush_queue_snapshot():
             panel.wake.set()
 
 
-def save_queue_snapshot():
+def save_queue_snapshot(*, audit=None):
     global last_queue_snapshot
     if not queue_snapshot_restored:
         return
@@ -4635,8 +4746,14 @@ def save_queue_snapshot():
     if payload == last_queue_snapshot:
         return
     with connect() as conn:
-        conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
-                     "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
+        if audit:
+            if conn.execute("UPDATE bot_queue_state SET payload = %s WHERE id = 1 AND payload = %s",
+                            (payload, last_queue_snapshot)).rowcount != 1:
+                raise OSError("Queue snapshot ownership changed")
+            audit(conn)
+        else:
+            conn.execute("INSERT INTO bot_queue_state (id, payload) VALUES (1, %s) "
+                         "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", (payload,))
     last_queue_snapshot = payload
     if voice := getattr(bot, "voice_service", None):
         voice.checkpoint(globals().get("voice_game"), queue_locked, last_teams_message_id)
@@ -4820,6 +4937,8 @@ async def restore_queue_snapshot():
         last_queue_snapshot = row[0]
         state = json.loads(row[0])
         bot.pending_ready_edits = {item["message"]: item for item in state.get("retired_checks", [])}
+        bot.replacement = state.get("replacement")
+        bot.substitution_exception = state.get("substitution_exception")
         game_number = state.get("game_number", 1)
         match_revision = state.get("revision", 0)
         result_vote_state = state.get("result_votes", {})
@@ -4830,6 +4949,7 @@ async def restore_queue_snapshot():
         if other_game:
             other_game["players"] = {int(uid): player for uid, player in other_game["players"].items()}
         active_queue_type = state.get("queue_type", "open")
+        bot.draft_priority = state.get("draft_priority")
         queue_test_mode = state.get("test_mode", False)
         player_queue = {int(uid): player for uid, player in state["players"].items()}
         waitlist_queue = {int(uid): player for uid, player in state["waitlist"].items()}
@@ -5092,10 +5212,13 @@ async def website_queue_ready(discord_id, check_id):
 
 async def website_leave_queue(discord_id):
     from aiohttp import web
+    from draft_departure import ASK_STAFF, protected
     if not bot.is_ready():
         raise web.HTTPServiceUnavailable(text="Discord bot is reconnecting.")
     if discord_id in player_queue and queue_locked:
         raise web.HTTPConflict(text="The game has started. You cannot leave this lineup.")
+    if protected(globals(), discord_id):
+        raise web.HTTPConflict(text=ASK_STAFF)
     changed = False
     if discord_id in player_queue:
         del player_queue[discord_id]
@@ -5679,6 +5802,9 @@ def refill_active_queue_from_waitlist():
     """
     Promotes waitlisted players until the active queue is full again.
     """
+    import draft_departure
+    if draft_departure.waiting_for_sub(globals()):
+        return draft_departure.refill(player_queue, waitlist_queue, promotion_eligible, bot.draft_priority)
     result = recovery.recover(player_queue, waitlist_queue, player_queue, promotion_eligible)
     player_queue.update(result.players)
     waitlist_queue.clear()
@@ -6797,22 +6923,31 @@ async def teams(ctx):
         await generate_teams(ctx)
 
 
-async def generate_teams(ctx, drafted=None):
+async def generate_teams(ctx, drafted=None, *, open_vote=None):
     """
     Lock the lineup and publish separate team and result surfaces.
     """
     global pending_team_post, last_blue_team, last_red_team, queue_locked
     global last_match_history_message_id, last_match_history_channel_id, match_revision
     global last_teams_embed_title, last_teams_embed_description
+    global active_queue_type, captain_draft
 
     if queue_locked:
         await send_embed(ctx, "Game Already Started", "Teams have already been generated.", COLOR_WARNING)
         return
 
-    if active_queue_type == "captains" and drafted is None and captain_draft is not None:
+    if open_vote is not None:
+        # Ready was already consumed by this exact draft. Only the explicit
+        # confirmation callback can use the lineup shown on the vote board.
+        import draft_vote
+        if (drafted is not None or open_vote is not captain_draft or not open_vote.vote_current()
+                or not open_vote.format_vote.confirming or not open_vote.format_vote.passed
+                or open_vote.format_vote.yes < draft_vote.NEEDED):
+            return False
+    elif active_queue_type == "captains" and drafted is None and captain_draft is not None:
         await ctx.send("Captains are drafting. Finish the draft and assign roles first.")
         return
-    if not queue_test_mode and len(player_queue) == MAX_QUEUE_SIZE and drafted is None:
+    if open_vote is None and not queue_test_mode and len(player_queue) == MAX_QUEUE_SIZE and drafted is None:
         if ready_check is None or not ready_check.get("passed") or not check_current(ready_check):
             await start_ready_check(ctx.channel)
             return
@@ -6826,19 +6961,30 @@ async def generate_teams(ctx, drafted=None):
         )
         return
 
-    if active_queue_type == "captains" and drafted is None:
+    if active_queue_type == "captains" and drafted is None and open_vote is None:
         confirmed_ids = None if queue_test_mode else (ready_check or {}).get("players")
         await start_captain_draft(ctx.channel, confirmed_ids=confirmed_ids)
         return
 
     players = list(player_queue.values())[:MAX_QUEUE_SIZE]
-    if drafted is not None:
+    if open_vote is not None:
+        plan = open_vote.format_vote.offer
+        best_blue, best_red = [[dict(p, queue_opened_as_captains=True) for p in team]
+                               for team in (plan.blue, plan.red)]
+        for player in best_blue + best_red:
+            player.pop("draft_captain", None)
+            player.pop("captain_price", None)
+    elif drafted is not None:
         if not all(drafted.confirmed):
             await ctx.send("Both captains must confirm their teams first.")
             return
         if drafted is not captain_draft or set(player_queue) != set(drafted.roster):
             await ctx.send("The queue changed. Start a new ready check before drafting again.")
             return
+        if (not queue_test_mode and globals().get("membership_monitor") is not None
+                and any(queued_return(uid) for uid in player_queue)):
+            await ctx.send("A player is unavailable. Ask staff to review the roster before confirming.")
+            return False
         import three_roles
         if (not all(len(x) == 5 for x in drafted.assignments)
                 or not three_roles.possible(player_queue, drafted.teams, drafted.assignments)):
@@ -6861,7 +7007,16 @@ async def generate_teams(ctx, drafted=None):
         best_blue = [dict(p) for i,p in enumerate(players) if i in indices]
         best_red = [dict(p) for i,p in enumerate(players) if i not in indices]
     else:
-        plan = await asyncio.to_thread(find_balanced_teams, players)
+        import queue_substitution
+        cap = (queue_substitution.exception_cap(signup_sync.app)
+               if getattr(globals().get("bot"), "substitution_exception", None) else None)
+        if cap is None:
+            plan = await asyncio.to_thread(find_balanced_teams, players)
+        else:
+            import three_roles
+            plan = await asyncio.to_thread(three_roles.balance, players, substitution_cap=cap)
+            if cap != queue_substitution.exception_cap(signup_sync.app):
+                return False
         if not plan or players != list(player_queue.values()) or (not queue_test_mode and
                 (not ready_check or not ready_check.get("passed") or not check_current(ready_check))):
             await ctx.send("Waiting for ten compatible players within the 500 MMR lane limit.")
@@ -6879,6 +7034,15 @@ async def generate_teams(ctx, drafted=None):
             await send_embed(ctx, "Tournament Setup Needed", str(exc), COLOR_WARNING)
             return False
 
+    if open_vote is not None:
+        # Never switch modes before tournament setup has succeeded. Commit
+        # under the same generation lock and checkpoint as a regular match.
+        if not open_vote.vote_current():
+            return False
+        active_queue_type = "open"
+        captain_draft = None
+        open_vote.completed = True
+        open_vote.stop()
     if globals().get('queue_started_at') and not queue_test_mode:
         elapsed = (datetime.now() - queue_started_at).total_seconds()
         for participant in best_blue + best_red:
@@ -7957,6 +8121,13 @@ async def leaderboard3(ctx):
     await leaderboard_page(ctx, page=3)
 
 @bot.command()
+async def matches(ctx, *, player: str = ""):
+    """Browse completed PCL games by season, player and date."""
+    from match_explorer import open_matches
+    await open_matches(ctx, player, match_guild_id())
+
+
+@bot.command()
 async def history(ctx, member: discord.Member = None):
     if member is not None:
         await send_player_match_history(ctx, member)
@@ -7987,8 +8158,9 @@ membership_monitor = None
 
 
 async def refresh_membership_boards(guild):
+    from draft_departure import protected
     for uid in list(waitlist_queue) + ([] if queue_locked else list(player_queue)):
-        if awaiting_return(uid):
+        if not protected(globals(), uid) and awaiting_return(uid):
             await website_leave_queue(uid)
     winrates_updated = await update_winrate_channel(guild)
     if season_standings_board is not None:

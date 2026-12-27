@@ -9,6 +9,17 @@ import coin_pools as pools
 from database import connect
 
 
+def _house_rules(other_team="the other team"):
+    return (f"**If no one picks {other_team}**\n"
+            f"You risk up to **{pools.HOUSE_CAP:,} coins**. The rest is refunded when betting closes.\n"
+            "**Win** · You get back what you risked plus 50% profit, rounded down.\n"
+            "**Loss** · You lose only what you risked.")
+
+
+def _other_team(side):
+    return "Blue" if side == "red" else "Red"
+
+
 def panel(number, deadline, state, picks, *, house=False):
     title = {"open": "Predict the winner", "locked": "Predictions locked",
              "void": "Canceled · stakes refunded", "blue": "🔵 Blue wins", "red": "🔴 Red wins"}
@@ -20,26 +31,36 @@ def panel(number, deadline, state, picks, *, house=False):
         card.description = (f"**{sum(max(0, x) for x in net.values()):,} coins won** · "
                             "Select My coins for your return and net result.")
     against_house = house and pools.one_sided(picks) and state != "void"
-    if against_house or (house and not picks and state == "open"):
-        label = "House if only one side at close" if state == "open" else "House betting"
-        card.description = ((card.description or "") + f"\n🏦 **{label}** · "
-                            f"First {pools.HOUSE_CAP} coins per person at risk. "
-                            "Wins earn 50% profit rounded down. Excess refunded.").strip()
+    if state == "open" and house and (against_house or not picks):
+        card.description += "\n\n" + _house_rules()
+        card.set_footer(text="If both teams get picks before betting closes, the amounts can change. "
+                             "You could lose your full pick.")
+    elif against_house:
+        card.set_footer(text=f"Only one team got picks. Anything over {pools.HOUSE_CAP:,} coins "
+                             "per person was refunded at close.")
+        if state == "locked":
+            card.description = ("A win returns the coins at risk plus 50% profit, rounded down. "
+                                "A loss costs only those coins.")
+    elif state != "void" and (picks or state == "open"):
+        if pools.one_sided(picks) or not picks:
+            card.set_footer(text="If only one team gets picks, everyone gets a full refund."
+                            if state == "open" else "No opposing picks. All coins refunded.")
+        else:
+            card.set_footer(text="Unmatched coins are refunded. You can get back up to 3× your matched coins.")
     matched = pools.allocation(picks, house=house)
     for side, icon in zip(pools.SIDES, ("🔵", "🔴")):
         total = sum(a for _, team, a in picks if team == side)
         used = sum(matched[u] for u, team, _ in picks if team == side)
-        odds = f"{sum(matched.values()) / used:.2f}× matched stake" if used else "No match"
-        if against_house:
-            odds = f"{used:,} vs house" if used else "No picks"
-        card.add_field(name=f"{icon} {side.upper()} TEAM", value=(
-            f"🪙 **{total:,}**\n{odds}\n{total-used:,} unmatched" if state != "void"
-            else f"🪙 {total:,} returned"))
-    if against_house:
-        card.set_footer(text="Opposing picks before close switch everyone to normal odds."
-                        if state == "open" else "House terms locked")
-    else:
-        card.set_footer(text="Odds lock after 2 minutes · Unmatched coins refunded · 3× maximum return")
+        if state == "void":
+            value = f"🪙 {total:,} returned"
+        elif not total:
+            value = "No picks"
+        elif against_house:
+            value = f"🪙 **{total:,}**\n{used:,} at risk\n{total-used:,} refund"
+        else:
+            odds = f"{sum(matched.values()) / used:.2f}× matched stake" if used else "No match"
+            value = f"🪙 **{total:,}**\n{odds}\n{total-used:,} unmatched"
+        card.add_field(name=f"{icon} {side.upper()} TEAM", value=value)
     return card
 
 
@@ -61,6 +82,81 @@ def context(snapshot, post, uid):
                     if g is game:
                         own = side
     return own, reserved
+
+
+def _against_house(db, post, side):
+    # A house-enabled game switches to player matching as soon as both sides have picks.
+    return pools.house_enabled(db, post) and db.execute(
+        "SELECT 1 FROM pcl_picks WHERE post=%s AND side<>%s LIMIT 1", (post, side)
+    ).fetchone() is None
+
+
+def _preview(side, amount, used, profit, house):
+    card = discord.Embed(title=f"Review your pick · {side.title()} team",
+                         color=0x4285F4 if side == "blue" else 0xED4245)
+    units = "coin" if amount == 1 else "coins"
+    if house:
+        other = _other_team(side)
+        terms = _house_rules(other)
+        if amount == 1:
+            terms = (f"**If no one picks {other}**\n"
+                     "A win gives your coin back with no profit. 50% of 1 coin rounds down to 0. "
+                     "A loss costs 1 coin.")
+        warning = f"If someone picks {other} before betting closes, these amounts can change."
+    else:
+        terms = "Only matched coins are at risk. You get the rest back when betting closes."
+        warning = "These amounts can change until betting closes."
+    card.description = f"🪙 **{amount:,} PCL {units.title()}**\n\n{terms}\n\n**If betting closed now**"
+    card.add_field(name="Win", value=f"+{profit:,} net" if profit else "0 net")
+    card.add_field(name="Loss", value=f"−{used:,} net" if used else "0 net")
+    card.add_field(name="Refund", value=f"{amount-used:,}")
+    risk = f"all {amount:,} coins" if amount > 1 else "your coin"
+    card.set_footer(text=f"{warning} You could lose {risk}. Your pick is final.")
+    return card
+
+
+def _receipt(total, held, row, house):
+    card = discord.Embed(title="My coins", color=0xF7CB72)
+    balance = f"Balance {total:,} PCL Coins · {held:,} held across predictions"
+    card.set_footer(text=balance)
+    if not row:
+        card.description = "No pick for this game."
+        return card
+    _, number, state, side, stake, matched, delta = row
+    card.title = f"Game #{number} · {side.title()} team"
+    if state == "void":
+        card.description = "**Voided · Full refund**\nThis pick no longer affects your balance."
+        card.add_field(name="Stake", value=f"{stake:,}")
+        card.add_field(name="Refund", value=f"{stake:,}")
+        card.add_field(name="Net change", value="0")
+        return card
+    if state == "open":
+        card.description = (f"**Pick confirmed**\n{stake:,} {'coin' if stake == 1 else 'coins'} held until picks close. "
+                            "Check back for the final amount at risk.")
+        return card
+    terms = f"No {_other_team(side)} picks" if house else "Player pool"
+    if state == "locked":
+        card.description = f"**Locked · {terms}**\nWaiting for the game result."
+        if house:
+            profit = matched // 2
+            card.description += f" A win earns {profit:,} {'coin' if profit == 1 else 'coins'} in profit."
+    else:
+        result = "Won" if state == side else "Lost"
+        if not matched:
+            result = "No match · Full refund"
+        card.description = f"**{result} · {terms}**"
+        if house and state == side and delta == 0:
+            card.description += "\n50% of 1 coin rounds down to 0 profit."
+        card.color = 0x23A55A if delta > 0 else 0xED4245 if delta < 0 else 0xF7CB72
+    card.add_field(name="Stake", value=f"{stake:,}")
+    card.add_field(name="At risk" if house else "Matched", value=f"{matched:,}")
+    card.add_field(name="Refund", value=f"{stake-matched:,}")
+    if delta is not None:
+        card.add_field(name="Total back", value=f"{stake+delta:,}")
+        card.add_field(name="Net change", value=f"**{delta:+,}**" if delta else "**0**")
+        if stake > matched:
+            card.set_footer(text=f"Total back includes your refund.\n{balance}")
+    return card
 
 
 class Service:
@@ -89,10 +185,11 @@ class Service:
         if side == "wallet":
             await i.response.defer(ephemeral=True, thinking=True)
             try:
-                text = await asyncio.to_thread(self.receipt, i.guild_id, i.message.id, i.user.id)
+                card = await asyncio.to_thread(self.receipt, i.guild_id, i.message.id, i.user.id)
             except Exception:
-                text = "Wallet unavailable. Try again shortly."
-            await i.followup.send(text, ephemeral=True)
+                logging.exception("Could not read prediction receipt")
+                return await i.followup.send("Wallet unavailable. Try again shortly.", ephemeral=True)
+            await i.followup.send(embed=card, ephemeral=True)
             return
         post = self.posts.get(i.message.id)
         if not post:
@@ -120,17 +217,12 @@ class Service:
     def receipt(guild, panel_id, uid):
         with connect() as db:
             total, held = pools.balances(db, guild, uid).get(uid, (0, 0))
-            row = db.execute("""SELECT side,stake,matched,delta FROM pcl_picks JOIN pcl_pools USING(post)
-                                WHERE guild=%s AND panel=%s AND player=%s""", (guild, panel_id, uid)).fetchone()
-        text = f"🪙 {total:,} PCL Coins · {held:,} held for predictions"
-        if row:
-            side, stake, matched, delta = row
-            text += f"\n{side.title()} · Staked {stake:,}"
-            if delta is not None:
-                text += f" · Returned {stake+delta:,} · Net {delta:+,}"
-            elif matched is not None:
-                text += f" · Matched {matched:,} · Refunded {stake-matched:,}"
-        return text
+            row = db.execute("""SELECT post,number,state,side,stake,matched,delta
+                                FROM pcl_picks JOIN pcl_pools USING(post)
+                                WHERE guild=%s AND panel=%s AND player=%s AND post>0""",
+                             (guild, panel_id, uid)).fetchone()
+            house = bool(row and row[2] in ("locked", *pools.SIDES) and _against_house(db, row[0], row[3]))
+        return _receipt(total, held, row, house)
 
     async def submit(self, i, post, side, stake, preview):
         await i.response.defer(ephemeral=True, thinking=True)
@@ -146,8 +238,9 @@ class Service:
                 def save():
                     with connect() as db:
                         db.execute("SELECT pg_advisory_xact_lock(737015204303)")
-                        return pools.place(db, guild, post, uid, side, stake, own, reserved, preview=preview)
-                amount, used, profit = await asyncio.to_thread(save)
+                        quote = pools.place(db, guild, post, uid, side, stake, own, reserved, preview=preview)
+                        return quote, preview and _against_house(db, post, side)
+                (amount, used, profit), house = await asyncio.to_thread(save)
         except ValueError as exc:
             return await i.followup.send(str(exc), ephemeral=True)
         except Exception:
@@ -155,17 +248,16 @@ class Service:
             return await i.followup.send("Prediction unavailable. Check My coins before retrying.", ephemeral=True)
         if not preview:
             asyncio.create_task(self.refresh(post))
-            return await i.followup.send(f"Confirmed · {side.title()} · {amount:,} coins.", ephemeral=True)
+            units = "coin" if amount == 1 else "coins"
+            return await i.followup.send(f"Confirmed · {side.title()} · {amount:,} {units}. "
+                                         "Select My coins for your receipt.", ephemeral=True)
         view = discord.ui.View(timeout=120)
         confirm = discord.ui.Button(label="Confirm " + side.title(), style=discord.ButtonStyle.success)
         async def commit(interaction):
             await self.submit(interaction, post, side, amount, False)
         confirm.callback = commit
         view.add_item(confirm)
-        await i.followup.send(
-            f"**{side.title()} · {amount:,} PCL Coins**\nIf locked now: +{profit:,} on a win, "
-            f"−{used:,} on a loss, {amount-used:,} refunded.\nOdds can change. Up to {amount:,} at risk. "
-            "One final pick, no edits.", view=view, ephemeral=True)
+        await i.followup.send(embed=_preview(side, amount, used, profit, house), view=view, ephemeral=True)
 
     async def open(self, guild, msg, number, *, finalized=None):
         if guild.id != self.scope_id:

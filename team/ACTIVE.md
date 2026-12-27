@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## 70xrightt-stats-boards-01-history-weekly — Weekly leaderboard movement
+- Owner and branch — @cxal-dev · cxal-dev/70xrightt-stats-boards-01-history-weekly
+- Status and last update — In progress · 2026-12-26
+- Scope — Private current Overall movement, Monday snapshot, accessible direction markers. interactive_board.py, leaderboard_post.py, rank_icons.py, weekly_board.py, weekly_standings.py, weekly artwork, tests and docs.
+- Handoff — Preserve scoring, eligibility, public standings and all other active work. Validate isolated PostgreSQL and Discord separately.
+
 ## cxal-coin-predictions-01 — PCL Coin balances and matched predictions
 - Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-01
 - Status and last update — In progress · 2026-12-16
@@ -21,6 +27,6 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## 70xrightt-nato-vote-01 — Additional voice vote command
 - Owner and branch — @70xrightt · 70xrightt/nato-vote-01
-- Status and last update — In progress · 2026-12-25
+- Status and last update — In progress · 2026-12-27
 - Scope — Extend the existing voice vote service and persistence for a second fixed participant, command directory, tests and documentation. Preserve Travo recovery and existing statistics; no prediction changes.
-- Handoff — Land board-only claim before implementation; isolate vote state, cooldowns and counts. Consented voice acceptance remains pending.
+- Handoff — Prevent self-stop for both targets. Isolate vote state, cooldowns and counts. Consented voice acceptance remains pending.

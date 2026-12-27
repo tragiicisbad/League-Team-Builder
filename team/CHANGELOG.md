@@ -11,6 +11,55 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-27 — 70xrightt-queue-substitution-01-captains — Staff restart before Captains match creation
+- By — @cxal-dev · Claim #260
+- Changed — Staff can record a departure and restart from a fresh ready check. Preserve the other nine and waitlist priority. Discard abandoned bids, picks, roles and confirmations. Match creation closes the control.
+- Public — If you have to leave during Captains Draft, contact staff. Once a replacement joins, all ten ready up and draft again from the beginning.
+- Verified — 1,135 offline tests passed against the format vote release, including 100 focused checks. Four additional pick-history simulations passed. No live Discord or PostgreSQL acceptance.
+- Follow-up — 70xrightt-queue-substitution-01 for staging. Keep post-creation remakes separate.
+
+## 2026-12-26 — cxal-draft-balance-01 — Pre-draft Discord format vote
+- By — @cxal-dev · Claim #257
+- Changed — Compare the projected gap with an eligible Open Queue lineup before priority is revealed. The current game changes only after six Yes votes and explicit captain or staff confirmation. Preserve the Captains waitlist and any other game.
+- Public — Before first pick, a large projected gap can trigger a private ballot for the ten ready players. Compare both Open Queue teams and roles. A tie keeps Captains Draft.
+- Verified — 1,104 offline tests passed, including 21 projection and format vote tests, 23 Open Queue substitution tests and 25 command directory tests. Live acceptance pending.
+- Follow-up — cxal-draft-balance-live-01
+
+## 2026-12-26 - 70xrightt-queue-substitution-01 - Pre-match Open Queue substitutions
+- By - @cxal-dev
+- Changed - Staff can compare lane gaps and rating changes in waitlist order. Earlier players with warnings remain available alongside the first in-range option. A confirmed exception applies only to that lineup. An off-role assignment needs separate player consent.
+- Public - Open Queue substitute invites show your projected matchup and any warning. You can decline to keep your place or volunteer for a specific missing role when offered.
+- Verified - 1,074 offline tests including 23 substitution tests, 200 simulated lineups and eight Discord preview states at two widths. No live Discord or PostgreSQL validation.
+- Follow-up - Review substitution policy for active drafts, captains and finalized rosters separately. Verify permissions, private delivery, recovery and audit on staging.
+
+## 2026-12-26 — 70xrightt-tickets-cutover-01-archive — Protect multipart signup archives
+- By — @cxal-dev
+- Changed — Record archive message and attachment references with the original checkpoint. Retain the source on incomplete evidence, recheck every part on retry and report a failed departure check privately. No legacy intake or case migration changes.
+- Public — The bot keeps a departed member's signup channel when it cannot verify the complete archived transcript.
+- Verified — All 1,024 Python tests passed, including nine archive regressions. Disposable PostgreSQL 16.2 checks passed for new and upgraded tables, recovery and transaction rollback. Discord interactions were simulated.
+- Follow-up — 70xrightt-tickets-cutover-01 remains pending staff checks, including live Discord acceptance. Keep Tickety operational.
+
+## 2026-12-26 — cxal-coin-predictions-acceptance-01 — Private PCL Coin receipts
+- By — @cxal-dev • PCL-87b7d95b • Claim #249
+- Changed — Explain how much each player risks if only one team gets picks and warn that a late opposing pick can put the full amount at risk. Show refunds, total back and net changes privately. Distinguish a one-coin win from a void. Settlement and auction rules are unchanged.
+- Public — Review your potential win, loss and refund before confirming, then choose My coins for your private receipt.
+- Verified — All 1,026 tests passed with local asyncio and in-process HTTP adapters, including 21 coin tests and 25 command checks. Independent payout checks matched 16,464 previews and 32,928 settled receipts. Live Discord acceptance is pending.
+- Follow-up — cxal-coin-predictions-live-01
+
+## 2026-12-26 — 70xrightt-stats-boards-01-history — Season history and leaderboard filters
+- By — @cxal-dev
+- Changed — Verified members can browse one finalized Season 1 archive, positive net lane points on Overall and active current streaks by role or Overall. Break ties by games, rating, then player ID. No changes to scoring, public posts, website controls or titles.
+- Public — Open Browse Leaderboard in #leaderboard to revisit Season 1, see active win streaks by role or sort Overall by net lane points.
+- Verified — 1,015 Python tests including 15 new regressions, 900 Discord component combinations and both website frontend and live-page Node checks passed offline.
+- Follow-up — Check the private menus, rank lookup and archive against a Verified account in Discord. Weekly snapshots remain separate under 70xrightt-stats-boards-01-history-weekly.
+
+## 2026-12-26 — 70xrightt-match-explorer-01 — Match History Explorer
+- By — @cxal-dev
+- Changed — Added a read-only Discord match browser with eligibility checks, player and date filters, archive navigation, team rosters, recorded role assignments and team base changes.
+- Public — Use `!matches` to find a game by season, player or date. Select View to see both teams and the result.
+- Verified — 1,040 offline tests, disposable PostgreSQL checks and 19 preview layouts passed. Live Discord acceptance pending.
+- Follow-up — Verify the new command, search controls, roster navigation and idle timeout in Discord.
+
 ## 2026-12-22 — 70xrightt-lobby-host-01 — Volunteer lobby host
 - By — @70xrightt
 - Changed — First eligible participant claims the existing match card. Save host by match across swaps and refreshes. Exclude test and completed cards.

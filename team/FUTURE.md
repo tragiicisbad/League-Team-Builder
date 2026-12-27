@@ -40,19 +40,16 @@ The projects below are in delivery order within each priority group. Claim a pro
 ### Medium priority
 
 
-#### 70xrightt-stats-boards-01-history — Leaderboard history and additional views
-- Status — Planned follow-up to 70xrightt-stats-boards-01
-- Goal — Add season selection, reliable previous-season snapshots, weekly changes, most improved and current win streaks. Agree on improvement, tie rules and snapshot timing first.
-- Done when — Use authoritative stored history only. Preserve membership, privacy, official standings and title eligibility. Label or omit unavailable data.
-
 #### 70xrightt-queue-substitution-01 — Player Substitution System
-- Status — Planned
+- Status - Live acceptance for pre-team Open Queue and staff-confirmed pre-match Captains restarts.
+- Captains - In isolated Discord and PostgreSQL, verify staff permissions, waitlist order, a fresh ten-player check, canceled bids and ballots, stale controls, audit rollback and restart recovery. Recheck clean pick history when the tracker lands.
+- Acceptance - Verify the staff picker, private consent, ready restart, role warning and audit persistence in isolated Discord and PostgreSQL staging. Check that other queues retain their existing limits.
 - Priority — Medium
 - Goal — Let staff replace a departing player **before the match begins** from **Staff Dashboard → Queue & Matches** while keeping the rest of the lobby registered.
 - Workflow — Select the departure, show eligible waitlisted replacements in queue priority order with role compatibility and relevant rating differences, then request private confirmation with a configurable timeout. Recheck eligibility and roster state before applying the accepted substitution.
 - Done when — Authorized changes update team assignments, supported draft or roster state, existing team announcements and temporary voice permissions. Remove obsolete access and audit each substitution. Prevent duplicate participants, incorrect rating attribution and unnecessary resets. Recover safely from declines, expired offers and restarts while preserving valid offers and eligible participants.
 - Dependencies — Queue recovery, waitlist eligibility, draft state, match attribution and voice synchronization. Coordinate with `70xrightt-draft-eligibility-01` and `70xrightt-draft-recovery-01`.
-- Open decisions — Captain substitutions, draft interruption behavior, replacement rating restrictions, additional ready checks, response timeout and tournament lobby compatibility.
+- Open decisions — Keep post-creation remakes, tournament lobby changes and any changes to replacement or timeout policy separate.
 
 #### cxal-dev-hour-acceptance-01 — Dev Hour isolated Discord acceptance
 - Status — Live acceptance
@@ -60,14 +57,6 @@ The projects below are in delivery order within each priority group. Claim a pro
 - Done when — [Dev Hour acceptance checks](../docs/dev-hour.md#isolated-acceptance) pass for private preview, approval, opt-in alerts, restarts and final poll decisions.
 
 ### Low priority — future consideration
-
-#### 70xrightt-match-explorer-01 — Match History Explorer
-- Status — Proposed
-- Priority — Low
-- Goal — Browse completed PCL matches in a Components V2 card. Show match date, winner, Blue and Red rosters, assigned roles where available and reliable rating changes.
-- Done when — Players can filter by player, season or date, page through matches and move between individual games inside the card. Use authoritative match records and approved recovered identities under existing privacy and historical eligibility rules. Omit missing details without guessing. Baseline browsing requires no external Riot API.
-- Dependencies — Match and season archives, identity recovery and existing player history navigation.
-- Open decisions — Consider `!matches` as an entry point and decide the default season and date range.
 
 #### 70xrightt-tickets-types-01 — Additional specialized ticket categories
 - Status — Deferred
@@ -102,6 +91,11 @@ Existing baseline on `main` includes the 50/50 priority draw, first-pick versus 
 - Notes — PCL-75191f30. Follow docs/voice-lobbies.md. Verify staff log and website privacy.
 
 ### Captains Draft
+
+#### cxal-draft-balance-live-01 — Verify the pre-draft format vote in staging
+- Status — Pending live acceptance
+- Goal — Check Discord rendering, voter privacy, confirmation timeout, recovery and the game record with isolated staging accounts and PostgreSQL.
+- Done when — A tie retains the same draft and a confirmed switch uses the displayed teams without a captain charge or waitlist mode change. Follow docs/draft-format-vote.md.
 
 #### cxal-auction-acceptance-01 — Verify captain bidding in live Discord
 - Status — Live acceptance
@@ -205,8 +199,8 @@ PCL Live proposals still under consideration include VODs, multiview, broadcaste
 - Goal — Verify scoreboard parity, replay of reviewed drafts, membership and sharing guards, and result correction in isolation.
 - Done when — Staff check deployment separately and compare confirmed draft counts with all captain surfaces. Review any additional games played before deployment.
 
-#### cxal-coin-predictions-acceptance-01 — Validate PCL Coin predictions
-- Status — Planned · PCL-87b7d95b
-- Goal — Verify the new guild wallet views and matched predictions in staging.
-- Done when — Follow docs/coin-predictions.md with two simultaneous games, a rematch, restart, reversal and rejected picks.
+#### cxal-coin-predictions-live-01 — Check PCL Coins in a staging guild
+- Status — Pending live acceptance · PCL-87b7d95b
+- Goal — Confirm Discord and website wallet parity and private message visibility with two staging accounts.
+- Done when — Follow docs/coin-predictions.md in staging, including concurrent games, a rematch, restart, reversal and rejected picks.
 - Notes — Preserve disabled legacy betting and the independent captain auction.

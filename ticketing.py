@@ -111,6 +111,50 @@ class CloseCleanup(NamedTuple):
     status: str
 
 
+class ArchivePart(NamedTuple):
+    message_id: int
+    attachment_id: int | None
+    size: int | None
+
+
+class ArchiveProofError(TicketError):
+    """Only fixed, staff-safe diagnostic text goes in the activity log."""
+
+
+def archive_references(ticket, archive_id, receipt, job):
+    """Never infer a complete transcript from the first upload alone."""
+    try:
+        ids = json.loads(job.part_ids) if job else None
+        if job and (type(ids) is not list or any(type(i) is not int or i <= 0 for i in ids)):
+            raise ValueError
+        if receipt is None:
+            # Older staff jobs kept all message IDs. Departures kept only the first.
+            if not job:
+                raise ArchiveProofError("No complete archive record for this older ticket.")
+            parts = [ArchivePart(i, None, None) for i in ids]
+        else:
+            channel_id, destination, count, raw = receipt
+            rows = json.loads(raw)
+            if (channel_id != ticket.channel_id or destination != archive_id
+                    or type(rows) is not list or len(rows) != count):
+                raise ValueError
+            parts = []
+            for row in rows:
+                if type(row) is not list or len(row) != 3 or any(type(i) is not int or i <= 0 for i in row):
+                    raise ValueError
+                parts.append(ArchivePart(*row))
+            if len({p.attachment_id for p in parts}) != count:
+                raise ValueError
+            if job and ids != [p.message_id for p in parts]:
+                raise ValueError
+        if (not parts or parts[0].message_id != ticket.archive_message_id
+                or len({p.message_id for p in parts}) != len(parts)):
+            raise ValueError
+        return parts
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ArchiveProofError("The saved archive record is incomplete or does not match this ticket.") from exc
+
+
 class TicketStore:
     columns = ("id, guild_id, owner_id, status, channel_id, welcome_id, claimed_by, closed_by, "
                "created_at, close_requested_at, closed_at, archive_message_id")
@@ -147,6 +191,11 @@ class TicketStore:
                     contents BYTEA NOT NULL, PRIMARY KEY (ticket_id, part)
                 )
             """)
+            conn.execute("""CREATE TABLE IF NOT EXISTS native_ticket_archive_receipts (
+                ticket_id BIGINT PRIMARY KEY REFERENCES native_tickets(id),
+                channel_id BIGINT NOT NULL, archive_id BIGINT NOT NULL,
+                part_count INTEGER NOT NULL CHECK (part_count > 0), parts TEXT NOT NULL
+            )""")
             setup_activity(conn)
             setup_intake(conn)
             return_state.setup(conn)
@@ -302,10 +351,24 @@ class TicketStore:
                              {"Closed by": f"<@{ticket.closed_by}>",
                               "Transcript": "Archived" if ticket.archive_message_id else "Unavailable"}, notify=True)
 
-    def record_archive(self, ticket, part_ids):
+    def archive_receipt(self, ticket):
         with connect() as conn:
-            row = conn.execute(f"UPDATE native_tickets SET archive_message_id = %s WHERE id = %s RETURNING {self.columns}",
-                               (part_ids[0], ticket.id)).fetchone()
+            return conn.execute("""SELECT channel_id, archive_id, part_count, parts
+                FROM native_ticket_archive_receipts WHERE ticket_id=%s""", (ticket.id,)).fetchone()
+
+    def record_archive(self, ticket, archive_id, parts):
+        part_ids = [p.message_id for p in parts]
+        with connect() as conn:
+            row = conn.execute(f"""UPDATE native_tickets SET archive_message_id = %s
+                WHERE id = %s AND guild_id = %s AND channel_id = %s AND status='closing'
+                AND archive_message_id IS NULL RETURNING {self.columns}""",
+                (part_ids[0], ticket.id, ticket.guild_id, ticket.channel_id)).fetchone()
+            if not row:
+                raise TicketError("The ticket changed during archival. Channel retained.")
+            # Keep only attachment metadata after releasing the temporary transcript text.
+            conn.execute("""INSERT INTO native_ticket_archive_receipts
+                (ticket_id,channel_id,archive_id,part_count,parts) VALUES (%s,%s,%s,%s,%s)""",
+                (ticket.id, ticket.channel_id, archive_id, len(parts), json.dumps(parts)))
             conn.execute("UPDATE native_ticket_close_cleanup SET part_ids=%s WHERE ticket_id=%s",
                          (json.dumps(part_ids), ticket.id))
             conn.execute("DELETE FROM native_ticket_transcript_parts WHERE ticket_id = %s", (ticket.id,))
@@ -413,7 +476,7 @@ class TicketStore:
             row = conn.execute("SELECT status FROM native_ticket_departures WHERE ticket_id = %s", (ticket.id,)).fetchone()
             return row[0] if row else None
 
-    def set_departure(self, ticket, state):
+    def set_departure(self, ticket, state, *, verified_parts=None):
         with connect() as conn:
             conn.execute("""INSERT INTO native_ticket_departures (ticket_id, status, deleted_at)
                 VALUES (%s, %s, CASE WHEN %s = 'deleted' THEN CURRENT_TIMESTAMP END)
@@ -424,7 +487,10 @@ class TicketStore:
                 completion.supersede(conn, ticket, "Member departure")
                 ticket_event(conn, ticket, "departure", "Member departure cleanup queued", {"Action": "Automatic"})
             elif state == "deleted":
-                ticket_event(conn, ticket, "deleted", "Ticket deleted", {"Reason": "Member left; transcript archived"})
+                details = {"Reason": "Member left the server. Transcript archived."}
+                if verified_parts:
+                    details["Archive check"] = f"Verified {verified_parts} of {verified_parts} transcript files before deletion."
+                ticket_event(conn, ticket, "deleted", "Ticket deleted", details)
 
 
 def ticket_overwrites(guild, owner, support_roles):
@@ -1824,16 +1890,7 @@ class TicketService:
             if ticket.status == "closing":
                 ticket = await self.archive(guild, channel, ticket)
                 job = self.store.close_job(ticket)
-            if not ticket.archive_message_id or not job.part_ids:
-                raise TicketError("Transcript confirmation missing. Channel retained.")
-            part_ids = json.loads(job.part_ids)
-            if not isinstance(part_ids, list) or not part_ids or part_ids[0] != ticket.archive_message_id:
-                raise TicketError("Transcript reference mismatch. Channel retained.")
-            archive = await self.archive_channel(guild)
-            for number, message_id in enumerate(part_ids, 1):
-                message = await archive.fetch_message(message_id)
-                if message.id != message_id or not self.transcript_part(message, ticket, number):
-                    raise TicketError("Transcript attachment missing. Channel retained.")
+            await self.verify_archive(guild, ticket, job)
             channel = await self.managed_ticket_channel(guild, ticket)
             if channel is None:
                 self.store.set_close_cleanup(ticket, "missing")
@@ -1851,10 +1908,32 @@ class TicketService:
                               "The bot will retry automatically.") from exc
 
     def transcript_part(self, message, ticket, number, *, expected_size=None):
-        return (message.author.id == self.bot.user.id
-                and message.content == f"{ticket.marker} • transcript part {number}"
-                and any(a.filename == f"signup-ticket-{ticket.id}-{number}.txt" and a.size > 0
-                        and (expected_size is None or a.size == expected_size) for a in message.attachments))
+        if (message.author.id != self.bot.user.id
+                or message.content != f"{ticket.marker} • transcript part {number}"
+                or len(message.attachments) != 1):
+            raise TicketError("Unverified transcript message. Channel retained.")
+        file = message.attachments[0]
+        if (file.filename != f"signup-ticket-{ticket.id}-{number}.txt" or file.size <= 0
+                or (expected_size is not None and file.size != expected_size)):
+            raise TicketError("Unverified transcript attachment. Channel retained.")
+        return ArchivePart(message.id, file.id, file.size)
+
+    async def verify_archive(self, guild, ticket, job=None):
+        parts = archive_references(ticket, self.config.archive_id, self.store.archive_receipt(ticket), job)
+        archive = await self.archive_channel(guild)
+        for number, expected in enumerate(parts, 1):
+            label = f"Transcript part {number} of {len(parts)}"
+            try:
+                message = await archive.fetch_message(expected.message_id)
+                actual = self.transcript_part(message, ticket, number, expected_size=expected.size)
+            except discord.HTTPException as exc:
+                raise ArchiveProofError(f"{label} could not be read in the private archive.") from exc
+            except TicketError as exc:
+                raise ArchiveProofError(f"{label} failed the message or attachment check.") from exc
+            if (actual.message_id != expected.message_id
+                    or (expected.attachment_id is not None and actual.attachment_id != expected.attachment_id)):
+                raise ArchiveProofError(f"{label} has a different message or attachment ID.")
+        return len(parts)
 
     async def archive(self, guild, channel, ticket):
         # Preserve the channel and prevent further posting by ordinary participants.
@@ -1872,8 +1951,8 @@ class TicketService:
             try:
                 ticket = await self.refresh(guild, channel, ticket)
                 archive = await self.archive_channel(guild)
-                part_ids = await self.save_transcript(channel, archive, ticket)
-                ticket = self.store.record_archive(ticket, part_ids)
+                parts = await self.save_transcript(channel, archive, ticket)
+                ticket = self.store.record_archive(ticket, archive.id, parts)
             except (TicketError, discord.HTTPException, psycopg.Error):
                 self.store.log(ticket, "archive-failure", "Transcript archival failure",
                                {"Status": "Pending retry; ticket channel retained"}, notify=True)
@@ -1901,16 +1980,18 @@ class TicketService:
             if message.author.id == self.bot.user.id and message.content.startswith(prefix):
                 uploaded[message.content] = message
 
+        parts = []
         for number, data in snapshot:
+            if number != len(parts) + 1:
+                raise TicketError("Incomplete transcript snapshot. Channel retained.")
             marker = f"{prefix}{number}"
             if marker not in uploaded:
                 message = await archive.send(marker, allowed_mentions=NO_MENTIONS, file=discord.File(
                     io.BytesIO(data), filename=f"signup-ticket-{ticket.id}-{number}.txt"
                 ))
                 uploaded[marker] = message
-            if not self.transcript_part(uploaded[marker], ticket, number, expected_size=len(data)):
-                raise TicketError("The archive did not confirm the transcript attachment.")
-        return [uploaded[f"{prefix}{number}"].id for number, _ in snapshot]
+            parts.append(self.transcript_part(uploaded[marker], ticket, number, expected_size=len(data)))
+        return parts
 
     async def capture_transcript(self, channel, ticket):
         parts = []
@@ -2144,10 +2225,7 @@ class TicketService:
                 ticket = self.store.update(ticket, "status = 'closing', closed_by = NULL, close_requested_at = CURRENT_TIMESTAMP")
             if ticket.status == "closing":
                 ticket = await self.archive(guild, channel, ticket)
-            if not ticket.archive_message_id:
-                raise TicketError("A saved transcript is required before deleting a retained ticket.")
-            archive = await self.archive_channel(guild)
-            await archive.fetch_message(ticket.archive_message_id)
+            verified_parts = await self.verify_archive(guild, ticket)
             channel = await self.managed_ticket_channel(guild, ticket)
             if channel is None:
                 self.store.set_departure(ticket, "missing")
@@ -2158,7 +2236,16 @@ class TicketService:
                 return
             self.store.set_departure(ticket, "deleting")
             await channel.delete(reason=f"{ticket.marker}: member departed; transcript archived")
-            self.store.set_departure(ticket, "deleted")
+            self.store.set_departure(ticket, "deleted", verified_parts=verified_parts)
+        except ArchiveProofError as exc:
+            # A previous deletion failure has its own event. Report lost proof once even after a restart.
+            self.store.log(ticket, "departure-archive-check", "Ticket cleanup failure",
+                           {"Status": "Channel retained after member departure",
+                            "Archive check": str(exc),
+                            "Next step": "Check the original files and staff access. Keep the channel until "
+                                         "every part is verified. Do not replace files or delete it manually."},
+                           notify=True)
+            raise
         except (TicketError, discord.HTTPException, psycopg.Error):
             self.store.log(ticket, "departure-failure", "Ticket cleanup failure",
                            {"Status": "Pending retry or staff intervention; no unarchived channel intentionally deleted"}, notify=True)

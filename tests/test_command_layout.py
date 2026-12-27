@@ -53,7 +53,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(inv.excluded), OMISSIONS | {"!addtestplayers", "!testsignup"})
         for retired in ("opggpanel", "syncopggroles", "pendingopgg"):
             self.assertIsNone(bot.get_command(retired))
-        self.assertEqual(inv.total, 107)
+        self.assertEqual(inv.total, 108)
         self.assertEqual(bot.get_command("mutetravo").extras["directory"].access, catalog.PLAYER)
         self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
         self.assertIs(bot.get_command("syncprimaryroles"), bot.get_command("syncqueueroles"))
@@ -67,7 +67,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 23, 1), ("staff", 57, 3), ("restricted", 17, 1)):
+        for key, published, panels in (("player", 24, 1), ("staff", 57, 3), ("restricted", 17, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)
@@ -79,7 +79,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sum(" — " in line for line in raw.splitlines()), published)
         player = content(inv, "player")
         self.assertNotIn("Utilities", player)
-        for text in ("`!profile [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory ", "`!twitch`"):
+        for text in ("`!profile [@player]`", "`!matches [@player]`", "`!cooldown`", "`!leaderboard [page]`", "`/linkriot ", "`/sharehistory ", "`!twitch`"):
             self.assertIn(text, player)
         games, people, admin = ["\n".join(p) for p in catalog.cards(inv, "staff").values()]
         self.assertIn("`!result blue`", games)
