@@ -2234,6 +2234,7 @@ class CaptainDraftView(pcl_ui.View):
         self.auction_task = None
         self.format_vote = None
         self.vote_timer = None
+        self.vote_refresh = None
         self.interrupted = False
         self.editors = {}
         self.role_controls = ()
@@ -2733,26 +2734,39 @@ class CaptainDraftView(pcl_ui.View):
 
         self.bind(self, start, begin)
 
+    @property
+    def primary_row(self):
+        # Put the player decision above both lineups. Admin overrides stay below.
+        return self.format_vote is not None
+
     def vote_current(self):
         return (self.format_vote is not None and self.auction_current() and not queue_test_mode
                 and active_queue_type == "captains" and not self.interrupted
                 and self.format_vote.matches(self, player_queue, queue_message_id,
                                              globals().get("game_number", 1)))
 
-    async def confirm_open_queue(self, interaction):
+    async def confirm_open_queue(self, interaction, *, override=False):
         import draft_vote
         from types import SimpleNamespace
         vote = self.format_vote
-        if interaction.user.id not in vote.captains and not is_admin_member(interaction.user):
-            return await interaction.followup.send("Either captain or staff must confirm.", ephemeral=True)
         async with team_generation_lock:
-            if not self.auction_current() or self.is_finished():
+            if (not self.auction_current() or self.is_finished() or self.completed
+                    or vote is None or self.format_vote is not vote):
                 return
+            if override:
+                if not draft_vote.is_vote_admin(interaction.user, self.channel.guild):
+                    return await interaction.followup.send("Only admins can override this vote.", ephemeral=True)
+                if vote.passed:
+                    return
+            elif interaction.user.id not in vote.captains and not is_admin_member(interaction.user):
+                return await interaction.followup.send("Either captain or staff must confirm.", ephemeral=True)
             if not self.vote_current() or draft_vote.time() >= vote.deadline:
                 return await draft_vote.advance(self, interaction)
-            if not vote.passed or vote.yes < draft_vote.NEEDED:
+            if not override and (not vote.passed or vote.yes < draft_vote.NEEDED):
                 return
             ctx = SimpleNamespace(send=self.channel.send, channel=self.channel, guild=self.channel.guild)
+            if override:
+                ctx.vote_admin = interaction.user
             vote.confirming = True
             try:
                 await generate_teams(ctx, open_vote=self)
@@ -2762,11 +2776,14 @@ class CaptainDraftView(pcl_ui.View):
             if self.auction_current():
                 return await draft_vote.resume(self, interaction, "Open Queue setup failed.")
             return
+        decision = "An admin switched this game" if override else vote.tally
         await interaction.edit_original_response(**pcl_ui.card(
-            content=f"**Open Queue confirmed · Game #{vote.game}**\n{vote.tally} · "
+            content=f"**Open Queue confirmed · Game #{vote.game}**\n{decision} · "
                     f"{vote.offer.open_gap:,} MMR gap. See the teams post.", edit=True))
 
     def stop(self):
+        if self.vote_refresh and not self.vote_refresh.done():
+            self.vote_refresh.cancel()
         if self.vote_timer and not self.vote_timer.done():
             self.vote_timer.cancel()
         super().stop()
@@ -6937,12 +6954,17 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
         return
 
     if open_vote is not None:
-        # Ready was already consumed by this exact draft. Only the explicit
-        # confirmation callback can use the lineup shown on the vote board.
+        # Use the exact displayed plan only inside a validated confirmation or
+        # one-click admin action. Never add synthetic Yes votes to the ballot.
         import draft_vote
         if (drafted is not None or open_vote is not captain_draft or not open_vote.vote_current()
-                or not open_vote.format_vote.confirming or not open_vote.format_vote.passed
-                or open_vote.format_vote.yes < draft_vote.NEEDED):
+                or not open_vote.format_vote.confirming):
+            return False
+        admin = getattr(ctx, "vote_admin", None)
+        if admin is not None:
+            if open_vote.format_vote.passed or not draft_vote.is_vote_admin(admin, open_vote.channel.guild):
+                return False
+        elif not open_vote.format_vote.passed or open_vote.format_vote.yes < draft_vote.NEEDED:
             return False
     elif active_queue_type == "captains" and drafted is None and captain_draft is not None:
         await ctx.send("Captains are drafting. Finish the draft and assign roles first.")
@@ -7037,7 +7059,8 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
     if open_vote is not None:
         # Never switch modes before tournament setup has succeeded. Commit
         # under the same generation lock and checkpoint as a regular match.
-        if not open_vote.vote_current():
+        if not open_vote.vote_current() or (
+                admin is not None and not draft_vote.is_vote_admin(admin, open_vote.channel.guild)):
             return False
         active_queue_type = "open"
         captain_draft = None

@@ -16,6 +16,8 @@ from test_draft_projection import lobby
 YES = "Yes, switch"
 NO = "No, keep draft"
 CONFIRM = "Confirm Open Queue"
+SWITCH = "Admin · Switch"
+SKIP = "Admin · Skip"
 
 
 def lineup(team):
@@ -33,6 +35,10 @@ class DraftVoteLifecycle(unittest.IsolatedAsyncioTestCase):
         await sim.asyncSetUp()
         self.app = app = sim.app
         sim.guild.me.bot = True
+        sim.guild.staff.guild = sim.guild
+        sim.guild.staff.bot = False
+        sim.guild.staff.roles = []
+        sim.guild.owner_id = 98
         app.bot.get_emoji = lambda uid: None
         app.bot._connection = Mock()
         app.captain_participation = lambda ids: [list(ids), list(ids)]
@@ -89,7 +95,7 @@ class DraftVoteLifecycle(unittest.IsolatedAsyncioTestCase):
         self.priority = d.priority_captain
         self.assertIn(self.priority, self.captains)
         self.assertFalse(website_draft.active(d))
-        self.assertEqual({b.label for b in d.children}, {YES, NO})
+        self.assertEqual([b.label for b in d.children], [YES, NO, SWITCH, SKIP])
         self.assertNotIn("choose first pick", app.pcl_ui.text(d.message).lower())
         self.assertNotIn("won the draw", app.pcl_ui.text(d.message).lower())
         self.assertFalse(app.queue_locked)
@@ -100,6 +106,107 @@ class DraftVoteLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.click(uid, YES if index < yes else NO)
         self.assertEqual(self.app.active_queue_type, "captains")
         self.assertFalse(self.app.queue_locked)
+
+    async def test_admin_switch_without_ballots_uses_preview_once(self):
+        sim, app = self.sim, self.app
+        offer = await self.open_vote(bid=True)
+        vote = self.d.format_vote
+        expected = [lineup(offer.blue), lineup(offer.red)]
+        app.waitlist_queue.update(sim.roster([55, 53]))
+        self.assertFalse(await app.generate_teams(sim.guild.context(sim.channel), open_vote=self.d))
+        switch = self.button(SWITCH)
+        await asyncio.gather(*(self.click(sim.guild.staff.id, switch) for _ in range(2)))
+        self.assertEqual(vote.ballots, {})
+        self.assertFalse(vote.confirming)
+        self.assertTrue(app.queue_locked)
+        self.assertIsNone(app.captain_draft)
+        self.assertEqual(app.active_queue_type, "open")
+        self.assertEqual([lineup(app.last_blue_team), lineup(app.last_red_team)], expected)
+        for player in app.last_blue_team + app.last_red_team:
+            self.assertNotIn("draft_captain", player)
+            self.assertNotIn("captain_price", player)
+        self.assertEqual(tuple(app.waitlist_queue), (55, 53))
+        self.assertEqual(sim.team_posts(), [app.last_teams_message_id])
+        self.assertEqual(len(sim.guild.history.posts), 1)
+        app.open_betting_for_current_match.assert_awaited_once()
+        decision = app.pcl_ui.text(self.d.message).lower()
+        self.assertIn("admin", decision)
+        self.assertIn("open queue", decision)
+        self.assertNotIn("6 yes", decision)
+        await sim.launch("captains")
+        self.assertEqual(tuple(app.player_queue), (55, 53))
+        self.assertEqual(app.other_game["queue_type"], "open")
+
+    async def test_admin_skip_keeps_draw_bid_and_retires_both_override_buttons(self):
+        await self.open_vote(bid=True)
+        vote = self.d.format_vote
+        await self.click(self.captains[0], YES)
+        switch, skip = self.button(SWITCH), self.button(SKIP)
+        await self.click(self.sim.guild.staff.id, skip)
+        await self.click(self.sim.guild.staff.id, switch)
+        await self.click(self.sim.guild.staff.id, skip)
+        self.assertEqual(vote.ballots, {self.captains[0]: True})
+        self.assertIsNone(self.d.format_vote)
+        self.assertEqual(self.d.captains, self.captains)
+        self.assertEqual(self.d.priority_captain, self.priority)
+        self.assertEqual(captain_auction.leader(self.d.saved["auction"]), [self.captains[0], 30])
+        self.assertEqual(self.app.active_queue_type, "captains")
+        self.assertFalse(self.app.queue_locked)
+        self.assertFalse(self.sim.team_posts())
+        self.app.open_betting_for_current_match.assert_not_awaited()
+        decision = self.app.pcl_ui.text(self.d.message).lower()
+        self.assertIn("admin", decision)
+        self.assertIn("captains draft", decision)
+        await self.click(self.priority, "Blue Side")
+        self.button("Draft a player")
+
+    async def test_admin_skip_after_pass_prevents_stale_confirmation(self):
+        await self.open_vote()
+        await self.cast(6)
+        self.assertEqual([b.label for b in self.d.children], [CONFIRM, SKIP])
+        confirm = self.button(CONFIRM)
+        await self.click(self.sim.guild.staff.id, SKIP)
+        await self.click(self.captains[0], confirm)
+        self.assertIsNone(self.d.format_vote)
+        self.assertEqual(self.d.priority_captain, self.priority)
+        self.button("First Pick")
+        self.assertFalse(self.app.queue_locked)
+        self.assertFalse(self.sim.team_posts())
+
+    async def test_admin_switch_tournament_failure_returns_to_original_draft(self):
+        app = self.app
+        await self.open_vote(bid=True)
+        vote = self.d.format_vote
+        app.riot.enabled = lambda: True
+        app.riot.RiotError = RuntimeError
+        app.riot.create_game = AsyncMock(side_effect=RuntimeError("simulated setup failure"))
+        await self.click(self.sim.guild.staff.id, SWITCH)
+        app.riot.create_game.assert_awaited_once()
+        self.assertFalse(vote.confirming)
+        self.assertIsNone(self.d.format_vote)
+        self.assertIs(app.captain_draft, self.d)
+        self.assertEqual(app.active_queue_type, "captains")
+        self.assertEqual(self.d.priority_captain, self.priority)
+        self.assertEqual(captain_auction.leader(self.d.auction), [self.captains[0], 30])
+        self.button("First Pick")
+        self.assertFalse(app.queue_locked)
+        self.assertFalse(self.sim.team_posts())
+        self.assertFalse(self.sim.guild.history.posts)
+        app.open_betting_for_current_match.assert_not_awaited()
+
+    async def test_admin_switch_in_second_game_leaves_first_game_untouched(self):
+        app, sim = self.app, self.sim
+        await sim.play(100)
+        await sim.launch("captains")
+        before = deepcopy(app.other_game)
+        self.assertTrue(before)
+        await self.open_vote()
+        await self.click(sim.guild.staff.id, SWITCH)
+        self.assertTrue(app.queue_locked)
+        self.assertEqual(app.active_queue_type, "open")
+        self.assertEqual(app.other_game, before)
+        self.assertEqual(len(sim.team_posts()), 2)
+        self.assertEqual(len(sim.guild.history.posts), 2)
 
     async def test_confirm_uses_preview_once_and_retains_waitlist_across_restart(self):
         sim, app = self.sim, self.app

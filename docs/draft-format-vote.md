@@ -1,6 +1,6 @@
 # Captains Draft format vote
 
-Approved pilot · cxal-draft-balance-01
+Open Queue vote · cxal-draft-balance-01
 
 ## Decision for the lobby
 
@@ -15,12 +15,21 @@ a favored captain. During the vote the website cannot accept a pick.
 | --- | --- |
 | Eligibility | The ten ready players, including both captains. No spectators, waitlisted players or staff proxies. |
 | Ballot | **Yes, switch** or **No, keep draft**. One private ballot per player. A later choice replaces the earlier one. |
-| Closing | All ten have responded or 60 seconds have elapsed, whichever happens first. Outstanding votes abstain. Only the final totals are public. |
+| Turnout | The top of the post shows how many of the ten players have voted and when voting closes. The bot batches updates and keeps individual choices private. Changing a vote does not increase turnout. |
+| Closing | All ten have responded or 30 seconds have elapsed, whichever happens first. Outstanding votes abstain. Yes and No totals appear only after the ballot closes normally. |
 | Threshold | Six Yes votes out of ten. Five Yes votes, including a tie, retain Captains Draft. |
-| Confirmation | Either captain or a staff member must press **Confirm Open Queue** within 30 seconds of passage. The tally alone cannot switch formats. |
+| Confirmation | For a normal player vote, either captain or a staff member must press **Confirm Open Queue** within a separate 30 seconds of passage. The tally alone cannot switch formats. |
+| Admin · Switch | During voting, one click starts the displayed Open Queue lineup for this game. No player votes or separate confirmation are required. The decision is labeled as an admin action. |
+| Admin · Skip | End the ballot or pending confirmation immediately. Keep the original captain pair, priority draw and bid. Old buttons stop working. |
 | Fallback | With insufficient support, no confirmation, a changed lineup or failed tournament setup, continue Captains with the existing draw. A canceled signup stays canceled. |
 | Restart | A pending vote or unconfirmed result expires. Recover the original captain pair and priority. No individual votes persist. |
 | Scope | The current game only. An approved switch uses the displayed teams under normal Open Queue rules. No captain price or captain result. Any waiting players retain Captains Draft priority. |
+
+The player buttons appear above the proposed teams. The separate admin row
+appears below both lineups on the same public post. Only the server owner,
+members with Discord Administrator, and members with the exact PCL Admin role
+can use the overrides. Other clicks receive a private denial. Captains and
+moderators retain ordinary confirmation access after a successful vote.
 
 ## Projection and trigger
 
@@ -50,7 +59,8 @@ concurrent confirmations, waitlist order, match isolation and setup failures.
 
 For live acceptance, verify the Discord layout and relative times on desktop
 and mobile. Check permissions and vote privacy as a seated player, a spectator
-and staff. Confirm a tie resumes the same priority draw and an explicitly
-confirmed switch publishes exactly the displayed lineup. Check the game mode,
+and staff. Check both override paths with and without administrator privileges.
+Confirm a tie resumes the same priority draw and either switch path publishes
+exactly the displayed lineup once. Check the game mode,
 waitlist, voice channels, auction and captain MMR after staging recovery with
 PostgreSQL.
