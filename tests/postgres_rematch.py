@@ -7,12 +7,15 @@ from uuid import uuid4
 
 import psycopg
 from discord.ext import commands
-from postgres_match_lifecycle import controls
+from postgres_match_lifecycle import captain_fixture, controls
 from postgres_relationships_smoke import LOCAL, TEAM
 from queue_history_fixture import Server
 
 import captain_auction
 import database as db
+import draft_history
+import draft_record
+import match_snapshot
 import mayram_ratings
 import pcl_ui
 import rematch_discord as ui
@@ -135,6 +138,21 @@ async def simulate():
                 d = load(mid)
                 await app.rematch_service.reconcile(server, d)
 
+        posted = {}
+
+        def remember(mode, blue, red, post, previous=None):
+            players = blue+red
+            lock = match_snapshot.one(players)
+            if mode == "mayram":
+                assert lock is None
+                return
+            assert lock["kind"] == ("rematch" if previous else "original")
+            assert lock["mode"] == mode and lock["previous_post"] == previous
+            assert not lock["swaps"]
+            if previous:
+                assert all(draft_record.KEY not in p for p in players)
+            posted[post] = (mode, lock, [p["discord_id"] for p in players])
+
         for mode in ("open", "captains", "mayram", "parallel"):
             parallel = mode == "parallel"
             mode = "captains" if parallel else mode
@@ -153,28 +171,28 @@ async def simulate():
             app.player_queue.update({uid: db.get_player(uid) for uid in ids})
             draft = None
             if mode == "captains":
-                draft = NS(
-                    confirmed=[True, True],
-                    roster=ids,
-                    teams=[ids[:5], ids[5:]],
-                    captains=[ids[0], ids[5]],
-                    assignments=[dict(zip(app.ROLES, ids[start:])) for start in (0, 5)],
-                )
+                draft = captain_fixture(app, ids)
                 app.captain_draft = draft
             app.ready_check = {"passed": True} if not draft else None
             with patch.object(app.recovery, "checkpoint", return_value=None):
                 await app.generate_teams(queues, draft)
             app.captain_draft = app.ready_check = None
             numbers = []
+            previous = None
             for index, winner in enumerate(("blue", "red", "red")):
                 mid = app.last_teams_message_id
                 history_id = app.last_match_history_message_id
                 numbers.append(app.game_number)
                 assert mid and history_id and len(set(numbers)) == index + 1
+                remember(mode, app.last_blue_team, app.last_red_team, mid, previous)
+                previous = mid
                 await app.result.callback(history, winner)
                 if mode == "open" and index == 1:
                     old = load(mid)
                     await app.rollback_latest(history)
+                    with db.connect() as conn:
+                        assert not conn.execute("SELECT id FROM matches WHERE result_message_id=%s", (mid,)).fetchone()
+                    assert match_snapshot.one(app.last_blue_team + app.last_red_team) == posted[mid][1]
                     assert not load(mid) and load(old["parent"])["state"] == "playing"
                     await app.result.callback(history, "blue")
                     assert load(mid)["score"] == [1, 1]
@@ -263,6 +281,8 @@ async def simulate():
                     )
                     assert app.other_game["voice"]["id"] == ready["ready_id"]
                     game = app.other_game
+                    remember(mode, game["blue"], game["red"], ready["ready_id"], mid)
+                    assert not any(match_snapshot.KEY in p for p in game["players"].values())
                     assert await app.record_other_result(history, "red", game)
                     assert not app.other_game and app.queue_message_id == signup
                     assert load(ready["ready_id"])["score"] == [2, 0]
@@ -294,6 +314,29 @@ async def simulate():
             ).fetchall() == [(2, 25, 0), (4, 25, 0), (5, 15, 0), (8, 15, 0)]
             assert c.execute("SELECT count(*) FROM matches").fetchone() == (8,)
             assert c.execute("SELECT count(*) FROM mayram_results").fetchone() == (3,)
+            rows = c.execute("""SELECT result_message_id, relationship_ids, relationship_roles, relationship_mode,
+                            captain_ids, draft_record, match_snapshot FROM matches ORDER BY id""").fetchall()
+            assert {row[0] for row in rows} == posted.keys()
+            assert sum(r[-1]["kind"] == "rematch" for r in rows) == 5
+            assert sum(draft_record.valid_picks(r[-2]) for r in rows if r[-2]) == 2
+            for post, lineup, roles, mode, pair, record, doc in rows:
+                queue, prior, ordered = posted[post]
+                assert queue == mode and lineup == ordered
+                assert doc["teams_message_id"] == post and doc["source"] == "staff"
+                assert all(doc[k] == prior[k] for k in ("locked_at", "roster", "kind", "previous_post"))
+                assert doc["lineup_changed"] is False and doc["locked_gaps"] == doc["final_gaps"]
+                if mode == "open":
+                    assert pair is None and record is None
+                    continue
+                result = draft_history.project(dict(relationship_mode=mode, relationship_ids=lineup,
+                    relationship_roles=roles, captain_ids=pair, draft_record=record, match_snapshot=doc))
+                if doc["kind"] == "rematch":
+                    assert record["kind"] == "rematch" and "picks" not in record
+                    assert result["status"] == "rematch" and result["choices"] is None
+                    assert result["first_pick"] is None and result["final_captains"]
+                else:
+                    assert result["status"] == "recorded" and len(result["choices"]) == 8
+            print("Eight independent role locks, five rematches and two fresh draft orders passed")
 
 
 if __name__ == "__main__":

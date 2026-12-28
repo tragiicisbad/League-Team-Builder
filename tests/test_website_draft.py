@@ -102,6 +102,7 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         d.message.edit.side_effect = RuntimeError("unavailable")
         self.assertEqual(await self.post(0,s,player=2),503)
         self.assertEqual((d.teams,d.turn,d.revision),([[0],[1]],0,0))
+        self.assertEqual(d.pick_history, [])
         d.message.edit.side_effect = None
         results = await asyncio.gather(*(self.post(0,s,player=i) for i in (2,3)))
         self.assertEqual(sorted(results),[200,409])
@@ -109,6 +110,10 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         self.assertEqual(d.saved['teams'],d.teams)
         self.assertNotIn('web_room',d.saved)
         red = await self.read(1)
+        self.assertEqual(len(d.pick_history), 1)
+        self.assertEqual(d.saved["pick_history"], d.pick_history)
+        self.assertNotIn("pick_history", red)
+        self.assertNotIn("draft_context", red)
         picker = next(b for b in d.children if b.label=='Draft a player')
         click = self.h.interaction(1)
         await picker.callback(click)
@@ -119,6 +124,7 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         updated=choose.edit_original_response.await_args.kwargs['view']
         await updated.children[1].callback(self.h.interaction(1))
         self.assertEqual(d.teams[1],[1,4])
+        self.assertEqual([x["source"] for x in d.pick_history], ["web", "discord"])
         self.assertEqual(await self.post(1,red,player=5),409)
         self.assertEqual((await self.read(1))['turn'],2)
 
@@ -145,6 +151,8 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         statuses=await asyncio.gather(self.post(1,s,'confirm'),self.post(1,s,'confirm'))
         self.assertEqual(sorted(statuses),[200,404])
         self.assertTrue(d.completed)
+        self.assertEqual(sorted(p["slot"] for p in d.pick_history), list(range(1, 9)))
+        self.assertEqual(len({p["player"] for p in d.pick_history}), 8)
         self.assertEqual(self.ns['generate_teams'].await_count,2)
         await self.read(0,404)
 
@@ -188,6 +196,8 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         self.assertIn([1,9],s["moves"]["8"])
         self.assertEqual(await self.post(0,s,player=8),200)
         self.assertIn(9,d.teams[1])
+        self.assertEqual([(p["player"], p["decision"], p["automatic"]) for p in d.pick_history],
+                         [(8, 1, False), (9, 1, True)])
         self.assertEqual(d.saved["turn"],d.turn)
 
 

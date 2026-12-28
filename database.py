@@ -208,7 +208,9 @@ def setup_database():
             ADD COLUMN IF NOT EXISTS relationship_ids BIGINT[],
             ADD COLUMN IF NOT EXISTS relationship_roles TEXT[],
             ADD COLUMN IF NOT EXISTS relationship_mode TEXT,
-            ADD COLUMN IF NOT EXISTS captain_ids BIGINT[]""")
+            ADD COLUMN IF NOT EXISTS captain_ids BIGINT[],
+            ADD COLUMN IF NOT EXISTS draft_record JSONB,
+            ADD COLUMN IF NOT EXISTS match_snapshot JSONB""")
         cursor.execute(f"""CREATE INDEX IF NOT EXISTS {table}_relationship_ids
             ON {table} USING gin (relationship_ids)""")
     cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
@@ -614,13 +616,13 @@ def _archive_season(conn, season_name, archived_at, projections):
             season_name, archived_at,
             original_match_id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode, captain_ids
+            relationship_ids, relationship_roles, relationship_mode, captain_ids, draft_record, match_snapshot
         )
         SELECT
             %s, %s,
             id, date_played, winner,
             blue_team, red_team, blue_rating, red_rating, rating_change,
-            relationship_ids, relationship_roles, relationship_mode, captain_ids
+            relationship_ids, relationship_roles, relationship_mode, captain_ids, draft_record, match_snapshot
         FROM matches
     """, (season_name, archived_at))
 
@@ -1318,12 +1320,24 @@ def get_leaderboard(limit=10, offset=0):
 
 
 def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_change, *,
-               assignments=None, mode=None, transaction=None, result_message_id=None):
-    ids = roles = captains = None
+               assignments=None, mode=None, transaction=None, result_message_id=None,
+               game_number=None, history_message_id=None, teams_message_id=None,
+               result_source=None, measurements=None):
+    ids = roles = captains = record = snapshot = None
     if assignments and len(blue_team) == len(red_team) == 5 and len(assignments) == 10:
         ids = [p["discord_id"] for p in assignments]
         roles = [p.get("assigned_role") for p in assignments]
+        import match_snapshot
+        from psycopg.types.json import Jsonb
+        lock = match_snapshot.settle(assignments, mode, game_number, teams_message_id,
+                                     history_message_id, result_source, measurements)
+        if lock is not None:
+            snapshot = Jsonb(lock)
         if mode == "captains" and len(set(ids)) == 10:
+            import draft_record
+            evidence = draft_record.for_result(assignments, game_number, history_message_id)
+            if evidence is not None:
+                record = Jsonb(evidence)
             sides = [[p["discord_id"] for p in team if p.get("draft_captain") is True]
                      for team in (assignments[:5], assignments[5:])]
             if all(len(side) == 1 for side in sides):
@@ -1332,10 +1346,10 @@ def save_match(winner, blue_team, red_team, blue_rating, red_rating, rating_chan
         saved = conn.execute("""
             INSERT INTO matches (
                 date_played, winner, blue_team, red_team, blue_rating, red_rating, rating_change,
-                relationship_ids, relationship_roles, relationship_mode, captain_ids, result_message_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
+                relationship_ids, relationship_roles, relationship_mode, match_snapshot, draft_record, captain_ids, result_message_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (result_message_id) WHERE result_message_id IS NOT NULL DO NOTHING RETURNING id
         """, (datetime.now().strftime("%Y-%m-%d %H:%M"), winner, json.dumps(blue_team),
-              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, captains, result_message_id)).fetchone()
+              json.dumps(red_team), blue_rating, red_rating, rating_change, ids, roles, mode, snapshot, record, captains, result_message_id)).fetchone()
         return saved[0] if saved else None
 
 

@@ -346,12 +346,15 @@ class Service:
             )
             if voice:
                 voice["game_number"] = d["number"]
+            import match_snapshot
+            signups = {p["discord_id"]: dict(p) for p in blue + red}
+            match_snapshot.lock(blue, red, d["mode"], parent=d["match"])
             game = {
                 "game_number": d["number"],
                 "queue_type": d["mode"],
                 "locked": True,
                 "test_mode": False,
-                "players": {p["discord_id"]: p for p in blue + red},
+                "players": signups,
                 "waitlist": {},
                 "message_id": None,
                 "channel_id": channel.id,
@@ -398,10 +401,13 @@ class Service:
                 if d.get("retry_after", 0) > time.time():
                     return
                 try:
+                    import match_snapshot
                     code = await app.riot.create_game(
                         {
-                            "blue": app.last_blue_team,
-                            "red": app.last_red_team,
+                            "blue": match_snapshot.for_tournament(app.last_blue_team),
+                            "red": match_snapshot.for_tournament(app.last_red_team),
+                            "queue_type": d["mode"],
+                            "game_number": d["number"],
                             "channel_id": channel.id,
                             "guild_id": guild.id,
                             "teams_message_id": mid,
