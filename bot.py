@@ -2247,6 +2247,9 @@ class CaptainDraftView(pcl_ui.View):
         self.started = False
         self.priority_captain = None
         self.first_pick_captain = None
+        self.pick_history = []
+        self.draft_context = None
+        self.rank_labels = {}
         self.completed = False
         self.turn = 0
         self.assignments = [{},{}]
@@ -2354,6 +2357,8 @@ class CaptainDraftView(pcl_ui.View):
         previous = {key: copy.deepcopy(getattr(self, key)) for key in fields}
         previous["roster"] = self.roster.copy()
         try:
+            previous.update(pick_history=copy.deepcopy(self.pick_history),
+                            draft_context=copy.deepcopy(self.draft_context))
             return await action(interaction)
         except (Exception, asyncio.CancelledError) as exc:
             if self.revision != revision:
@@ -2490,7 +2495,8 @@ class CaptainDraftView(pcl_ui.View):
         try:
             from draft_ranks import draft_snapshot
             members = tuple(uid for uid, p in self.roster.items() if not p.get("test_player"))
-            self.solo_ranks = await draft_snapshot(await asyncio.to_thread(approved_profile_urls, members))
+            urls = await asyncio.to_thread(approved_profile_urls, members)
+            self.solo_ranks = await draft_snapshot(urls)
         except Exception:
             # Optional display data must never prevent a draft from starting.
             logging.warning("Captains Draft Solo/Duo lookup unavailable")
@@ -2671,6 +2677,8 @@ class CaptainDraftView(pcl_ui.View):
                 if len(self.teams[side]) >= 5:
                     await interaction.followup.send("This team already has five players.", ephemeral=True)
                     return
+                import draft_record
+                draft_record.note_pick(self, [(self.turn, side, uid)], "discord")
                 self.teams[side].append(uid)
                 self.turn += 1
                 content = ("Teams drafted. Captains: assign your players to roles below."
@@ -2846,6 +2854,24 @@ class CaptainDraftView(pcl_ui.View):
                     self.order = [first_side, other_side, other_side, first_side,
                                   first_side, other_side, other_side, first_side]
                     self.started = True
+                    import draft_record
+                    # Confirm rank approvals again after bidding and before the first pick.
+                    self.rank_labels = {}
+                    if self.solo_ranks:
+                        try:
+                            members = tuple(u for u, p in self.roster.items() if not p.get("test_player"))
+                            profiles = await asyncio.to_thread(approved_profile_urls, members)
+                            self.rank_labels = {u: self.solo_ranks[url] for u, url in profiles.items()
+                                                if url in self.solo_ranks}
+                        except Exception:
+                            logging.warning("Optional draft rank confirmation unavailable")
+                    self.draft_context = draft_record.at_start(self, choosing_priority)
+                    if not queue_test_mode:
+                        try:
+                            self.draft_context["captain_form"] = await asyncio.wait_for(
+                                asyncio.to_thread(draft_record.captain_form, connect, tuple(self.captains)), 1)
+                        except Exception:
+                            logging.warning("Prior captain standings unavailable. Continuing without them.")
                     content = self.pick_prompt()
                 await self.publish(interaction, content)
 
@@ -4707,14 +4733,36 @@ async def start_tournament_service():
     global tournament_service, last_blue_team, last_red_team, queue_locked
     global queue_channel_id, last_teams_channel_id, last_teams_message_id, active_betting_id
     global queue_message_id, last_match_history_message_id, last_match_history_channel_id
-    global last_teams_embed_description
+    global last_teams_embed_description, active_queue_type, game_number
     if tournament_service is not None:
         return
     game = riot.pending_game()
     if game:
         state = game["snapshot"]
-        last_blue_team, last_red_team = state["blue"], state["red"]
-        player_queue.update({p["discord_id"]: p for p in last_blue_team + last_red_team})
+        # Queue recovery precedes tournament recovery. Keep evidence only for an exact match.
+        import match_snapshot
+        blue, red = state["blue"], state["red"]
+        saved = last_blue_team + last_red_team
+        checkpoint = match_snapshot.one(saved)
+
+        def same_team(previous, pending):
+            keys = ("discord_id", "assigned_role", "draft_captain", "captain_price", "series_id",
+                    "primary_role", "secondary_role", "third_role", "rating", "role_ratings")
+            return (len(previous) == len(pending) == 5 and
+                    all(a.get(k) == b.get(k) for a, b in zip(previous, pending) for k in keys))
+
+        if not (queue_snapshot_restored and queue_locked and not queue_test_mode
+                and last_teams_message_id and last_teams_message_id == state.get("teams_message_id")
+                and last_teams_channel_id == state["channel_id"] and match_guild_id() == state.get("guild_id")
+                and checkpoint and active_queue_type == state.get("queue_type", active_queue_type)
+                and same_team(last_blue_team, blue) and same_team(last_red_team, red)
+                and match_snapshot.verified(checkpoint, active_queue_type, match_snapshot.positions(saved))):
+            last_blue_team, last_red_team = blue, red
+            if state.get("queue_type") in match_snapshot.MODES:
+                active_queue_type = state["queue_type"]
+                if type(state.get("game_number")) is int and state["game_number"] > 0:
+                    game_number = state["game_number"]
+        player_queue.update({p["discord_id"]: p for p in blue + red})
         queue_locked = True
         queue_channel_id = state.get("queue_channel_id") or state["channel_id"]
         queue_message_id = state.get("queue_message_id")
@@ -5429,6 +5477,9 @@ async def resolve_tournament_result(game, winner, match_id):
             return
         channel = match_posts.history(guild)
         ctx = SimpleNamespace(channel=channel, guild=guild, send=channel.send if channel else None)
+        if match_id:
+            ctx._verified_tournament = True
+            ctx._lane_performance = game.get("_lane_performance")
         if not await record_tournament_result(ctx, winner, current, match_id):
             raise riot.RiotError("Match history unavailable or match identity changed. Result deferred.")
 
@@ -7035,6 +7086,8 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
             await start_ready_check(ctx.channel)
             return
 
+    cap = None
+    signup_mode = active_queue_type
     if len(player_queue) < MAX_QUEUE_SIZE:
         await send_embed(
             ctx,
@@ -7113,12 +7166,14 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
             return False
         best_blue, best_red, rating_diff, lane_diff, role_penalty_total = plan
 
+    import match_snapshot
     tournament_code = None
     if riot.enabled() and not queue_test_mode and active_queue_type != "mayram":
         try:
             tournament_code = await riot.create_game({
                 "blue": best_blue, "red": best_red, "channel_id": ctx.channel.id,
-                "guild_id": ctx.guild.id
+                "guild_id": ctx.guild.id, "game_number": game_number,
+                "queue_type": match_snapshot.tournament_mode(active_queue_type, best_blue + best_red)
             })
         except riot.RiotError as exc:
             await send_embed(ctx, "Tournament Setup Needed", str(exc), COLOR_WARNING)
@@ -7138,6 +7193,13 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
         elapsed = (datetime.now() - queue_started_at).total_seconds()
         for participant in best_blue + best_red:
             participant["community_wait"] = max(0, round(elapsed))
+    if not queue_test_mode and active_queue_type in match_snapshot.MODES:
+        # Match-only copies keep private evidence off signups and the Riot recovery copy.
+        best_blue, best_red = [dict(p) for p in best_blue], [dict(p) for p in best_red]
+        if drafted is not None:
+            import draft_record
+            draft_record.attach(drafted, best_blue, best_red)
+        match_snapshot.lock(best_blue, best_red, active_queue_type, exception_cap=cap, signup_mode=signup_mode)
     last_blue_team = best_blue
     last_red_team = best_red
     queue_locked = True
@@ -7154,8 +7216,10 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
         f"Tournament lobby code: `{tournament_code}`\nJoin using this code and keep the displayed Blue/Red teams."
         if tournament_code else None
     )
+    ranks = await panel_ranks(last_blue_team + last_red_team)
+    match_snapshot.panel(last_blue_team + last_red_team, ranks)
     embed = build_teams_embed(
-        ranks=await panel_ranks(last_blue_team + last_red_team),
+        ranks=ranks,
         title=last_teams_embed_title,
         description=last_teams_embed_description
     )
@@ -7330,6 +7394,9 @@ async def swap_players(ctx, player_one_arg, player_two_arg, *, react=True, match
         other["embed_description"] = swap_description
         other["revision"] = other.get("revision", 0) + 1
         voice = other.get("voice")
+    import match_snapshot
+    match_snapshot.note_swap((other["blue"] + other["red"]) if other else (last_blue_team + last_red_team),
+                             player_one["discord_id"], player_two["discord_id"], bypass)
     # Persist both rosters and invalidate old result confirmations before
     # fetching OP.GG ranks or waiting on any Discord edit.
     save_queue_snapshot()
@@ -7560,8 +7627,12 @@ async def apply_result(ctx, winner: str, *, other=None):
     sync = []
     with connect() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(737015204303)")
+        import match_snapshot
         saved_match_id = save_match(
-            assignments=lobby_players, mode=mode,
+            teams_message_id=teams_id, result_source=match_snapshot.classify(ctx, teams_id, winner),
+            measurements=getattr(ctx, "_lane_performance", None),
+            assignments=lobby_players, mode=mode, game_number=pending_rollback["game_number"],
+            history_message_id=pending_rollback["last_match_history_message_id"],
             winner=winner, blue_team=blue_names, red_team=red_names, blue_rating=blue_rating,
             red_rating=red_rating, rating_change=base_rating_change, transaction=conn,
             result_message_id=teams_id or pending_rollback["last_match_history_message_id"],

@@ -10,6 +10,9 @@ FIELDS = ("captains", "teams", "eligibility_order", "invalid_ratings", "rating_l
 
 def checkpoint(draft, panel, test):
     data = {key: copy.deepcopy(getattr(draft, key)) for key in FIELDS}
+    # Optional keys keep v1 checkpoints readable in both directions.
+    data["pick_history"] = copy.deepcopy(getattr(draft, "pick_history", None))
+    data["draft_context"] = copy.deepcopy(getattr(draft, "draft_context", None))
     data.update(version=1, guild=draft.channel.guild.id, channel=draft.channel.id,
                 panel=panel, message=draft.message.id, test=test, roster=list(draft.roster),
                 excused=sorted(draft.excused), expires=time.time() + 900)
@@ -58,10 +61,11 @@ def restore(draft, data, panel, test, roles):
             from captain_auction import draw_options
             ranked = data["eligibility_order"]
             if ("auction" in data or data["invalid_ratings"] or data["rating_lookup_failed"]
-                    or (not test and participation is None) or not caps or caps != ranked[:2]
+                    or (not test and participation is None) or not caps or len(ranked) < 2
+                    or (set(caps) != set(ranked[:2]) if data["started"] else caps != ranked[:2])
                     or any(draft.roster[a]["rating"] > draft.roster[b]["rating"]
                            for a, b in zip(ranked, ranked[1:]))
-                    or draw_options(draft.roster, ranked, participation, excused) != ([(caps[0], caps[1])], True)):
+                    or draw_options(draft.roster, ranked, participation, excused) != ([(ranked[0], ranked[1])], True)):
                 return False
         if caps:
             if (len(caps) != 2 or len(set(caps)) != 2 or excused.intersection(caps)
@@ -109,6 +113,9 @@ def restore(draft, data, panel, test, roles):
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         return False
     draft.__dict__.update(fields)
+    # Never invent earlier choices from roster order when resuming an old draft.
+    import draft_record
+    draft_record.resume(draft, data)
     draft.fallback_pair = fallback
     draft.participation = participation
     draft.excused = excused

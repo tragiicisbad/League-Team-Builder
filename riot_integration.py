@@ -281,6 +281,15 @@ class TournamentService:
             if match.get("metadata", {}).get("matchId") != match_id:
                 raise RiotError("Riot returned a different match.")
             winner = verified_winner(match, game["snapshot"])
+            # Optional evidence is associated only with this verified result.
+            # Do not mutate the pending game or persist raw Match-V5 payloads.
+            try:
+                from lane_performance import collect
+                evidence = await collect(match, game["snapshot"], match_id, request)
+                if evidence is not None:
+                    game = dict(game, _lane_performance=evidence)
+            except Exception:
+                pass  # Preserve result processing without logging account data.
             await self.resolve(game, winner, match_id)
 
     async def callback(self, req):

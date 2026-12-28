@@ -134,6 +134,8 @@ def next_team(d):
 
 async def commit_pick(d, event, picks, summary):
     """Commit an already checked move while holding the draft mutex."""
+    import draft_record
+    draft_record.note_pick(d, picks, "web" if event is None else "discord")
     for _, t, u in picks:
         d.teams[t].append(u)
     left = rules.slots(d.order, d.teams)
