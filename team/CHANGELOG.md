@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-28 — cxal-draft-records-01 — Private match and draft tracking
+- By — @cxal-dev
+- Public — skip
+- Changed — Record observed captain decisions, automatic picks, pre-match roles and ratings, swaps and results in the existing match transaction. Preserve archive evidence and unknowns. Keep draft rules intact and optional Riot measurements off.
+- Verified — 1,291 offline Python tests, 11 PostgreSQL suites and 5 web scripts passed locally. No hosted staging or live acceptance was performed.
+- Follow-up — Check the first eligible completed draft privately. Suspend season rollover on any older writer. Keep Draft Replay separate.
+
 ## 2026-12-27 — cxal-draft-balance-01 — Shorter Open Queue vote
 - By — @cxal-dev
 - Public — You have 30 seconds to vote on Open Queue. See how many players have voted above the lineups. Admins can switch to the proposed teams or skip the vote and keep Captains Draft.
