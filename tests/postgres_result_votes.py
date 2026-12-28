@@ -107,6 +107,8 @@ async def simulate():
         with db.connect() as conn:
             game, winner = conn.execute("SELECT id,winner FROM matches WHERE result_message_id=%s", (match,)).fetchone()
             assert winner == "blue"
+            evidence = conn.execute("SELECT match_snapshot FROM matches WHERE id=%s", (game,)).fetchone()[0]
+            assert evidence["source"] == "participant_vote" and evidence["performance"] is None
             assert conn.execute("SELECT count(*) FROM matches").fetchone() == (1,)
             assert conn.execute("SELECT state,game FROM pcl_pools WHERE post=%s", (match,)).fetchone() == ("blue", game)
             deltas = dict(conn.execute("SELECT player,delta FROM pcl_picks WHERE post=%s", (match,)).fetchall())
