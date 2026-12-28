@@ -1,6 +1,7 @@
 """Exercise the real Start Draft controls and private receipts, without Discord."""
 import asyncio
 from copy import deepcopy
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -24,10 +25,12 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         ns["captain_draft"] = d
         self.assertEqual(d.captains, list(captains))
 
-    async def click(self, uid, label, *, bot=False, error=None):
+    async def click(self, uid, label, *, bot=False, error=None, actor=None):
         control = (next(c for c in self.d.children if c.label == label)
                    if isinstance(label, str) else label)
         i = self.h.interaction(uid)
+        if actor is not None:
+            i.user = actor
         i.user.bot = bot
         i.edit_original_response.side_effect = error
         await control.callback(i)
@@ -50,7 +53,8 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.d.format_vote)
         click = await self.start()
         text = self.read().replace("**", "")
-        self.assertIn("Do you want to swap to Open Queue?", text)
+        self.assertIn("Switch to Open Queue?", text)
+        self.assertIn("0 of 10 voted", text)
         self.assertIn("1,345 MMR", text)
         self.assertIn("10 MMR", text)
         self.assertIn("24", text)
@@ -60,7 +64,12 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Review", text)
         self.assertNotIn("ballots", str(self.d.saved))
         self.assertFalse(click.edit_original_response.await_args.kwargs["allowed_mentions"].users)
-        self.assertEqual([b.label for b in self.d.children], ["Yes, switch", "No, keep draft"])
+        self.assertEqual([b.label for b in self.d.children],
+                         ["Yes, switch", "No, keep draft", "Admin · Switch", "Admin · Skip"])
+        groups = [c["components"] for c in self.d.to_components()]
+        self.assertEqual(groups[0][1]["type"], 1)
+        self.assertEqual(groups[-1][-1]["type"], 1)
+        self.assertEqual([b["label"] for b in groups[0][1]["components"]], ["Yes, switch", "No, keep draft"])
         self.assertTrue(all(not b.emoji for b in self.d.children))
         for team in (self.d.format_vote.offer.blue, self.d.format_vote.offer.red):
             for p in team:
@@ -70,6 +79,104 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(f"{p['role_ratings'][role]:,}", line)
         self.assertEqual(self.ns["player_queue"], before)
         self.assertEqual(self.d.teams, [[0], [1]])
+        self.ns["generate_teams"].assert_not_called()
+
+    def actor(self, uid=99, *, admin=False, role=None):
+        roles = [SimpleNamespace(name=role, id=7)] if role else []
+        return SimpleNamespace(id=uid, bot=False, guild=self.d.channel.guild, roles=roles,
+                               guild_permissions=SimpleNamespace(administrator=admin))
+
+    async def test_turnout_is_private_and_preserves_ids_and_30_second_deadline(self):
+        start = draft_vote.time()
+        await self.start()
+        vote = self.d.format_vote
+        deadline = vote.deadline
+        self.assertEqual(draft_vote.VOTE_SECONDS, 30)
+        self.assertGreaterEqual(deadline, start + 30)
+        self.assertLessEqual(deadline, draft_vote.time() + 30)
+        controls = self.d.children
+        await asyncio.gather(*(self.click(uid, controls[uid % 2]) for uid in range(7)))
+        await self.d.vote_refresh
+        self.assertEqual(self.d.children, controls)
+        self.d.message.edit.assert_awaited_once()
+        self.assertIn("7 of 10 voted", self.read())
+        self.assertNotIn("4 Yes", self.read())
+        self.assertNotIn("3 No", self.read())
+        self.assertFalse(self.d.message.edit.await_args.kwargs["allowed_mentions"].users)
+        await self.click(0, controls[1])
+        self.assertEqual(len(vote.ballots), 7)
+        self.assertEqual(vote.deadline, deadline)
+        self.assertEqual(vote.yes, 3)
+        self.assertNotIn("ballots", str(self.d.saved))
+        self.d.message.edit.assert_awaited_once()
+
+    async def test_turnout_edit_failure_keeps_votes_and_callbacks(self):
+        await self.start()
+        self.d.message.edit.side_effect = OSError("offline")
+        buttons = self.d.children
+        with patch.object(draft_vote, "TURNOUT_DELAY", 0), self.assertLogs(level="WARNING"):
+            await self.click(0, buttons[0])
+            await self.d.vote_refresh
+        self.assertEqual(self.d.format_vote.ballots, {0: True})
+        self.d.message.edit.side_effect = None
+        await self.click(1, buttons[1])
+        await self.d.vote_refresh
+        self.assertIn("2 of 10 voted", self.read())
+        self.assertEqual(self.d.children, buttons)
+
+    async def test_override_rejects_nonadmins_wrong_server_and_bots(self):
+        await self.start()
+        other = self.actor(admin=True)
+        other.guild = SimpleNamespace(id=22)
+        for member, bot in [(self.actor(0), False), (self.actor(role="Moderator"), False),
+                            (self.actor(role="admin"), False), (self.actor(44), False),
+                            (other, False), (self.actor(admin=True), True)]:
+            for action in ("Admin · Switch", "Admin · Skip"):
+                click = await self.click(member.id, action, actor=member, bot=bot)
+                self.assertTrue(click.followup.send.await_args.kwargs["ephemeral"])
+                self.assertIn("Only admins", click.followup.send.await_args.args[0])
+        self.assertFalse(self.d.format_vote.ballots)
+        self.ns["generate_teams"].assert_not_called()
+
+    async def test_admin_role_can_skip_and_pending_progress_cannot_replace_draft(self):
+        await self.start()
+        await self.click(2, "No, keep draft")
+        await self.click(99, "Admin · Skip", actor=self.actor(role="Admin"))
+        await self.d.vote_refresh
+        self.d.message.edit.assert_not_awaited()
+        self.assertIsNone(self.d.format_vote)
+        self.assertIn("Captains Draft continues", self.read())
+
+    async def test_admin_switch_rechecks_permission_after_waiting_for_lock(self):
+        await self.start()
+        actor = self.actor(admin=True)
+        async with self.ns["team_generation_lock"]:
+            task = asyncio.create_task(self.click(actor.id, "Admin · Switch", actor=actor))
+            await asyncio.sleep(0)
+            self.assertTrue(self.d.mutex.locked())
+            actor.guild_permissions.administrator = False
+        i = await task
+        self.assertIn("Only admins", i.followup.send.await_args.args[0])
+        self.ns["generate_teams"].assert_not_called()
+        self.assertIsNotNone(self.d.format_vote)
+
+    async def test_expired_admin_action_preserves_ordinary_vote_result(self):
+        await self.start()
+        for uid in range(6):
+            await self.click(uid, "Yes, switch")
+        self.d.channel.guild.owner_id = 99
+        with patch.object(draft_vote, "time", return_value=self.d.format_vote.deadline):
+            await self.click(99, "Admin · Switch", actor=self.actor())
+        self.assertTrue(self.d.format_vote.passed)
+        self.assertIn("Confirm Open Queue", self.read())
+        self.ns["generate_teams"].assert_not_called()
+
+    async def test_admin_switch_rejects_a_changed_lineup(self):
+        await self.start()
+        self.ns["player_queue"][2]["role_ratings"]["Top"] += 1
+        await self.click(99, "Admin · Switch", actor=self.actor(admin=True))
+        self.assertIsNone(self.d.format_vote)
+        self.assertIn("lineup changed", self.read())
         self.ns["generate_teams"].assert_not_called()
 
     async def test_only_seated_humans_one_changeable_vote_and_identical_buttons(self):
