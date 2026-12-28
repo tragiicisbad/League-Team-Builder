@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## cxal-open-rescue-01 — Open Queue emergency fills and one-game lane limits
+- Owner and branch — @cxal-dev · cxal-dev/cxal-open-rescue-01
+- Status and last update — In progress · 2026-12-27
+- Scope — Open signup diagnosis, private fill offers and admin lane exceptions. Queue panel, role prompts, team solver, staff queue diagnostics, bot signup and ready lifecycle, tests and docs.
+- Handoff — Preserve one normal ready check. Keep Captains voting, substitutions, scoring, other games and active claims separate.
+
 ## cxal-coin-predictions-01 — PCL Coin balances and matched predictions
 - Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-01
 - Status and last update — In progress · 2026-12-16
