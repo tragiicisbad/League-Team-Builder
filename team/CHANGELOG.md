@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-27 — cxal-draft-balance-01 — Shorter Open Queue vote
+- By — @cxal-dev
+- Public — You have 30 seconds to vote on Open Queue. See how many players have voted above the lineups. Admins can switch to the proposed teams or skip the vote and keep Captains Draft.
+- Changed — Show participation without identifying voters. Keep the six-Yes threshold and captain or staff confirmation for player votes. Limit one-click overrides to admins and preserve the original draw on Skip.
+- Verified — 1,180 offline tests passed. The timer closed at 30.015 seconds in a separate simulation. Live Discord and PostgreSQL acceptance remain open.
+- Follow-up — cxal-draft-balance-live-01
+
 ## 2026-12-27 — 70xrightt-stats-boards-01-history-weekly — Weekly leaderboard movement
 - By — @cxal-dev · Claim #258
 - Public — In #leaderboard, choose Browse Leaderboard → Current → Overall → Weekly movement to see your rank and rating changes since Monday. The first comparison needs a Monday snapshot.
