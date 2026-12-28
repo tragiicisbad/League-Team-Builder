@@ -49,8 +49,9 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         await a.update_queue_message()
         self.assertIsNone(a.ready_check)
         self.assertTrue(a.coverage_blocked())
-        self.assertIn("pcl:queue:volunteer", str(pcl_ui.components(self.post)))
-        self.assertIn("Waiting for a valid lineup", pcl_ui.text(self.post))
+        self.assertNotIn("pcl:queue:volunteer", str(pcl_ui.components(self.post)))
+        self.assertIn("No volunteer needed", pcl_ui.text(self.post))
+        self.assertIn("1,200", pcl_ui.text(self.post))
         self.assertEqual(list(a.player_queue),list(rows))
         a.waitlist_queue[11] = dict(rows[8], discord_id=11)
         await a.update_queue_message()
@@ -70,6 +71,12 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         a.player_queue.update(rows)
         await a.update_queue_message()
         self.assertIsNone(a.ready_check)
+        controls = [item["components"] for item in pcl_ui.components(self.post)[0]["components"]
+                    if item["type"] == 1]
+        self.assertEqual(controls[0][0]["label"], "Review Support")
+        self.assertEqual([button["label"] for button in controls[1]], ["JOIN", "LEAVE"])
+        self.assertEqual([item["type"] for item in pcl_ui.components(self.post)[0]["components"][:3]],
+                         [10, 1, 1])
         i = self.interaction(a.queue_message_id)
         i.user = NS(id=4)
         i.response.send_message = AsyncMock()
@@ -93,6 +100,7 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a.player_queue[4]["third_role"],"Jungle")
         self.assertEqual(a.player_queue[4]["emergency_role"], "Support")
         self.assertEqual(self.saved()["players"]["4"]["emergency_role"], "Support")
+        self.assertEqual(sum("| Ready Check" in pcl_ui.text(p) for p in self.channel.posts.values()), 1)
 
     async def test_partial_offer_withdraw_and_stale_click(self):
         from test_three_roles import sample
@@ -103,19 +111,22 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         a.player_queue.update(rows)
         await a.update_queue_message()
         i = self.interaction(a.queue_message_id)
-        i.user = NS(id=4)
+        uid, other = a.current_rescue().offers
+        self.assertIn("0 of 2 accepted", pcl_ui.text(self.post))
+        i.user = NS(id=uid)
         button = a.QueueTeamsView(volunteer=True).volunteer
         await button.callback(i)
         self.assertIn("another volunteer", i.followup.send.await_args.args[0])
         view = i.followup.send.await_args.kwargs["view"]
-        i.user = NS(id=1)
+        i.user = NS(id=other)
         await view.agree.callback(i)
-        self.assertNotIn("emergency_fill", a.player_queue[4])
-        i.user = NS(id=4)
+        self.assertNotIn("emergency_fill", a.player_queue[uid])
+        i.user = NS(id=uid)
         await button.callback(i)
         await i.followup.send.await_args.kwargs["view"].agree.callback(i)
         self.assertTrue(a.coverage_blocked())
-        self.assertEqual(a.player_queue[4]["emergency_role"], "Support")
+        self.assertEqual(a.player_queue[uid]["emergency_role"], "Support")
+        self.assertIn("1 of 2 accepted", pcl_ui.text(self.post))
         await view.agree.callback(i)
         self.assertIn("Queue changed", i.response.send_message.await_args.args[0])
         await button.callback(i)
@@ -123,7 +134,7 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a.player_queue, rows)
         self.assertEqual(list(a.player_queue), list(rows))
 
-    async def test_preview_expires_while_solving(self):
+    async def test_cached_preview_expires_during_discord_ack(self):
         from test_three_roles import sample
         a = self.app
         a.start_ready_check = self.real_start
@@ -132,11 +143,10 @@ class Signup(unittest.IsolatedAsyncioTestCase):
         await a.update_queue_message()
         i = self.interaction(a.queue_message_id)
         i.user = NS(id=4)
-        async def changed(*args):
+        async def changed(**kwargs):
             a.player_queue.pop(5)
-            return "Support", True
-        with patch("role_prompts.asyncio.to_thread", changed):
-            await a.QueueTeamsView(volunteer=True).volunteer.callback(i)
+        i.response.defer.side_effect = changed
+        await a.QueueTeamsView(volunteer=True).volunteer.callback(i)
         self.assertIn("Queue changed", i.followup.send.await_args.args[0])
         self.assertNotIn("view", i.followup.send.await_args.kwargs)
 

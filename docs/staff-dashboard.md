@@ -2,6 +2,16 @@
 
 One managed Discord message per configured PCL guild shows the current signup, game, ticket backlog, account coverage, recorded restrictions, season and worker status. Each click opens a personal ephemeral session. Other staff keep their place. Prefix commands and their existing workflows remain available.
 
+## Open Queue emergency fills
+
+When ten players cannot start, check the existing signup in **#queues**. The top of the post identifies the missing roles and eligible volunteers. A player can privately review the role, projected gap and role rating before accepting. Only that player can agree to their own off-role assignment. The offer lasts 90 seconds. Use **My fill** to withdraw while waiting. Off-role volunteers earn the existing 20 PCL Coins when they play and the result is recorded. Their saved preferences stay the same.
+
+If the ten seated players can cover every role with a wider gap, an Admin, server owner or Discord Administrator can open **Queue & Matches → Manage → Queue Diagnostics → Review lane gap**. Compare the affected pairs, smallest workable limit and team difference. When available, filling voluntarily under the normal limit remains an option. Choose **Confirm lane gap** for the displayed game or cancel. Dashboard actions are logged. A larger gap cannot substitute for a missing role. If neither option works, wait for the next eligible signup.
+
+There is one normal three-minute ready check. It shows any exception, and the bot uses exactly the reviewed teams when all ten confirm. A changed lineup, cancellation or restart invalidates the exception. Joining the waitlist after the check begins does not displace the ten. No persistent setting, new command, role, channel or migration is needed. Captains, restricted queues, substitutions and other games keep their existing rules.
+
+For acceptance, use a separate Discord guild and database with synthetic accounts. Check the public signup and private decline, two simultaneous offers, withdrawal, the Moderator restriction and the staff audit. Verify the approved pairing on the single ready post and final teams. Recheck after a roster change and a restart. The ordinary **Test** button bypasses real ready checks and cannot validate the live interaction flow.
+
 ## First publication
 
 1. Obtain deployment approval and finish the [isolated checks](staff-dashboard-testing.md). Confirm the [permission matrix](staff-dashboard-permissions.md). Use the existing membership guild setting, Discord intents, bot identity and PostgreSQL database. No new environment variable, package or service is required.

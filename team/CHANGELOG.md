@@ -25,6 +25,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Verified — 1,168 Python tests, 13 isolated PostgreSQL 16.2 scenarios and 288 simulated preview layouts passed on the release candidate. No live game used.
 - Follow-up — Verify the private view, custom arrows and first Monday observation in Discord. See docs/weekly-standings.md.
 
+## 2026-12-27 — cxal-open-rescue-01 — Open Queue emergency fills
+- By — @cxal-dev · Claim #265
+- Public — When Open Queue gets stuck, check the top of the signup in #queues to see who can fill. Review your role privately before volunteering. There is only one normal ready check.
+- Changed — Show compatible volunteers and multi-role progress. Admins can review the smallest working lane exception for the current ten in Queue Diagnostics. Everyone sees approved matchups before confirming. Saved roles, scoring and other queues are unchanged.
+- Verified — 1,201 Python tests and 14 isolated PostgreSQL checks passed. Used synthetic Discord interactions only.
+- Follow-up — Verify the mobile signup, private offer and one-game admin approval in a separate Discord guild. See docs/staff-dashboard.md.
+
 ## 2026-12-27 — 70xrightt-nato-vote-01 — Fixed voice vote controls
 - By — @70xrightt
 - Public — Use !mutenato in Nato’s voice channel. Five Verified Yes votes in 60 seconds trigger a three-minute mute. Neither Nato nor Travo can cancel their own vote or mute.
