@@ -12,6 +12,12 @@ One heading per claim. Copy the template below outside the code block. Keep your
 
 ## Claims
 
+## cxal-draft-records-01 — Private match and draft tracking
+- Owner and branch — @cxal-dev · cxal-dev/cxal-draft-records-01
+- Status and last update — In review · 2026-12-28
+- Scope — Record draft decisions and team snapshots through the existing settlement transaction. Include private analysis, recovery, archive support and tests.
+- Handoff — Keep result hooks coordinated with Coins, History and substitutions. Leave Replay and draft rules unchanged. Keep optional Riot collection off. Hold season rollover during release and any fallback to the old writer.
+
 ## cxal-coin-predictions-01 — PCL Coin balances and matched predictions
 - Owner and branch — @cxal-dev · cxal-dev/cxal-coin-predictions-01
 - Status and last update — In progress · 2026-12-16
