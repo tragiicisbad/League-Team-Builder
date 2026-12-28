@@ -11,8 +11,9 @@ from pcl_ratings import ROLES
 
 
 NEEDED = 6
-VOTE_SECONDS = 60
+VOTE_SECONDS = 30
 CONFIRM_SECONDS = 30
+TURNOUT_DELAY = 0.8
 
 
 def waitlist_mode(mode, blue):
@@ -100,39 +101,88 @@ def panel(draft, role_icon):
     names = display_names(draft)
     deadline = pcl_ui.relative(vote.deadline)
     median = f"{plan.gap:,}".removesuffix(".0")
-    embed = discord.Embed(
-        title=f"Draft balance · Game #{vote.game}",
-        description=(f"Captains Draft  ·  **{median} MMR** projected gap\n"
-                     f"Open Queue  ·  **{plan.open_gap:,} MMR** gap\n"
-                     f"-# Median across {plan.splits} legal team splits. "
-                     f"{plan.high} reach {LARGE_GAP} MMR. Actual picks can change the gap."),
-        colour=pcl_ui.TEAL if vote.passed else pcl_ui.AMBER)
+    if vote.passed:
+        title = "Vote passed · Confirm Open Queue"
+        body = (f"**{vote.tally}**\nEither captain or staff can confirm. Expires {deadline}.\n"
+                "-# If time runs out, Captains Draft continues.")
+    else:
+        title = "Switch to Open Queue?"
+        body = (f"**{len(vote.ballots)} of 10 voted**  ·  Ends {deadline}\n"
+                f"**{NEEDED} Yes votes** needed, then a captain or staff member confirms.\n"
+                "-# Only ready players vote. You can change your choice until voting closes.")
+    embed = discord.Embed(title=f"Game #{vote.game} · {title}", description=body,
+                          colour=pcl_ui.TEAL if vote.passed else pcl_ui.AMBER)
+    embed.add_field(name="Team MMR gap", value=(
+        f"Captains Draft  ·  **{median} MMR** projected\n"
+        f"Open Queue  ·  **{plan.open_gap:,} MMR** with the teams below\n"
+        f"-# {plan.high} of {plan.splits} legal splits reach {LARGE_GAP} MMR. "
+        "The projection is the median."))
     for side, players in (("Blue", plan.blue), ("Red", plan.red)):
         total = sum(p["role_ratings"][r] for r, p in zip(ROLES, players))
         lines = [f"{role_icon(r)}  `{r:<7}`  **{names[p['discord_id']]}**  ·  {p['role_ratings'][r]:,}"
                  for r, p in zip(ROLES, players)]
         embed.add_field(name=f"{side} · Open Queue · {total:,} MMR", value="\n".join(lines))
-    if vote.passed:
-        title = "Vote passed · Confirmation needed"
-        body = (f"**{vote.tally}**\nEither captain or staff can confirm this lineup "
-                f"for this game only. Confirmation expires {deadline}.\n"
-                "Without confirmation, Captains Draft continues.")
-    else:
-        title = "Do you want to swap to Open Queue?"
-        body = (f"**{NEEDED} Yes votes needed** · Ends {deadline}\n"
-                "Only the 10 ready players vote. You can change your vote until all 10 respond or time runs out.\n"
-                "Ties keep Captains Draft. A captain or staff member must confirm any switch.")
-    embed.add_field(name=title, value=body)
+    embed.add_field(name="Admin override", value=(
+        "Skip keeps Captains Draft." if vote.passed else
+        "Switch starts these teams now. Skip keeps Captains Draft."))
     if draft.auction and draft.auction.get("bids"):
         embed.set_footer(text="Switching cancels this game's captain bid without a charge.")
     return embed
 
 
+def is_vote_admin(member, guild):
+    """The draft's Admin role, server owner or Discord Administrator. No moderator proxy."""
+    from pcl_roles import ADMIN_ROLE_NAME
+    guild_id = getattr(guild, "id", None)
+    if (not guild_id or getattr(member, "bot", True)
+            or getattr(getattr(member, "guild", None), "id", None) != guild_id):
+        return False
+    return (member.id == getattr(guild, "owner_id", None)
+            or getattr(getattr(member, "guild_permissions", None), "administrator", False) is True
+            or any(r.name == ADMIN_ROLE_NAME and r.id != guild_id for r in member.roles))
+
+
+async def refresh_turnout(draft):
+    """Batch simultaneous clicks. Preserve the live button IDs and absolute deadline."""
+    await asyncio.sleep(TURNOUT_DELAY)
+    async with draft.mutex:
+        vote = draft.format_vote
+        if not draft.vote_current() or vote.passed or time() >= vote.deadline:
+            return
+        previous = draft._presentation
+        try:
+            payload = pcl_ui.card(await draft.embed(), draft, split=True, edit=True)
+            await draft.message.edit(**payload)
+        except Exception as exc:
+            # Losing a progress edit must never discard a player's ballot.
+            draft._presentation = previous
+            draft.register_again()
+            logging.warning("Vote turnout refresh failed (%s)", type(exc).__name__)
+
+
 def controls(draft):
     if draft.format_vote.passed:
-        draft.bind(draft, discord.ui.Button(label="Confirm Open Queue", style=discord.ButtonStyle.primary),
+        draft.bind(draft, discord.ui.Button(label="Confirm Open Queue", row=0, style=discord.ButtonStyle.primary),
                    draft.confirm_open_queue)
-        return
+    else:
+        ballot_controls(draft)
+
+        async def switch(interaction):
+            await draft.confirm_open_queue(interaction, override=True)
+
+        draft.bind(draft, discord.ui.Button(label="Admin · Switch", row=1), switch)
+
+    async def skip(interaction):
+        if not is_vote_admin(interaction.user, draft.channel.guild):
+            return await interaction.followup.send("Only admins can override this vote.", ephemeral=True)
+        if not draft.vote_current() or time() >= draft.format_vote.deadline:
+            return await advance(draft, interaction)
+        await resume(draft, interaction, "An admin skipped the Open Queue switch.")
+
+    draft.bind(draft, discord.ui.Button(label="Admin · Skip", row=1), skip)
+
+
+def ballot_controls(draft):
     for yes, label in ((True, "Yes, switch"), (False, "No, keep draft")):
         async def cast(interaction, yes=yes):
             vote = draft.format_vote
@@ -141,16 +191,18 @@ def controls(draft):
                 return await interaction.followup.send("Only the 10 ready players can vote.", ephemeral=True)
             if not draft.vote_current() or time() >= vote.deadline:
                 return await advance(draft, interaction)
+            first = uid not in vote.ballots
             vote.ballots[uid] = yes
             if len(vote.ballots) == 10:
                 return await advance(draft, interaction)
-            # The public controls stay dispatchable for simultaneous votes. No
-            # names or running Yes/No totals are published during the ballot.
+            if first and (draft.vote_refresh is None or draft.vote_refresh.done()):
+                draft.vote_refresh = asyncio.create_task(refresh_turnout(draft))
             choice = "Yes, switch to Open Queue" if yes else "No, keep Captains Draft"
             await interaction.followup.send(
                 f"Your vote · **{choice}**\n{len(vote.ballots)}/10 voted. "
                 "You can change it while voting is open.", ephemeral=True)
-        draft.bind(draft, discord.ui.Button(label=label, style=discord.ButtonStyle.secondary), cast)
+        style = discord.ButtonStyle.primary if yes else discord.ButtonStyle.secondary
+        draft.bind(draft, discord.ui.Button(label=label, row=0, style=style), cast)
 
 
 async def resume(draft, interaction, reason):
