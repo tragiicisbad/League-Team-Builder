@@ -43,6 +43,79 @@ def mentions(ids):
     return " ".join(f"<@{uid}>" for uid in ids) or "—"
 
 
+def open_diagnosis(a):
+    if a.queue_message_id and getattr(a, "queue_snapshot_restored", False):
+        return a.current_rescue()
+
+
+def gap_details(a, diagnosis):
+    blue, red, team_gap = diagnosis.plan[:3]
+    affected, normal, audit = [], [], []
+    for p, q in zip(blue, red):
+        lane = p["assigned_role"]
+        label = a.role_display_name(lane)
+        x, y = p["role_ratings"][lane], q["role_ratings"][lane]
+        gap = abs(x - y)
+        if gap <= 500:
+            normal.append(f"{label} {gap}")
+            continue
+        first, second = p["discord_id"], q["discord_id"]
+        affected.append(f"{a.role_emoji(lane)} **{label} · {gap:,}**\n"
+                        f"<@{first}> {x:,} vs <@{second}> {y:,}")
+        audit.append(f"{lane} {first}/{second} +{gap - 500}")
+    cap = diagnosis.cap
+    lines = [f"**Game #{a.game_number} · Open Queue · Admin only**",
+             f"**500 → {cap:,} (+{cap - 500:,})** · Smallest increase for these roles",
+             *affected, f"Team totals differ by **{team_gap:,}** points."]
+    if normal:
+        lines.append("Other lane gaps · " + " · ".join(normal))
+    if diagnosis.offers:
+        lines.append("A volunteer plan is also available at the usual limit.")
+    lines.append("This applies to the listed matchups for one game. A lineup change cancels "
+                 "approval. Players see the change in the usual ready check. Approval is logged.")
+    return "\n\n".join(lines), " · ".join(audit)[:300]
+
+
+async def gap_control(page, i, expected):
+    a = page.app
+    diagnosis = open_diagnosis(a)
+    if not diagnosis:
+        return
+    if not diagnosis.plan or not diagnosis.cap or diagnosis.cap <= 500:
+        page.embed.add_field(name="Open Queue", value="A wider gap alone cannot fill both teams. "
+                             "Check the signup for volunteer options or wait for another player.")
+        return
+    cap, panel, number = diagnosis.cap, a.queue_message_id, a.game_number
+
+    async def verify(j):
+        actor = await page.guard(j)
+        check(a, expected)
+        channel(page, a.queue_channel_id)
+        if not a.can_set_roles(page.guild, actor) or open_diagnosis(a) is not diagnosis:
+            raise Denied("The lineup or your access changed. Reopen Queue Diagnostics.")
+
+    if not a.can_set_roles(page.guild, await page.guard(i)):
+        return
+    check(a, expected)
+    if open_diagnosis(a) is not diagnosis:
+        raise Denied("The lineup changed. Refresh Queue to review it.")
+
+    async def execute(j):
+        await verify(j)
+        if not await a.allow_open_gap(diagnosis, page.actor):
+            raise Denied("Exception unavailable. Check the current signup before retrying.")
+        return f"Game #{number} · Approved up to {cap:,} for the reviewed matchups only."
+
+    async def review(j):
+        await verify(j)
+        preview, exceptions = gap_details(a, diagnosis)
+        await page.confirm(j, f"lane gap {cap:,} · Game #{number}", preview, execute, target=panel,
+                           previous=f"Game #{number} · Limit 500", reason=exceptions)
+
+    page.section(f"**Open Queue · Game #{number}**\nSmallest lane limit for the current roles "
+                 f"**500 → {cap:,}**. Review before applying.", "Review lane gap", review)
+
+
 async def queue(page, i):
     a = page.app
     expected = snapshot(a)
@@ -179,7 +252,7 @@ async def queue(page, i):
             page.button(action, lambda j: request(j, action), 1)
             if not a.queue_locked:
                 page.form("Set duration", [("Duration", "30m")], lambda j, v: request(j, "Duration", v), 1)
-                if not ready and size == 10 and not a.queue_test_mode:
+                if not ready and size == 10 and not a.queue_test_mode and not open_diagnosis(a):
                     page.button("Start ready check", lambda j: request(j, "Start ready check"), 1)
     async def diagnostics(j):
         from staff_dashboard_views import Page
@@ -204,6 +277,7 @@ async def queue(page, i):
         if draft:
             detail.embed.add_field(name="Draft • " + ("Interrupted" if draft.interrupted else "Active"),
                 value=f"{draft.turn} picks • {sum(map(len, draft.assignments))}/10 roles • {sum(draft.confirmed)}/2 confirmed")
+        await gap_control(detail, j, expected)
         await detail.show(j)
 
     import queue_substitution

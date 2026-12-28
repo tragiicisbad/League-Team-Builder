@@ -1591,6 +1591,11 @@ def build_queue_embed(ranks=None):
         colour=queue_color())
     if waiting_for_sub(globals()):
         embed.description += "\n**9 places held** · Waiting for a player who can complete both lineups."
+    elif ready_check and ready_check.get("gap_notice"):
+        embed.description += "\n" + ready_check["gap_notice"]
+    elif coverage_blocked() and (diagnosis := current_rescue()):
+        import rescue_ui
+        embed.description += "\n" + rescue_ui.summary(signup_sync.app, diagnosis)
     elif coverage_blocked():
         embed.description += ("\n**Waiting for a valid lineup** · Everyone keeps priority. "
                               + ("More players can join, or volunteer with Emergency Fill for +20 coins."
@@ -1996,6 +2001,7 @@ async def queue_control_error(i, error):
 
 
 blocked_signup = None
+blocked_rescue = None
 
 
 def coverage_blocked():
@@ -2003,13 +2009,34 @@ def coverage_blocked():
             and blocked_signup == signup_sync.version())
 
 
+def current_rescue():
+    """Only the exact blocked signup may use these offers or the reviewed plan."""
+    if (active_queue_type == "open" and queue_snapshot_restored and not queue_test_mode
+            and not last_teams_message_id and not pending_team_post
+            and len(player_queue) == MAX_QUEUE_SIZE and coverage_blocked()):
+        return blocked_rescue
+
+
+async def allow_open_gap(diagnosis, actor_id):
+    """Claim a single normal ready check, never a standing change to matchmaking."""
+    async with result_lock, team_generation_lock:
+        if (not diagnosis or diagnosis is not current_rescue() or not diagnosis.plan
+                or not diagnosis.cap or diagnosis.cap <= 500):
+            return False
+        return bool(await start_ready_check(bot.get_channel(queue_channel_id),
+                                            rescue=diagnosis, actor_id=actor_id))
+
+
 class QueueTeamsView(discord.ui.View):
     primary_row = True
 
-    def __init__(self, *, volunteer=False):
+    def __init__(self, *, volunteer=False, register=False):
         super().__init__(timeout=None)
         if not volunteer:
             self.remove_item(self.volunteer)
+        else:
+            import rescue_ui
+            rescue_ui.configure(signup_sync.app, self, current_rescue(), register=register)
 
     async def interaction_check(self, interaction):
         if (queue_snapshot_restored and interaction.message.id == queue_message_id
@@ -3472,6 +3499,10 @@ async def update_queue_message(*, refresh_only=False):
 
 def check_current(check):
     expiry = queue_expiration_timestamp()
+    if check.get("gap_signature"):
+        import queue_substitution
+        if check["gap_signature"] != queue_substitution.active_signature(signup_sync.app):
+            return False
     return (ready_check is check and check["panel"] == queue_message_id
             and tuple(player_queue) == check["roster"] and check["mode"] == active_queue_type
             and not queue_locked and not queue_test_mode and captain_draft is None
@@ -3641,6 +3672,8 @@ def ready_check_embed(check, title="Ready Check"):
     embed = discord.Embed(title=f"{heading} | {title} • Game #{check.get('game_number', 1)}", color=pcl_ui.GREEN if done else pcl_ui.AMBER,
         description=f"{pcl_ui.progress(len(confirmed), size)}  **{len(confirmed)}/{size} confirmed**"
                     + ("" if done else f"\n{clock} • Select READY to confirm. DECLINE {decline}."))
+    if check.get("gap_notice"):
+        embed.description += "\n" + check["gap_notice"]
     for state, label in ((False, "Waiting"), (True, "Confirmed")):
         players = [f"<@{uid}>" for uid in check["roster"] if (uid in confirmed) == state]
         if players:
@@ -3723,7 +3756,7 @@ async def confirm_ready(check, uid, *, received=None):
     return True
 
 
-async def start_ready_check(channel):
+async def start_ready_check(channel, *, rescue=None, actor_id=None):
     global ready_check, ready_retry
     if (ready_check or queue_locked or queue_test_mode or captain_draft or not queue_message_id
             or len(player_queue) != MAX_QUEUE_SIZE or time.time() < ready_retry):
@@ -3731,8 +3764,8 @@ async def start_ready_check(channel):
     channel = bot.get_channel(queue_channel_id)
     if not channel or not bot.is_ready() or (riot.enabled() and riot.pending_game()):
         return
-    global blocked_signup
-    if blocked_signup is not None and blocked_signup == signup_sync.version():
+    global blocked_signup, blocked_rescue
+    if rescue is None and blocked_signup is not None and blocked_signup == signup_sync.version():
         return
     roster, panel, mode = tuple(player_queue.items()), queue_message_id, active_queue_type
     invalid = await asyncio.to_thread(lambda: [uid for uid, p in roster if not promotion_eligible(uid, p)])
@@ -3752,22 +3785,39 @@ async def start_ready_check(channel):
         import queue_substitution
         cap = (queue_substitution.exception_cap(signup_sync.app)
                if getattr(globals().get("bot"), "substitution_exception", None) else None)
-        if cap is not None:
+        diagnosis = None
+        if rescue is not None:
+            # Recheck authorization after eligibility I/O. A stale click cannot
+            # replace a running check or bypass FIFO for a changed signup.
+            member = await channel.guild.fetch_member(actor_id)
+            if (not can_set_roles(channel.guild, member) or member.id != actor_id
+                    or current_rescue() is not rescue or cap is not None
+                    or getattr(bot, "season_transition", False) or not rescue.plan
+                    or not rescue.cap or rescue.cap <= 500):
+                return False
+            selected = tuple(player_queue)
+        elif cap is not None:
             # Only the exact accepted ten may use this exception, never a
             # different set drawn from the waitlist.
             selected = tuple(player_queue)
         else:
             bot.substitution_exception = None
             selected = await asyncio.to_thread(three_roles.earliest, pool, mode == "captains")
+            if not selected and mode == "open" and version == signup_sync.version():
+                import open_rescue
+                diagnosis = await asyncio.to_thread(open_rescue.diagnose, player_queue.copy(), waitlist_queue.copy())
         if (version != signup_sync.version() or ready_check or captain_draft or queue_locked
                 or not bot.is_ready()):
             return
         if not selected:
+            if blocked_signup == version:
+                return
+            blocked_rescue = diagnosis
             blocked_signup = version
             signup_sync.verified = None
             await signup_sync.sync()
             return
-        blocked_signup = None
+        blocked_signup = blocked_rescue = None
         if selected != tuple(player_queue):
             player_queue.clear()
             player_queue.update((uid, pool[uid]) for uid in selected)
@@ -3786,11 +3836,21 @@ async def start_ready_check(channel):
                  game_number=globals().get("game_number", 1),
                  roster=tuple(player_queue), players=set(player_queue), confirmed=set(), deadline=None,
                  event=asyncio.Event(), pending=set(), message=None, edit=asyncio.Lock(), uncertain=False)
+    if rescue is not None:
+        # Attach to this check only. A cancellation, restart or roster change
+        # drops the exception. Waitlist-only activity leaves the ten intact.
+        import rescue_ui
+        check.update(gap_plan=rescue.plan, gap_notice=rescue_ui.gap_notice(signup_sync.app, rescue.plan),
+                     gap_signature=queue_substitution.active_signature(signup_sync.app))
     ready_check = check
     if not check_current(check):
         ready_check = None
         return
     try:
+        if rescue is not None:
+            signup_sync.verified = None
+            if not await signup_sync.sync() or not check_current(check):
+                return False
         await channel.fetch_message(check["panel"])
         if not check_current(check):
             return
@@ -3806,6 +3866,7 @@ async def start_ready_check(channel):
             await check["message"].edit(**pcl_ui.card(ready_check_embed(check), ReadyControls(), edit=True))
         if check_current(check):
             check["task"] = asyncio.create_task(finish_ready_check(check, channel))
+            return True
     except (discord.HTTPException, psycopg.Error, OSError) as exc:
         logging.warning("Check publication deferred (%s)", type(exc).__name__)
         ready_retry = time.time() + 30
@@ -4507,7 +4568,7 @@ async def on_ready():
     start_native_tickets()
     start_membership_monitor()
     if not persistent_views_registered:
-        bot.add_view(QueueTeamsView(volunteer=True))
+        bot.add_view(QueueTeamsView(volunteer=True, register=True))
         bot.add_view(ReadyControls())
         import queue_substitution
         bot.add_view(queue_substitution.Reply(signup_sync.app))
@@ -7010,7 +7071,14 @@ async def generate_teams(ctx, drafted=None, *, open_vote=None):
         import queue_substitution
         cap = (queue_substitution.exception_cap(signup_sync.app)
                if getattr(globals().get("bot"), "substitution_exception", None) else None)
-        if cap is None:
+        if (ready_check or {}).get("gap_plan"):
+            # Materialize only the reviewed pairing, never a blanket wider cap.
+            # The ordinary check_current guard below binds the exact ratings.
+            plan = ready_check["gap_plan"]
+            sides = [[dict(player_queue[p["discord_id"]], assigned_role=p["assigned_role"],
+                           lane_cap=p["lane_cap"]) for p in side] for side in plan[:2]]
+            plan = (*sides, *plan[2:])
+        elif cap is None:
             plan = await asyncio.to_thread(find_balanced_teams, players)
         else:
             import three_roles

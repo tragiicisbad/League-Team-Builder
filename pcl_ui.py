@@ -139,7 +139,7 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
         box.add_item(first)
     view.add_item(box)
     controls = rows(controller)
-    if controls and getattr(controller, "primary_row", False):
+    for _ in range(min(len(controls), int(getattr(controller, "primary_row", False)))):
         box.add_item(controls.pop(0))
     if actions:
         controls = []

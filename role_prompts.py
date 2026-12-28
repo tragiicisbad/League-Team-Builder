@@ -111,6 +111,16 @@ async def offer_fill(a, i):
 
     state = a.signup_sync.version()
     await i.response.defer(ephemeral=True, thinking=True)
+    if a.active_queue_type == "open":
+        import rescue_ui
+        import pcl_ui
+        diagnosis = a.current_rescue()
+        if state != a.signup_sync.version() or not diagnosis:
+            return await i.followup.send("Queue changed. Check the current panel.", ephemeral=True)
+        offer = diagnosis.offers.get(uid)
+        control = {"view": Volunteer(a, uid, offer.role)} if offer else {}
+        return await i.followup.send(
+            rescue_ui.private_text(a, uid, diagnosis), ephemeral=True, allowed_mentions=pcl_ui.NONE, **control)
     offer = await asyncio.to_thread(rules.fill_offer, a.player_queue.copy(), a.waitlist_queue.copy(), uid)
     if state != a.signup_sync.version() or not a.coverage_blocked():
         return await i.followup.send("Queue changed. Check the current panel.", ephemeral=True)
@@ -149,6 +159,11 @@ class Volunteer(discord.ui.View):
             player.pop("emergency_role", None)
             text = "Fill withdrawn. You kept your queue position."
         elif self.role:
+            if a.active_queue_type == "open":
+                diagnosis = a.current_rescue()
+                offer = diagnosis.offers.get(self.uid) if diagnosis else None
+                if not offer or self.role != offer.role:
+                    return await i.response.send_message("Queue changed. Check the current panel.", ephemeral=True)
             player.update(emergency_fill=True, emergency_role=self.role)
             text = f"Volunteered for **{a.role_display_name(self.role)}** this game. Your saved roles are unchanged."
         elif a.active_queue_type == "captains":
