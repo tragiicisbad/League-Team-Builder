@@ -37,6 +37,7 @@ class DepartureControls(unittest.IsolatedAsyncioTestCase):
                                     secondary_role="Mid", third_role="Fill") for uid in range(1, 11)}
         a.waitlist_queue = {11: dict(a.player_queue[1], discord_id=11, name="Player 11")}
         a.captain_draft = NS(auction=None, captains=[1, 2], started=True, teams=[[1, 3], [2, 4, 5]],
+                             draft_name=lambda uid: f"handle{uid}", draft_label=lambda uid: f"handle{uid}",
                              completed=False, is_finished=lambda: False, roster=dict(a.player_queue),
                              saved=dict(panel=22, expires=time.time() + 900, message=923), confirmed=[False, False],
                              order=[0, 1, 1, 0, 0, 1, 1, 0], turn=3, priority_captain=1, revision=12)
@@ -75,7 +76,7 @@ class DepartureControls(unittest.IsolatedAsyncioTestCase):
     async def test_confirm_captain_once_with_current_target_and_audit(self):
         view = await self.confirmation(1)
         text = str(view.to_components())
-        for label in ("Game #37", "Pick 4 of 8", "Blue captain", "<@1>", "No bid is charged",
+        for label in ("Game #37", "Pick 4 of 8", "Blue captain", "handle1", "No bid is charged",
                       "waitlisted", "All 10 must ready up again", "cannot be undone"):
             self.assertIn(label, text)
         confirm = button(view, "Confirm departure")
@@ -119,8 +120,9 @@ class DepartureControls(unittest.IsolatedAsyncioTestCase):
         a.update_queue_message.assert_awaited_once()
 
     async def test_active_options_only_and_cancel_does_nothing(self):
-        self.a.player_queue[4]["name"] = self.a.player_queue[5]["name"] = "X" * 200
+        self.a.captain_draft.draft_name = lambda uid: "X" * 200 if uid in (4, 5) else f"handle{uid}"
         select = await self.select()
+        self.assertEqual(select.options[0].label, "01 · handle1")
         self.assertEqual([x.value for x in select.options], list(map(str, range(1, 11))))
         self.assertEqual(len({x.label for x in select.options}), 10)
         self.assertTrue(all(len(x.label) <= 100 for x in select.options))

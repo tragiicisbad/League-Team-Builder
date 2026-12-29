@@ -23,7 +23,8 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
                      role_ratings={r: 1500+uid for r in room.ROLES})
         self.d = d = await h.make_draft(ns, h.draft_channel())
         self.addCleanup(d.stop)
-        d.channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(display_name=f"Player {uid}")
+        d.channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
+            name=f"user_{uid}", global_name="Profile display", display_name="Nickname")
         d.channel.permissions_for.return_value.view_channel = True
         ns.update(captain_draft=d, SimpleNamespace=SimpleNamespace, team_generation_lock=asyncio.Lock(),
                   generate_teams=AsyncMock(return_value=None))
@@ -42,6 +43,25 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
         self.client = TestClient(TestServer(app))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
+
+    async def test_account_names_match_discord_across_nickname_changes(self):
+        d = self.d
+        members = {uid: SimpleNamespace(name=f"handle_{uid}", display_name="Same",
+                                        global_name="Profile", nick="Same") for uid in d.roster}
+        d.channel.guild.get_member.side_effect = members.get
+        first = await self.read()
+        members[2].display_name = members[2].nick = "Impersonating a captain"
+        second = await self.read(1)
+        self.assertEqual([p["name"] for p in first["players"]], [f"handle_{i}" for i in range(10)])
+        self.assertEqual([p["name"] for p in second["players"]],
+                         [d.draft_player_option(i).label for i in range(10)])
+        self.assertEqual(first["revision"], second["revision"])
+        self.assertNotIn("discord_id", str(second))
+        self.assertNotIn("handle_", str(d.roster))
+        del members[2]
+        self.ns["bot"].get_user = lambda uid: None
+        self.assertEqual((await self.read())["players"][2]["name"], "handle_2")
+        await self.read(4,403)
 
     async def test_pair_visibility_rechecked_without_exposing_ids(self):
         self.records.return_value = {
@@ -192,9 +212,23 @@ class WebsiteDraftTests(IsolatedAsyncioTestCase):
             d.roster[i]["third_role"]="Support"
         for i in (8,9):
             d.roster[i]["third_role"]="Jungle"
+        # Bind the Discord controls to the same paired-pick roster as the web snapshot.
+        d.refresh_controls()
         s=await self.read()
         self.assertIn([1,9],s["moves"]["8"])
+        self.assertIn(r"user\_8", room.draft_roles.chart(d))
+        picker = next(b for b in d.children if b.label == "Draft a player")
+        click = self.h.interaction(0)
+        await picker.callback(click)
+        menu = click.followup.send.await_args.kwargs["view"]
+        self.addCleanup(menu.stop)
+        pick = next(o for o in menu.children[0].options if o.value == "8")
+        self.assertEqual(pick.label, "user_8")
+        self.assertIn("Red gets user_9", pick.description)
         self.assertEqual(await self.post(0,s,player=8),200)
+        summary = d.message.edit.await_args.kwargs["view"]._presentation["content"]
+        self.assertIn(r"gets user\_8", summary)
+        self.assertIn(r"gets user\_9 automatically", summary)
         self.assertIn(9,d.teams[1])
         self.assertEqual([(p["player"], p["decision"], p["automatic"]) for p in d.pick_history],
                          [(8, 1, False), (9, 1, True)])
