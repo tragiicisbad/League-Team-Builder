@@ -6,7 +6,13 @@ One managed Discord message per configured PCL guild shows the current signup, g
 
 When ten players cannot start, check the existing signup in **#queues**. The top of the post identifies the missing roles and eligible volunteers. A player can privately review the role, projected gap and role rating before accepting. Only that player can agree to their own off-role assignment. The offer lasts 90 seconds. Use **My fill** to withdraw while waiting. Off-role volunteers earn the existing 20 PCL Coins when they play and the result is recorded. Their saved preferences stay the same.
 
-If the ten seated players can cover every role with a wider gap, an Admin, server owner or Discord Administrator can open **Queue & Matches → Manage → Queue Diagnostics → Review lane gap**. Compare the affected pairs, smallest workable limit and team difference. When available, filling voluntarily under the normal limit remains an option. Choose **Confirm lane gap** for the displayed game or cancel. Dashboard actions are logged. A larger gap cannot substitute for a missing role. If neither option works, wait for the next eligible signup.
+When all ten players can cover their roles but a lane needs more than 500 points, use **Admin · Review gap** on the signup in **#queues**. Anyone can see the button. Only the Admin role, a Discord Administrator or the server owner can open the private review.
+
+1. Compare the affected matchups, their role ratings, the smallest workable limit and the team difference. If a volunteer can keep the 500 limit, that option remains available.
+2. Within 90 seconds, choose **Approve 560 · Start ready check** (the number varies by lineup) or **Cancel**. The bot checks the lineup and admin access again and logs the decision to approve. A new lineup needs a new review.
+3. Wait for all ten players to ready up. Approval applies only to the displayed matchups for this game.
+
+The existing **Queue & Matches → Manage → Queue Diagnostics → Review lane gap** path remains available. Raising the cap cannot cover a missing role or volunteer someone for a different role.
 
 There is one normal three-minute ready check. It shows any exception, and the bot uses exactly the reviewed teams when all ten confirm. A changed lineup, cancellation or restart invalidates the exception. Joining the waitlist after the check begins does not displace the ten. No persistent setting, new command, role, channel or migration is needed. Captains, restricted queues, substitutions and other games keep their existing rules.
 
