@@ -48,7 +48,7 @@ Only the selected child channels receive writes. Editing a synced channel can di
 
 ## Inventory and access decisions
 
-The offline registry with tickets and Riot linking enabled contains 108 invocation forms. The previous player reference listed 28 forms across seven panels, representing 23 distinct functions after combining three prefix/slash pairs and two leaderboard shortcuts. The compact reference publishes **24 player entries** in one panel. Staff retain **57 entries** across three panels instead of eleven. All **17 restricted entries** remain private. Feature availability can reduce these totals.
+With tickets and Riot linking enabled, the offline registry contains 110 invocation forms. The directory shows **25 player entries** on one panel and **58 staff entries** across three panels. The other **17 restricted entries** stay private. Feature availability can reduce these totals.
 
 - Player sections cover profiles, [match history](match-explorer.md), signup queue and games, standings, relationships, accounts and seasonal features. Ticket registration, ping and standalone help stay available outside the directory. Their omission removes the empty Utilities section. The numbered leaderboard shortcuts use the same paging function as **!leaderboard [page]**.
 - Equivalent hybrid commands prefer their registered prefix form. Slash-only commands remain visible when enabled. Aliases share their command's line. A slash registration with a different purpose remains separate. Hidden forms are classified in the audit and do not inflate the published counts or trigger unknown-command warnings.
@@ -56,6 +56,16 @@ The offline registry with tickets and Riot linking enabled contains 108 invocati
 - A lock marks native Administrator access. A diamond marks Admin role or Discord Administrator access. Queue posting and team generation still disclose their existing lack of a staff check. A fresh `!queuepost` announces only its queue role; refreshing an existing signup is silent. Private entries preserve impact, confirmation and undo guidance. None of these labels change execution checks.
 
 The public season countdown and administrative setup and readiness checks link to [Season Management](season-management.md). All three restricted season transition entries open the same typed confirmation wizard.
+
+### Correct a winner after a new queue opens
+
+In **#admin-commands → Game Operations → Queue & Match Management**, the diamond marks `!fixresult` for the Admin role, Discord Administrators and the server owner. Moderators can read the instructions. **Usage Examples** on the last staff panel shows both sides.
+
+1. Wait until both game slots are idle and any rematch offer has closed. Signups and the waitlist can stay in place.
+2. In **#match-history**, reply directly to the bot’s latest completed result. Use its **Game #** (the short number). For Game #42, send `!fixresult 42 blue` for Blue or `!fixresult 42 red` for Red.
+3. Enable bot DMs. Check the game number, winner and rating changes in the private preview. Click **Confirm Blue win** or **Confirm Red win** within 90 seconds. Cancel or let it expire to leave the result alone.
+
+One confirmation corrects the game in place, including records, streaks, ratings, coins and any linked series score. Only one correction is allowed per game. If the bot cannot verify the original records, stop and review the reason in the DM. Avoid re-scoring or clearing the new queue.
 
 ### Compact examples
 

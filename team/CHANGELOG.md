@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-28 — cxal-result-help-01 — Show winner correction instructions in Game Operations
+- By — @cxal-dev
+- Public — skip
+- Changed — List !fixresult with the Admin marker in the staff directory. Show both sides in Usage Examples. Command permissions and scoring are unchanged.
+- Verified — 1,324 offline tests and two local PostgreSQL suites passed. A simulated upgrade edited only the Game Operations card and kept all four message IDs. Live Discord display unverified.
+- Follow-up — none
+
 ## 2026-12-28 — cxal-result-fix-01 — Correct the latest settled winner
 - By — @cxal-dev
 - Public — skip
