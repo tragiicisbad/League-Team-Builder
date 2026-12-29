@@ -42,6 +42,7 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         layout = pcl_ui.layout(a.build_queue_embed(), controller)
         post = wire(layout)
         signup = pcl_ui.text(post)
+        self.assertNotIn("pcl:queue:review-gap", str(pcl_ui.components(post)))
         self.assertIn("1 more Support needed", signup)
         self.assertIn("**Nova** or **Ash**", signup)
         self.assertIn("Only one", signup)
@@ -107,11 +108,16 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         a = self.a
         controller = self.block(fixtures.gap())
         post = wire(pcl_ui.layout(a.build_queue_embed(), controller))
-        for fragment in ("Top 560", "500", "No volunteer needed", "Queue Diagnostics"):
+        for fragment in ("Top 560", "500", "No volunteer needed", "Admin · Review gap"):
             self.assertIn(fragment, pcl_ui.text(post))
         self.assertNotIn("volunteer", str([b.custom_id for b in controller.children]))
         controls = pcl_ui.components(post)[0]["components"][1]["components"]
-        self.assertEqual([b["label"] for b in controls], ["JOIN", "LEAVE"])
+        self.assertEqual([b["label"] for b in controls], ["JOIN", "LEAVE", "Admin · Review gap"])
+        self.assertEqual(controls[-1]["custom_id"], "pcl:queue:review-gap")
+        routes = a.QueueTeamsView(volunteer=True, register=True)
+        self.assertTrue(routes.is_persistent())
+        self.assertIn("pcl:queue:review-gap", [b.custom_id for b in routes.children])
+        self.assertNotIn("pcl:queue:review-gap", [b.custom_id for b in a.QueueTeamsView().children])
 
     async def test_duplicate_names_are_disambiguated_and_role_icons_are_optional(self):
         a = self.a
@@ -148,6 +154,8 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(controller.volunteer.label, "Review Support")
         self.assertIn("**Kai** can cover Support", pcl_ui.text(post))
         self.assertIn("560 alternative", pcl_ui.text(post))
+        self.assertIn("pcl:queue:review-gap", str(pcl_ui.components(post)))
+        self.assertIn("pcl:queue:volunteer", str(pcl_ui.components(post)))
         self.assertNotIn("No volunteer needed", pcl_ui.text(post))
 
     async def test_large_signup_still_fits_discord_limits(self):
