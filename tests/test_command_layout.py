@@ -54,7 +54,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         for retired in ("opggpanel", "syncopggroles", "pendingopgg"):
             self.assertIsNone(bot.get_command(retired))
         self.assertEqual(inv.total, 110)
-        self.assertEqual(bot.get_command("fixresult").extras["directory"].access, catalog.PRIVATE)
+        self.assertEqual(bot.get_command("fixresult").extras["directory"].access, catalog.NAMED_ADMIN)
         self.assertEqual(bot.get_command("mutenato").extras["directory"].access, catalog.PLAYER)
         self.assertEqual(bot.get_command("mutetravo").extras["directory"].access, catalog.PLAYER)
         self.assertEqual(bot.get_command("syncroles").extras["directory"].access, catalog.PRIVATE)
@@ -69,7 +69,7 @@ class Layout(unittest.IsolatedAsyncioTestCase):
                 access = cmd.extras["directory"].access
                 audience = access if access in ("player", "restricted") else "staff"
                 expected[audience].extend([name, *(prefix + a for a in getattr(cmd, "aliases", ()))])
-        for key, published, panels in (("player", 25, 1), ("staff", 57, 3), ("restricted", 18, 1)):
+        for key, published, panels in (("player", 25, 1), ("staff", 58, 3), ("restricted", 17, 1)):
             self.assertEqual(inv.count(key), published)
             self.assertEqual(len(catalog.cards(inv, key)), panels)
             raw = content(inv, key)
@@ -95,6 +95,19 @@ class Layout(unittest.IsolatedAsyncioTestCase):
         private = content(inv, "restricted")
         for phrase in ("No built-in undo", "immediate", "requires CONFIRM", "guarded batch undo available"):
             self.assertIn(phrase, private)
+
+    async def test_winner_help_is_staff_only_with_required_arguments(self):
+        for enabled in (True, False):
+            inv = catalog.discover(inventory(), tickets=enabled, riot=enabled)
+            games = "\n".join(catalog.cards(inv, "staff")["Game Operations/1"])
+            entry, = [line for line in games.splitlines() if "!fixresult" in line]
+            self.assertTrue(entry.startswith("◆ `!fixresult 42 blue`"))
+            self.assertIn("◆ = Admin role or Administrator", games)
+            for text in ("Reply", "#match-history", "game number", "blue or red", "idle", "rematch",
+                         "DM", "confirm", "90 seconds", "ratings and coins", "Keeps signups"):
+                self.assertIn(text, entry)
+            self.assertNotIn("!fixresult", content(inv, "player"))
+            self.assertNotIn("!rollback", games)
 
     async def test_new_hybrid_and_independent_slash_command(self):
         bot = commands.Bot(command_prefix="!", intents=discord.Intents.none(), help_command=None)
@@ -285,6 +298,10 @@ class Migration(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("!duo" if audience == "player" else "!result", example)
                 if audience == "player":
                     self.assertNotIn("!result", example)
+                    self.assertNotIn("!fixresult", example)
+                else:
+                    self.assertIn("◆ `!fixresult 42 blue` · `!fixresult 42 red`", example)
+                    self.assertIn("90 seconds", example)
             i.message = self.foreign[0]
             await controller.examples.callback(i)
             self.assertNotIn("view", i.followup.send.await_args.kwargs)
