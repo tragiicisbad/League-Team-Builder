@@ -14,10 +14,6 @@ def info(d):
     return d._options
 
 
-def label(d, uid, limit=22):
-    return d.draft_embed_name(d.roster[uid]["name"], limit)
-
-
 def locked_lane(d, side, uid):
     """Check the player, not just current teammates. Undrafted players can still join."""
     only = None
@@ -80,7 +76,7 @@ def chart(d):
     for role, ids, paired in rows(d):
         lines.append(f"{role} {len(ids)}")
         if paired:
-            pairs.append(f"**{role}** · " + " / ".join(label(d, uid, 15) for uid in ids))
+            pairs.append(f"**{role}** · " + " / ".join(d.draft_label(uid) for uid in ids))
     bars = ["  ·  ".join(lines)]
     if pairs:
         bars += ["**Paired picks** · Each team gets one player from the pair.", *pairs]
@@ -170,7 +166,7 @@ def controls(d, admin):
                 opt = d.draft_player_option(uid, show_preferences=True)
                 if len(picks) == 2:
                     _, t, other = picks[1]
-                    opt.description = (opt.description + f" · {TEAMS[t]} gets {label(d, other, 18)}")[:100]
+                    opt.description = (opt.description + f" · {TEAMS[t]} gets {d.draft_name(other)}")[:100]
                 elif len(picks) > 2:
                     opt.description = (opt.description + f" · +{len(picks)-1} automatic picks")[:100]
                 opt.default = uid == selected
@@ -178,7 +174,7 @@ def controls(d, admin):
             select = discord.ui.Select(placeholder="Choose a player", options=options, row=0)
 
             picks = moves.get(selected, ())
-            summary = [f"**{TEAMS[t]}** gets {label(d, u)}" + (" automatically" if u != selected else "")
+            summary = [f"**{TEAMS[t]}** gets {d.draft_label(u)}" + (" automatically" if u != selected else "")
                        for _, t, u in picks]
 
             async def choose(click):

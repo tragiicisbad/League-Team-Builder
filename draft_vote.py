@@ -80,25 +80,11 @@ async def prepare(draft, queue, panel, game):
     return Vote(offer, roster, captains, panel, game, time() + VOTE_SECONDS)
 
 
-def display_names(draft):
-    raw = {u: draft.available_player_display(u)[0] for u in draft.roster}
-    names = {u: name if len(name) <= 21 else name[:20] + "…" for u, name in raw.items()}
-    labels = [s.casefold() for s in names.values()]
-    result = {}
-    for u, name in names.items():
-        if labels.count(name.casefold()) > 1:
-            # A duplicate nickname must still be identifiable on the board.
-            result[u] = f"<@{u}>"
-        else:
-            result[u] = draft.draft_embed_name(name)
-    return result
-
-
 def panel(draft, role_icon):
     from draft_projection import LARGE_GAP
     vote = draft.format_vote
     plan = vote.offer
-    names = display_names(draft)
+    names = {uid: draft.draft_label(uid) for uid in draft.roster}
     deadline = pcl_ui.relative(vote.deadline)
     median = f"{plan.gap:,}".removesuffix(".0")
     if vote.passed:

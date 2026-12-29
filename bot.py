@@ -2146,8 +2146,7 @@ def captain_eligibility_order(ratings):
     return order
 
 
-def captain_player_line(uid, player):
-    label = player["name"] if player.get("test_player") else f"<@{uid}>"
+def captain_player_line(label, player):
     if player.get("third_role"):
         label += " " + " / ".join(role_emoji(player[k]) for k in ("primary_role", "secondary_role", "third_role"))
         return label
@@ -2184,7 +2183,8 @@ class CaptainRoleView(pcl_ui.View):
         fixed = draft.fixed_roles(side)
         for role in ROLES:
             uid = draft.assignments[side].get(role)
-            player = (captain_player_line(uid, draft.roster[uid]) if uid is not None else "Choose below")
+            player = (captain_player_line(draft.draft_label(uid), draft.roster[uid])
+                      if uid is not None else "Choose below")
             suffix = " · **Locked**" if role in fixed else ""
             lines.append(f"{role_display_name(role)} · {player}{suffix}")
         embed.description = "\n".join(lines)
@@ -2235,6 +2235,7 @@ class CaptainDraftView(pcl_ui.View):
         super().__init__(timeout=900)
         self.channel = channel
         self.roster = dict(player_queue)
+        self._usernames = {}  # Presentation only. Never put account names into queue or draft snapshots.
         self.captains = []
         self.teams = [[], []]
         self.solo_ranks = {}
@@ -2550,9 +2551,49 @@ class CaptainDraftView(pcl_ui.View):
     def next_captain(self):
         return next((uid for uid in self.eligibility_order if uid not in self.captains and uid not in self.excused), None)
 
-    def draft_label(self, uid):
+    def account_name(self, uid):
+        """Plain text for selects and the captain-only web room. Never use a saved nickname."""
         player = self.roster[uid]
-        return player["name"] if player.get("test_player") else f"<@{uid}>"
+        if player.get("test_player"):
+            return " ".join(player["name"].split()) or "Player"
+        name = getattr(self.channel.guild.get_member(uid), "name", None)
+        if not name and hasattr(bot, "get_user"):
+            name = getattr(bot.get_user(uid), "name", None)
+        if isinstance(name, str) and name.strip():
+            self._usernames[uid] = name.strip()
+        return self._usernames.get(uid)
+
+    async def resolve_missing_names(self):
+        # One bounded lookup per cache miss on start/resume. Rendering and polling never do I/O.
+        guild = self.channel.guild
+        if not hasattr(guild, "fetch_member"):
+            return
+
+        async def resolve(uid):
+            try:
+                member = await guild.fetch_member(uid)
+                if getattr(member, "id", None) == uid and isinstance(member.name, str) and member.name.strip():
+                    self._usernames[uid] = member.name.strip()
+            except (discord.DiscordException, OSError):
+                pass
+
+        missing = [uid for uid in self.roster if not self.account_name(uid)]
+        if missing:
+            try:
+                await asyncio.wait_for(asyncio.gather(*(resolve(uid) for uid in missing)), timeout=2)
+            except asyncio.TimeoutError:
+                pass
+
+    def draft_name(self, uid):
+        # Same ordering as the web room, without revealing Discord IDs.
+        return self.account_name(uid) or f"Player {sorted(self.roster).index(uid) + 1:02}"
+
+    def draft_label(self, uid):
+        return self.draft_embed_name(self.draft_name(uid))
+
+    def draft_ping(self, uid):
+        # Only notification prompts need a Discord mention, which the client renders itself.
+        return self.draft_label(uid) if self.roster[uid].get("test_player") else f"<@{uid}>"
 
     def setup_content(self):
         if self.auction and not self.auction["closed"]:
@@ -2562,7 +2603,7 @@ class CaptainDraftView(pcl_ui.View):
                     "cannot draft two complete teams.")
         if not self.captains:
             return "Captains Draft paused. Staff can retry once ratings and game history are available."
-        return " ".join(self.draft_label(uid) for uid in self.captains)
+        return " ".join(self.draft_ping(uid) for uid in self.captains)
 
     def remaining_players(self):
         drafted = set(self.teams[0] + self.teams[1])
@@ -2571,8 +2612,7 @@ class CaptainDraftView(pcl_ui.View):
     def available_player_display(self, uid):
         player = self.roster[uid]
         guild = self.channel.guild
-        member = None if player.get("test_player") else guild.get_member(uid)
-        name = " ".join((member.display_name if member else player["name"]).split()) or "Player"
+        name = self.draft_name(uid)
         rank = rating_select_rank_label(player["rating"])
         configured_emoji = rank_emoji(rank)
         # Application emojis are not in the guild emoji cache.
@@ -2602,12 +2642,13 @@ class CaptainDraftView(pcl_ui.View):
             description += f" • Primary: {primary} | Secondary: {secondary} | Avoid: {avoided}"
         return discord.SelectOption(label=name[:100], value=str(uid), description=description[:100], emoji=emoji)
 
-    def pick_prompt(self):
+    def pick_prompt(self, *, notify=True):
         side = self.order[self.turn]
         captain = self.captains[side]
         team = ("Blue", "Red")[side]
         turn_text = "you pick again" if self.turn and self.order[self.turn - 1] == side else "your pick"
-        return f"{self.draft_label(captain)}, {turn_text}. {team} Team | Pick {self.turn + 1}/{len(self.order)}."
+        label = self.draft_ping(captain) if notify else self.draft_label(captain)
+        return f"{label}, {turn_text}. {team} Team | Pick {self.turn + 1}/{len(self.order)}."
 
     def refresh_controls(self):
         self.clear_items()
@@ -2765,7 +2806,7 @@ class CaptainDraftView(pcl_ui.View):
                     self.vote_timer = asyncio.create_task(draft_vote.expire(self))
                     return
                 self.format_vote = None
-            await self.publish(interaction, f'{self.draft_label(self.priority_captain)}, you won the draw. Choose first pick or a side.')
+            await self.publish(interaction, f'{self.draft_ping(self.priority_captain)}, you won the draw. Choose first pick or a side.')
 
         self.bind(self, start, begin)
 
@@ -2843,7 +2884,7 @@ class CaptainDraftView(pcl_ui.View):
                     return
                 if side is None:
                     self.first_pick_captain = chooser
-                    content = f"{self.draft_label(other_captain)}, choose Blue Side or Red Side."
+                    content = f"{self.draft_ping(other_captain)}, choose Blue Side or Red Side."
                 else:
                     opponent = other_captain if choosing_priority else self.priority_captain
                     self.first_pick_captain = opponent
@@ -2985,22 +3026,22 @@ class CaptainDraftView(pcl_ui.View):
                     gap = abs(self.roster[uid]["rating"] - self.roster[self.captains[1]]["rating"])
                     fixed = required_opponent(self.eligibility_order, uid) == self.captains[1]
                     matchup = "Paired by lobby rank" if fixed else "Closest eligible opponent"
-                    description = (f"<@{uid}> won for **{amount} coins**. {matchup} "
+                    description = (f"{self.draft_label(uid)} won for **{amount} coins**. {matchup} "
                                    f"• {gap} PCL rating difference. Staff may excuse either captain "
                                    "before the independent first pick or side draw.")
                     if fixed:
                         description += " Excusing the opponent releases the bid and replaces both captains."
         else:
             winner = self.priority_captain
-            winner_name = self.draft_embed_name(self.roster[winner]["name"], 24 if compact else 64)
-            description = f"Draw winner: {winner_name} ({self.draft_label(winner)})."
+            winner_name = self.draft_label(winner)
+            description = f"Draw winner: {winner_name}."
             if self.started and self.guaranteed():
                 if self.turn < len(self.order):
                     import draft_roles
                     upcoming = draft_roles.next_team(self)
                     side = self.order[self.turn]
                     team = ("Blue", "Red")[side]
-                    captain = self.draft_embed_name(self.roster[self.captains[side]]["name"], 24)
+                    captain = self.draft_label(self.captains[side])
                     description = f"**{captain} picks for {team}** · Pick {self.turn + 1}/{len(self.order)}"
                     if upcoming:
                         description += f" · {upcoming} next"
@@ -3010,15 +3051,15 @@ class CaptainDraftView(pcl_ui.View):
                 order = " → ".join(("Blue", "Red")[side] for side in self.order)
                 description += f"\n**Pick order:** {order}"
                 if self.turn < len(self.order):
-                    description += f"\n{self.pick_prompt()}"
+                    description += f"\n{self.pick_prompt(notify=False)}"
             elif self.first_pick_captain is None:
                 description += f"\n{winner_name} must choose first pick or a side."
             else:
                 chooser = next(uid for uid in self.captains if uid != winner)
-                description += f"\n{self.draft_embed_name(self.roster[chooser]['name'])} must choose Blue Side or Red Side."
+                description += f"\n{self.draft_label(chooser)} must choose Blue Side or Red Side."
         embed = discord.Embed(title=f"Captains Draft • Game #{globals().get('game_number', 1)}",description=description,color=QUEUE_THEMES["captains"][1])
         for side, captain in enumerate(self.captains):
-            name = self.draft_embed_name(self.roster[captain]['name'])
+            name = self.draft_label(captain)
             if not self.started:
                 embed.add_field(name=f"Captain {side + 1} — {name}",
                                 value=self.draft_player_line(captain, profiles, side=side))
@@ -3096,6 +3137,7 @@ async def start_captain_draft(channel, *, confirmed_ids=None):
     captain_draft = draft
     try:
         await draft.load_ratings()
+        await draft.resolve_missing_names()
         if captain_draft is not draft:
             draft.stop()
             return
@@ -4979,6 +5021,7 @@ async def resume_captain_draft(data):
     captain_draft = draft
     restored = False
     try:
+        await draft.resolve_missing_names()
         if draft.captains:
             await draft.load_solo_ranks()
         for delay in (0, 1, 3):
