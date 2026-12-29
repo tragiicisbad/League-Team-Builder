@@ -54,8 +54,8 @@ def _gap(a, diagnosis):
             gaps.append(f"{a.role_display_name(role)} {diff:,}")
     return (f"### Lane gap over the 500 limit · {', '.join(gaps)}\n"
             f"All roles are covered. The smallest workable limit is **{diagnosis.cap:,}**.\n"
-            "No volunteer needed. Wait for a new signup or an admin review.\n"
-            "-# Staff Dashboard → Queue & Matches → Manage → Queue Diagnostics.")
+            "No volunteer needed. An admin can review this lineup here or wait for a new signup.\n"
+            "-# Admin · Review gap opens a private one-game approval.")
 
 
 def summary(a, diagnosis):
@@ -98,7 +98,7 @@ def summary(a, diagnosis):
     else:
         lines.append("Each listed player must accept their own role for this plan.")
     if diagnosis.cap:
-        lines.append(f"Filling keeps the 500 limit. Admins can review a {diagnosis.cap:,} alternative in Queue Diagnostics.")
+        lines.append(f"Filling keeps the 500 limit. Admins can review a {diagnosis.cap:,} alternative here.")
     lines.append(f"-# Private review · +{three_roles.BONUS} PCL Coins for playing off-role in a recorded game")
     return "\n".join(lines)
 
@@ -133,18 +133,29 @@ async def _info(a, interaction):
 
 
 def configure(a, view, diagnosis, *, register=False):
-    """Install both stable routes at startup. Only render useful controls on the post."""
+    """Install stable routes at startup. Only render useful controls on the post."""
+    from staff_dashboard_queue import review_signup_gap
+
+    def gap_button(row):
+        button = discord.ui.Button(label="Admin · Review gap", custom_id="pcl:queue:review-gap", row=row)
+        button.callback = lambda i: review_signup_gap(a, i)
+        view.add_item(button)
+
     info = discord.ui.Button(label="Why these players?", custom_id="pcl:queue:fill-info", row=0)
     info.callback = lambda i: _info(a, i)
     if register:
         view.add_item(info)
+        gap_button(0)
         return
     if diagnosis is None:
         return
     accepted = _accepted(a)
+    gap = diagnosis.plan and diagnosis.cap and diagnosis.cap > 500
     if not diagnosis.offers:
         if not accepted:
             view.remove_item(view.volunteer)
+            if gap:
+                gap_button(0)
             return
         view.volunteer.label = "My fill"
     else:
@@ -171,6 +182,8 @@ def configure(a, view, diagnosis, *, register=False):
         view.remove_item(item)
         item.row += 1
         view.add_item(item)
+    if gap:
+        gap_button(1)
     view.primary_row = 2
 
 
