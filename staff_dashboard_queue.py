@@ -1,9 +1,13 @@
 """Queue and game adapters. Only the existing match services write competitive data."""
 import asyncio
+import logging
+import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import discord
+import pcl_ui
+from staff_dashboard_layout import note
 import staff_dashboard_storage as store
 from staff_dashboard_views import Denied
 
@@ -74,6 +78,107 @@ def gap_details(a, diagnosis):
     lines.append("This applies to the listed matchups for one game. A lineup change cancels "
                  "approval. Players see the change in the usual ready check. Approval is logged.")
     return "\n\n".join(lines), " · ".join(audit)[:300]
+
+
+class QueueGapReview(discord.ui.LayoutView):
+    """Only the private response can commit. The shared signup is never a staff panel."""
+    module = "Queue"
+
+    def __init__(self, a, i, diagnosis):
+        super().__init__(timeout=90)
+        self.app, self.guild, self.actor = a, i.guild, i.user.id
+        self.channel, self.panel, self.number = i.channel_id, i.message.id, a.game_number
+        self.diagnosis = diagnosis
+        self.deadline = time.monotonic() + 90
+        self.used = False
+        self.reply = None
+        text, self.reason = gap_details(a, diagnosis)
+        accept = discord.ui.Button(label=f"Approve {diagnosis.cap:,} · Start ready check",
+                                   style=discord.ButtonStyle.success)
+        cancel = discord.ui.Button(label="Cancel")
+        accept.callback = self.approve
+        cancel.callback = self.cancel
+        self.add_item(discord.ui.Container(
+            discord.ui.TextDisplay("### Review lane gap\n" + text),
+            discord.ui.Separator(),
+            discord.ui.TextDisplay("All ten players still need to ready up. This review expires in 90 seconds."),
+            discord.ui.ActionRow(accept, cancel), accent_colour=pcl_ui.AMBER))
+
+    def current(self):
+        a = self.app
+        if (self.is_finished() or time.monotonic() >= self.deadline or not a.bot.is_ready()
+                or self.panel != a.queue_message_id or self.channel != a.queue_channel_id
+                or self.number != a.game_number or open_diagnosis(a) is not self.diagnosis
+                or getattr(a.bot, "season_transition", False)):
+            raise Denied("This review is no longer current. Check the latest signup in #queues.")
+
+    async def guard(self, i):
+        # Also called by the shared audit service after it reserves the operation.
+        self.current()
+        actor = await self.guild.fetch_member(self.actor)
+        if actor.id != self.actor or not self.app.can_set_roles(self.guild, actor):
+            raise Denied("Only an Admin can approve a lane gap.")
+        self.current()
+
+    async def claim(self, i):
+        if (self.used or not self.reply or i.message.id != self.reply or i.user.id != self.actor
+                or i.guild_id != self.guild.id or i.channel_id != self.channel):
+            await i.response.send_message("Open your own review on the current signup.", ephemeral=True)
+            return False
+        self.used = True
+        await i.response.defer()
+        return True
+
+    async def cancel(self, i):
+        if await self.claim(i):
+            self.stop()
+            await i.edit_original_response(view=note("Cancelled. No lane gap approved."), allowed_mentions=pcl_ui.NONE)
+
+    async def approve(self, i):
+        if not await self.claim(i):
+            return
+
+        async def execute(j):
+            if not await self.app.allow_open_gap(self.diagnosis, self.actor):
+                raise Denied("Approval unavailable. Check the latest signup and ready check in #queues.")
+            return f"Game #{self.number} · Approved {self.diagnosis.cap:,} for this lineup. Ready check started."
+
+        try:
+            self.current()
+            await self.app.bot.staff_dashboard.mutate(
+                i, self, f"lane gap {self.diagnosis.cap:,} · Game #{self.number}", execute,
+                self.panel, f"Game #{self.number} · Limit 500", self.reason)
+        except Denied as exc:
+            await i.edit_original_response(view=note(str(exc)), allowed_mentions=pcl_ui.NONE)
+        except Exception as exc:
+            logging.warning("Queue gap approval interrupted (%s)", type(exc).__name__)
+            await i.edit_original_response(view=note("Check the signup and staff log before retrying."),
+                                           allowed_mentions=pcl_ui.NONE)
+        finally:
+            self.stop()
+
+
+async def review_signup_gap(a, i):
+    """A persistent queue button opens a new actor-bound, private review only."""
+    await i.response.defer(ephemeral=True, thinking=True)
+    diagnosis = open_diagnosis(a)
+    if (not i.guild or i.guild_id != i.guild.id or i.guild.id != a.match_guild_id()
+            or i.channel_id != a.queue_channel_id
+            or not i.message or i.message.id != a.queue_message_id or i.message.author.id != a.bot.user.id
+            or getattr(i.message, "webhook_id", None) or not diagnosis or not diagnosis.plan
+            or not diagnosis.cap or diagnosis.cap <= 500):
+        return await i.edit_original_response(content="No gap to review on this signup. Check #queues.")
+    review = QueueGapReview(a, i, diagnosis)
+    try:
+        await review.guard(i)
+    except Denied as exc:
+        review.stop()
+        return await i.edit_original_response(content=str(exc), allowed_mentions=pcl_ui.NONE)
+    except discord.HTTPException:
+        review.stop()
+        return await i.edit_original_response(content="Could not verify your Admin access. Try again.")
+    message = await i.edit_original_response(view=review, allowed_mentions=pcl_ui.NONE)
+    review.reply = message.id
 
 
 async def gap_control(page, i, expected):

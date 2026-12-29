@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-28 — cxal-queue-gap-01 — Review an Open Queue lane gap from the signup
+- By — @cxal-dev
+- Public — skip
+- Changed — Admins can open a private one-game review in #queues. Confirmation uses the existing audit and ready check. Matchmaking, volunteer consent, substitutions and Captains Draft are unchanged.
+- Verified — 1,336 offline tests and three local PostgreSQL suites passed. Simulated a concurrent approval, changed lineup, volunteer acceptance and nine-player restart. Live Discord interaction untested.
+- Follow-up — Verify the button when an eligible Open Queue signup naturally occurs.
+
 ## 2026-12-28 — cxal-result-help-01 — Show winner correction instructions in Game Operations
 - By — @cxal-dev
 - Public — skip
