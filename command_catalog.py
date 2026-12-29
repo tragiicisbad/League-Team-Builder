@@ -102,6 +102,10 @@ teams|Ready check or generate teams. No staff check.
 swap|Swap outside rematches. Open bypasses role and lane MMR limits. Refund match bets.|@blue @red
 result|Reply to the game's #match-history post with the winning side.|blue|red
 """)
+    group("bot", "Queue & Match Management", NAMED_ADMIN,
+          "fixresult|Reply to the latest completed result in #match-history. Replace 42 with the game number "
+          "and use blue or red. Both slots must be idle and the rematch closed. Review the bot DM and confirm "
+          "within 90 seconds. Updates records, ratings and coins once. Keeps signups.|42 blue|42 red")
     group("bot", "Player Management", STAFF, """
 edit|Open the player editor.|@player
 setrank|Apply a rank to a registered player.|@player Gold II
@@ -178,7 +182,6 @@ factoryreset|Erase registrations, ratings, matches, season archives and betting 
 removeplayer|Delete one registration by mention, ID or exact name.|@player|Staff · immediate · finish their match first
 removeplayerid|Delete one registration by Discord ID.|123456789012345678|Staff · immediate · finish their match first
 removeunverifiedsignups|Strip Verified from members without registration.|Staff · immediate
-fixresult|Correct the latest settled winner by replying in #match-history.|42 blue|Admin only · private confirmation · adjusts records, ratings and coins
 rollback|Reverse the latest result since startup if still current.|Staff · immediate · no other game
 clearqueue|Clear the current signup and waitlist. Reply to the other match's history post to cancel it instead.|Staff · immediate
 """)
@@ -214,6 +217,9 @@ def usage(cmd, doc, prefix):
     """Prefer reviewed arguments. Keep variable mentions and optional pages legible."""
     example = next((arg for arg in doc.examples if arg), "")
     if prefix == "/":
+        return example
+    # Defaults let the handler explain missing arguments. Both are required to correct a result.
+    if cmd.callback.__module__ in ("bot", "__main__") and cmd.callback.__name__ == "fixresult":
         return example
     signature = cmd.signature
     if cmd.callback.__module__ == "relationship_discord" and signature == "[targets...]":
