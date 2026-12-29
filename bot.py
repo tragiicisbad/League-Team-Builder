@@ -7674,6 +7674,8 @@ async def apply_result(ctx, winner: str, *, other=None):
                     sync.append((uid, update_overall_rating_from_selected_roles(uid, transaction=conn)))
 
             wrapped_store.after_result(conn, observations, saved_match_id)
+            import result_fix
+            result_fix.remember(conn, ctx.guild.id, saved_match_id, pending_rollback)
             import staff_audit
             staff_audit.record(conn, getattr(ctx.guild, "id", None), getattr(getattr(ctx, "author", None), "id", None),
                                "Matches", "Match result", game=saved_match_id, resulting={"winner": winner},
@@ -7753,6 +7755,13 @@ async def apply_result(ctx, winner: str, *, other=None):
         await sync_member_rank_role(ctx.guild.get_member(uid) if ctx.guild else None, overall)
     await update_winrate_channel(ctx.guild)
     return True
+
+
+@bot.command()
+async def fixresult(ctx, number: str = "", winner: str = "", *, extra: str = ""):
+    """Reply to the latest completed match in #match-history for a private review."""
+    import result_fix_discord
+    await result_fix_discord.request(sys.modules[__name__], ctx, number, winner, extra)
 
 
 @bot.command()

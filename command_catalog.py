@@ -178,6 +178,7 @@ factoryreset|Erase registrations, ratings, matches, season archives and betting 
 removeplayer|Delete one registration by mention, ID or exact name.|@player|Staff · immediate · finish their match first
 removeplayerid|Delete one registration by Discord ID.|123456789012345678|Staff · immediate · finish their match first
 removeunverifiedsignups|Strip Verified from members without registration.|Staff · immediate
+fixresult|Correct the latest settled winner by replying in #match-history.|42 blue|Admin only · private confirmation · adjusts records, ratings and coins
 rollback|Reverse the latest result since startup if still current.|Staff · immediate · no other game
 clearqueue|Clear the current signup and waitlist. Reply to the other match's history post to cancel it instead.|Staff · immediate
 """)
