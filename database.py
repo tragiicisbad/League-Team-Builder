@@ -216,6 +216,8 @@ def setup_database():
     cursor.execute("""CREATE INDEX IF NOT EXISTS season_relationship_key
         ON season_match_history (original_match_id, season_name, archived_at)""")
 
+    cursor.execute("ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_review JSONB")
+
     # Only the live analytics projection follows result deletion and rollover.
     # The independent append-only ledger survives both.
     cursor.execute("""CREATE TABLE IF NOT EXISTS history_links (
