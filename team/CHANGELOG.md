@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-28 — cxal-result-fix-01 — Correct the latest settled winner
+- By — @cxal-dev
+- Public — skip
+- Changed — Admins can reply to the latest eligible result with !fixresult and privately confirm a correction. Recheck records and both slots before saving. Keep the signup and waitlist in place.
+- Verified — 1,323 offline tests and six local PostgreSQL suites passed, including old and new receipts, rejection and transaction rollback. Live Discord confirmation untested.
+- Follow-up — none
+
 ## 2026-12-28 — cxal-draft-records-01 — Private match and draft tracking
 - By — @cxal-dev
 - Public — skip
