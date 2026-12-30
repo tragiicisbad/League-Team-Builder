@@ -2017,6 +2017,14 @@ def current_rescue():
         return blocked_rescue
 
 
+def can_approve_open_gap(guild, actor):
+    """One-game Open Queue exceptions use PCL staff access, separate from role editing."""
+    return (guild is not None and guild.id == match_guild_id()
+            and not actor.bot and actor.guild.id == guild.id
+            and (actor.id == guild.owner_id or actor.guild_permissions.administrator
+                 or any(r.id != guild.id and r.name in STAFF_ROLE_NAMES for r in actor.roles)))
+
+
 async def allow_open_gap(diagnosis, actor_id):
     """Claim a single normal ready check, never a standing change to matchmaking."""
     async with result_lock, team_generation_lock:
@@ -3833,7 +3841,7 @@ async def start_ready_check(channel, *, rescue=None, actor_id=None):
             # Recheck authorization after eligibility I/O. A stale click cannot
             # replace a running check or bypass FIFO for a changed signup.
             member = await channel.guild.fetch_member(actor_id)
-            if (not can_set_roles(channel.guild, member) or member.id != actor_id
+            if (not can_approve_open_gap(channel.guild, member) or member.id != actor_id
                     or current_rescue() is not rescue or cap is not None
                     or getattr(bot, "season_transition", False) or not rescue.plan
                     or not rescue.cap or rescue.cap <= 500):

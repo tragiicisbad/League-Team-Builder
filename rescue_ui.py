@@ -54,8 +54,8 @@ def _gap(a, diagnosis):
             gaps.append(f"{a.role_display_name(role)} {diff:,}")
     return (f"### Lane gap over the 500 limit · {', '.join(gaps)}\n"
             f"All roles are covered. The smallest workable limit is **{diagnosis.cap:,}**.\n"
-            "No volunteer needed. An admin can review this lineup here or wait for a new signup.\n"
-            "-# Admin · Review gap opens a private one-game approval.")
+            "No volunteer needed. Admins and Moderators can review this lineup or wait for a new signup.\n"
+            "-# Staff · Review gap opens a private one-game approval.")
 
 
 def summary(a, diagnosis):
@@ -98,7 +98,7 @@ def summary(a, diagnosis):
     else:
         lines.append("Each listed player must accept their own role for this plan.")
     if diagnosis.cap:
-        lines.append(f"Filling keeps the 500 limit. Admins can review a {diagnosis.cap:,} alternative here.")
+        lines.append(f"Filling keeps the 500 limit. Admins and Moderators can review a {diagnosis.cap:,} alternative here.")
     lines.append(f"-# Private review · +{three_roles.BONUS} PCL Coins for playing off-role in a recorded game")
     return "\n".join(lines)
 
@@ -137,7 +137,7 @@ def configure(a, view, diagnosis, *, register=False):
     from staff_dashboard_queue import review_signup_gap
 
     def gap_button(row):
-        button = discord.ui.Button(label="Admin · Review gap", custom_id="pcl:queue:review-gap", row=row)
+        button = discord.ui.Button(label="Staff · Review gap", custom_id="pcl:queue:review-gap", row=row)
         button.callback = lambda i: review_signup_gap(a, i)
         view.add_item(button)
 

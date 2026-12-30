@@ -68,7 +68,7 @@ def gap_details(a, diagnosis):
                         f"<@{first}> {x:,} vs <@{second}> {y:,}")
         audit.append(f"{lane} {first}/{second} +{gap - 500}")
     cap = diagnosis.cap
-    lines = [f"**Game #{a.game_number} · Open Queue · Admin only**",
+    lines = [f"**Game #{a.game_number} · Open Queue · Admin or Moderator**",
              f"**500 → {cap:,} (+{cap - 500:,})** · Smallest increase for these roles",
              *affected, f"Team totals differ by **{team_gap:,}** points."]
     if normal:
@@ -116,8 +116,8 @@ class QueueGapReview(discord.ui.LayoutView):
         # Also called by the shared audit service after it reserves the operation.
         self.current()
         actor = await self.guild.fetch_member(self.actor)
-        if actor.id != self.actor or not self.app.can_set_roles(self.guild, actor):
-            raise Denied("Only an Admin can approve a lane gap.")
+        if actor.id != self.actor or not self.app.can_approve_open_gap(self.guild, actor):
+            raise Denied("Only an Admin or Moderator can review and approve a lane gap.")
         self.current()
 
     async def claim(self, i):
@@ -176,7 +176,7 @@ async def review_signup_gap(a, i):
         return await i.edit_original_response(content=str(exc), allowed_mentions=pcl_ui.NONE)
     except discord.HTTPException:
         review.stop()
-        return await i.edit_original_response(content="Could not verify your Admin access. Try again.")
+        return await i.edit_original_response(content="Could not verify your staff access. Try again.")
     message = await i.edit_original_response(view=review, allowed_mentions=pcl_ui.NONE)
     review.reply = message.id
 
@@ -196,10 +196,10 @@ async def gap_control(page, i, expected):
         actor = await page.guard(j)
         check(a, expected)
         channel(page, a.queue_channel_id)
-        if not a.can_set_roles(page.guild, actor) or open_diagnosis(a) is not diagnosis:
+        if not a.can_approve_open_gap(page.guild, actor) or open_diagnosis(a) is not diagnosis:
             raise Denied("The lineup or your access changed. Reopen Queue Diagnostics.")
 
-    if not a.can_set_roles(page.guild, await page.guard(i)):
+    if not a.can_approve_open_gap(page.guild, await page.guard(i)):
         return
     check(a, expected)
     if open_diagnosis(a) is not diagnosis:
