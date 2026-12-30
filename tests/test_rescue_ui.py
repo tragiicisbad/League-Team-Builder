@@ -108,11 +108,11 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         a = self.a
         controller = self.block(fixtures.gap())
         post = wire(pcl_ui.layout(a.build_queue_embed(), controller))
-        for fragment in ("Top 560", "500", "No volunteer needed", "Admin · Review gap"):
+        for fragment in ("Top 560", "500", "No volunteer needed", "Staff · Review gap", "Moderators"):
             self.assertIn(fragment, pcl_ui.text(post))
         self.assertNotIn("volunteer", str([b.custom_id for b in controller.children]))
         controls = pcl_ui.components(post)[0]["components"][1]["components"]
-        self.assertEqual([b["label"] for b in controls], ["JOIN", "LEAVE", "Admin · Review gap"])
+        self.assertEqual([b["label"] for b in controls], ["JOIN", "LEAVE", "Staff · Review gap"])
         self.assertEqual(controls[-1]["custom_id"], "pcl:queue:review-gap")
         routes = a.QueueTeamsView(volunteer=True, register=True)
         self.assertTrue(routes.is_persistent())
@@ -145,7 +145,7 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         await controller.volunteer.callback(i)
         self.assertIn("Allow all five roles", i.response.send_message.await_args.args[0])
 
-    async def test_volunteer_first_when_the_admin_alternative_also_works(self):
+    async def test_volunteer_first_when_the_staff_alternative_also_works(self):
         a = self.a
         rows = fixtures.gap()
         rows[1]["role_ratings"]["Support"] = 1600
@@ -153,7 +153,7 @@ class RescueUI(unittest.IsolatedAsyncioTestCase):
         post = wire(pcl_ui.layout(a.build_queue_embed(), controller))
         self.assertEqual(controller.volunteer.label, "Review Support")
         self.assertIn("**Kai** can cover Support", pcl_ui.text(post))
-        self.assertIn("560 alternative", pcl_ui.text(post))
+        self.assertIn("Admins and Moderators can review a 560 alternative", pcl_ui.text(post))
         self.assertIn("pcl:queue:review-gap", str(pcl_ui.components(post)))
         self.assertIn("pcl:queue:volunteer", str(pcl_ui.components(post)))
         self.assertNotIn("No volunteer needed", pcl_ui.text(post))

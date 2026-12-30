@@ -6,17 +6,17 @@ One managed Discord message per configured PCL guild shows the current signup, g
 
 When ten players cannot start, check the existing signup in **#queues**. The top of the post identifies the missing roles and eligible volunteers. A player can privately review the role, projected gap and role rating before accepting. Only that player can agree to their own off-role assignment. The offer lasts 90 seconds. Use **My fill** to withdraw while waiting. Off-role volunteers earn the existing 20 PCL Coins when they play and the result is recorded. Their saved preferences stay the same.
 
-When all ten players can cover their roles but a lane needs more than 500 points, use **Admin · Review gap** on the signup in **#queues**. Anyone can see the button. Only the Admin role, a Discord Administrator or the server owner can open the private review.
+When all ten players can cover their roles but a lane needs more than 500 points, use **Staff · Review gap** on the signup in **#queues**. Anyone can see the button. Members with the Moderator or Admin role, Discord Administrators and the server owner can open the private review and approve the exception.
 
 1. Compare the affected matchups, their role ratings, the smallest workable limit and the team difference. If a volunteer can keep the 500 limit, that option remains available.
-2. Within 90 seconds, choose **Approve 560 · Start ready check** (the number varies by lineup) or **Cancel**. The bot checks the lineup and admin access again and logs the decision to approve. A new lineup needs a new review.
+2. Within 90 seconds, choose **Approve 560 · Start ready check** (the number varies by lineup) or **Cancel**. The bot rechecks the lineup and staff access before starting the ready check and logs the approval. A new lineup needs a new review.
 3. Wait for all ten players to ready up. Approval applies only to the displayed matchups for this game.
 
-The existing **Queue & Matches → Manage → Queue Diagnostics → Review lane gap** path remains available. Raising the cap cannot cover a missing role or volunteer someone for a different role.
+The same staff can also use **Queue & Matches → Manage → Queue Diagnostics → Review lane gap** in the staff dashboard. Raising the cap cannot cover a missing role or volunteer someone for a different role.
 
 There is one normal three-minute ready check. It shows any exception, and the bot uses exactly the reviewed teams when all ten confirm. A changed lineup, cancellation or restart invalidates the exception. Joining the waitlist after the check begins does not displace the ten. No persistent setting, new command, role, channel or migration is needed. Captains, restricted queues, substitutions and other games keep their existing rules.
 
-For acceptance, use a separate Discord guild and database with synthetic accounts. Check the public signup and private decline, two simultaneous offers, withdrawal, the Moderator restriction and the staff audit. Verify the approved pairing on the single ready post and final teams. Recheck after a roster change and a restart. The ordinary **Test** button bypasses real ready checks and cannot validate the live interaction flow.
+For acceptance, use a separate Discord guild and database with synthetic accounts. Check the public signup and private decline, two simultaneous offers, withdrawal and the staff audit. Verify that a Moderator can approve from either route, that a player cannot open the review and that losing staff access cancels a pending approval. Verify the approved pairing on the single ready post and final teams. Recheck after a roster change and a restart. The ordinary **Test** button bypasses real ready checks and cannot validate the live interaction flow.
 
 ## First publication
 

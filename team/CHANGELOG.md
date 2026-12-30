@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2026-12-30 — cxal-queue-gap-mod-01 — Allow Moderators to approve Open Queue lane gaps
+- By — @cxal-dev
+- Public — skip
+- Changed — Moderators and Admins can use Staff · Review gap in #queues or Review lane gap in Queue Diagnostics. Approval applies to one reviewed lineup. The usual ready check and other permissions stay in place.
+- Verified — 1,340 offline tests and three local PostgreSQL suites passed. Simulated approvals and loss of the Moderator role produced the expected audit records. Concurrent approvals started one ready check.
+- Follow-up — Verify a Moderator can use the private review on a naturally blocked signup after release.
+
 ## 2026-12-28 — cxal-queue-gap-01 — Review an Open Queue lane gap from the signup
 - By — @cxal-dev
 - Public — skip
