@@ -31,11 +31,11 @@ class GapReview(unittest.IsolatedAsyncioTestCase):
         a.role_display_name = lambda lane: lane
         a.role_emoji = lambda lane: ""
         a.allow_open_gap = AsyncMock(return_value=True)
-        # Use the exact authorization predicate the bot uses for PCL administrator actions.
+        # Exercise the same permission check as the signup and ready check.
         with patch("psycopg.connect", side_effect=AssertionError("Live DB access")):
             app = self.bot = offline_bot()
         app.membership_guild_id = lambda: self.g.id
-        a.can_set_roles = app.can_set_roles
+        a.can_approve_open_gap = app.can_approve_open_gap
         self.g.owner_id = 99
         self.actor = NS(id=6, guild=self.g, bot=False, roles=[NS(name="Admin", id=10)],
                         guild_permissions=NS(administrator=False))
@@ -93,12 +93,19 @@ class GapReview(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(queue.store.finish.call_args.args[1], "success")
         self.a.cancel_ready_check.assert_not_called()
 
-    async def test_moderator_hidden_and_revoked_admin_cannot_commit(self):
+    async def test_moderator_can_confirm_from_diagnostics(self):
         self.actor.roles = [NS(name="Moderator", id=10)]
-        self.assertNotIn("Review lane gap", str((await self.diagnostics()).to_components()))
-        self.actor.guild_permissions.administrator = True
         view = await self.review()
-        self.actor.guild_permissions.administrator = False
+        await lifecycle.confirm_button(view).callback(lifecycle.interaction())
+        self.a.allow_open_gap.assert_awaited_once_with(self.diagnosis, self.actor.id)
+        self.assertEqual(queue.store.finish.call_args.args[1], "success")
+
+    async def test_nonstaff_hidden_and_revoked_moderator_cannot_commit(self):
+        self.actor.roles = []
+        self.assertNotIn("Review lane gap", str((await self.diagnostics()).to_components()))
+        self.actor.roles = [NS(name="Moderator", id=10)]
+        view = await self.review()
+        self.actor.roles = []
         click = lifecycle.interaction()
         await lifecycle.confirm_button(view).callback(click)
         self.a.allow_open_gap.assert_not_awaited()

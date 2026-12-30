@@ -94,9 +94,39 @@ class QueueGap(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([(p["discord_id"], p["assigned_role"]) for p in actual],
                              [(p["discord_id"], p["assigned_role"]) for p in reviewed])
 
-    async def test_two_independent_reviews_only_start_one_check(self):
+    async def test_moderator_can_approve_only_the_reviewed_gap(self):
+        self.admin.guild_permissions.administrator = False
+        self.admin.roles = [NS(name="Moderator", id=66)]
+        self.assertFalse(self.app.can_set_roles(self.guild, self.admin))
+        view = await self.preview()
+        self.assertIn("Moderator", str(view.to_components()))
+        await button(view, "Approve").callback(self.click(self.private))
+        check = self.app.ready_check
+        self.assertIsNotNone(check)
+        self.addCleanup(check["task"].cancel)
+        self.assertIs(check["gap_plan"], self.diagnosis.plan)
+        self.assertFalse(check["confirmed"])
+        self.assertEqual(self.reserve.call_args.args[1:4], (self.guild.id, self.admin.id, "Queue"))
+        self.assertEqual(self.finish_audit.call_args.args[1], "success")
+        await self.finish()
+
+    async def test_moderator_revoked_at_final_ready_check(self):
+        moderator = NS(id=self.admin.id, guild=self.guild, bot=False,
+                       roles=[NS(name="Moderator", id=66)], guild_permissions=NS(administrator=False))
+        revoked = NS(**{**vars(moderator), "roles": []})
+        # Private preview, audit guard, then the final check under the game locks.
+        self.guild.fetch_member.side_effect = [moderator, moderator, revoked]
+        view = await self.preview()
+        await button(view, "Approve").callback(self.click(self.private))
+        self.assertEqual(self.guild.fetch_member.await_count, 3)
+        self.assertIsNone(self.app.ready_check)
+        self.assertFalse(self.app.queue_locked)
+        self.assertIs(self.app.current_rescue(), self.diagnosis)
+        self.assertEqual(self.finish_audit.call_args.args[1], "failed")
+
+    async def test_admin_and_moderator_reviews_only_start_one_check(self):
         first = await self.preview()
-        other = NS(id=111, bot=False, guild=self.guild, roles=[NS(name="Admin", id=44)],
+        other = NS(id=111, bot=False, guild=self.guild, roles=[NS(name="Moderator", id=44)],
                    guild_permissions=NS(administrator=False))
         self.guild.fetch_member.side_effect = lambda uid: {self.admin.id: self.admin, other.id: other}[uid]
         second_post = NS(id=98765)
@@ -136,7 +166,8 @@ class QueueGap(unittest.IsolatedAsyncioTestCase):
             self.assertIs(self.app.current_rescue(), self.diagnosis)
 
     async def test_live_permissions_required_before_private_preview(self):
-        for roles in ([], [NS(name="Moderator", id=66)]):
+        for roles in ([], [NS(name="Verified", id=66)], [NS(name="Trial Moderator", id=66)],
+                      [NS(name="Moderator", id=self.guild.id)]):
             self.guild.fetch_member.return_value = NS(id=self.admin.id, guild=self.guild, roles=roles,
                 guild_permissions=NS(administrator=False), bot=False)
             i = self.click()
@@ -146,9 +177,22 @@ class QueueGap(unittest.IsolatedAsyncioTestCase):
             denial = i.edit_original_response.await_args.kwargs
             self.assertNotIn("view", denial)
             self.assertIn("Admin", denial["content"])
+            self.assertIn("Moderator", denial["content"])
             self.assertNotIn("2,460", denial["content"])
             self.assertIsNone(self.app.ready_check)
         self.reserve.assert_not_called()
+
+    async def test_moderator_must_be_a_person_in_the_configured_server(self):
+        actor = NS(id=self.admin.id, guild=self.guild, bot=False, roles=[NS(name="Moderator", id=66)],
+                   guild_permissions=NS(administrator=False))
+        self.guild.fetch_member.return_value = actor
+        for attr, value in (("bot", True), ("guild", NS(id=self.guild.id + 1)), ("id", 137)):
+            with self.subTest(attr=attr), patch.object(actor, attr, value):
+                i = self.click()
+                await self.review.callback(i)
+                self.assertNotIn("view", i.edit_original_response.await_args.kwargs)
+        self.reserve.assert_not_called()
+        self.assertIsNone(self.app.ready_check)
 
     async def test_wrong_signup_or_channel_cannot_open_review(self):
         for i in (self.click(NS(id=self.first_panel + 99)), self.click()):
