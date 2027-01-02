@@ -1,14 +1,18 @@
 """Discord payload and edit coverage for the queue-side matchup only."""
 import ast
+import re
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import parse_qs, quote, urlsplit
 
 import discord
 from discord.http import handle_message_parameters
 
 import match_ready
 import pcl_ui
+import queue_ranks
 import voice_lobbies
 from pcl_ratings import ROLES, rank_for_rating
 from queue_history_fixture import Server
@@ -38,6 +42,114 @@ class MatchReadyTests(IsolatedAsyncioTestCase):
                        rank_emoji=lambda r: "<:rank:222222222222222222>")
         exec(self.code, self.ns)
         self.build = self.ns["build_teams_embed"]
+
+    @staticmethod
+    def links(card):
+        return [urlsplit(url) for url in re.findall(r"\]\((https://op\.gg/lol/multisearch/[^)]+)\)",
+                                                    card.description or "")]
+
+    async def test_multi_search_uses_lane_order_even_when_rank_links_do_not_fit(self):
+        ids = [p["discord_id"] for team in self.teams for p in team]
+        names = {uid: f"Game {uid}" for uid in ids}
+        names.update({10: "눈 사람", 11: "A+B", 12: "Test-One", 21: "Éclair"})
+        profiles = {uid: f"https://op.gg/lol/summoners/na/{quote(name)}-T{uid}" for uid, name in names.items()}
+        lookup = Mock(return_value=profiles)
+        with patch.object(queue_ranks, "_cache", {}), patch.object(queue_ranks, "draft_snapshot", AsyncMock(return_value={})):
+            ranks = await queue_ranks.labels(ids, lookup, budget=0)
+        self.assertEqual(lookup.call_count, 2)
+        self.assertFalse(any("https:" in text for text in ranks.values()))
+        for mode in ("open", "captains"):
+            self.ns["active_queue_type"] = mode
+            card = self.build(description="Lobby code preserved", ranks=ranks)
+            self.assertTrue(card.description.startswith("Lobby code preserved\n"))
+            links = self.links(card)
+            self.assertEqual(len(links), 2)
+            for base, side, link in zip((10, 20), ("Blue", "Red"), links):
+                self.assertIn(f"{side} Multi-OP.GG", card.description)
+                self.assertEqual((link.scheme, link.netloc, link.path), ("https", "op.gg", "/lol/multisearch/na"))
+                expected = ",".join(f"{names[i]}#T{i}" for i in range(base, base + 5))
+                self.assertEqual(parse_qs(link.query), {"summoners": [expected]})
+                self.assertFalse(link.fragment)
+            self.assertEqual(match_ready._lineups(card), match_ready._lineups(self.build()))
+        for mode in ("diamond", "emerald", "mayram"):
+            self.ns["active_queue_type"] = mode
+            self.assertFalse(self.links(self.build(ranks=ranks)))
+
+    async def test_multi_search_rechecks_revocation_and_skips_unlinked_or_test_players(self):
+        before = {i: f"https://op.gg/lol/summoners/na/Account{i}-NA1" for i in range(10, 15)}
+        after = {i: url for i, url in before.items() if i != 11}
+        after[12] = "https://op.gg/lol/summoners/na/New-NA1"
+        self.teams[0][0]["test_player"] = True  # UID 14
+        with patch.object(queue_ranks, "_cache", {}), patch.object(queue_ranks, "draft_snapshot", AsyncMock(return_value={})):
+            ranks = await queue_ranks.labels(tuple(before), Mock(side_effect=[before, after]))
+        card = self.build(ranks=ranks)
+        self.assertIn("Blue Multi-OP.GG (3/5)", card.description)
+        self.assertNotIn("Red Multi", card.description)
+        link, = self.links(card)
+        self.assertEqual(parse_qs(link.query)["summoners"], ["Account10#NA1,New#NA1,Account13#NA1"])
+        self.assertIsNone(self.build(ranks={}).description)
+
+    def test_multi_search_stays_on_one_server_and_never_injects_accounts(self):
+        profiles = {10: "https://op.gg/lol/summoners/na/Outside-KR1",
+                    11: "https://op.gg/lol/summoners/kr/One-NA1",
+                    12: "https://op.gg/lol/summoners/kr/Two-KR1",
+                    13: "https://op.gg/lol/summoners/kr/One-NA1",
+                    14: "https://op.gg/lol/summoners/kr/Extra%2CInjected-KR1",
+                    20: "https://example.org/lol/summoners/na/Private-NA1"}
+        card = self.build(ranks=queue_ranks.PanelLabels({}, profiles))
+        link, = self.links(card)
+        self.assertEqual(link.path, "/lol/multisearch/kr")
+        self.assertEqual(parse_qs(link.query)["summoners"], ["One#NA1,Two#KR1"])
+        self.assertIn("(2/5) KR", card.description)
+
+    def test_legacy_sea_profiles_share_one_search(self):
+        profiles = {i: f"https://op.gg/lol/summoners/{region}/Player{i}-XYZ"
+                    for i, region in enumerate(("sg", "ph", "th", "sg", "th"), 10)}
+        link, = self.links(self.build(ranks=queue_ranks.PanelLabels({}, profiles)))
+        self.assertEqual(link.path, "/lol/multisearch/sea")
+        self.assertEqual(parse_qs(link.query)["summoners"], [",".join(f"Player{i}#XYZ" for i in range(10, 15))])
+
+    async def test_long_multibyte_searches_survive_voice_and_legacy_layout(self):
+        ids = [p["discord_id"] for team in self.teams for p in team]
+        profiles = {i: f"https://op.gg/lol/summoners/jp/{quote('あ' * 14)}{i}-JP1" for i in ids}
+        with patch.object(queue_ranks, "_cache", {}), patch.object(queue_ranks, "draft_snapshot", AsyncMock(return_value={})):
+            ranks = await queue_ranks.labels(ids, lambda _: profiles)
+        card = self.build(description="Tournament lobby " + "X" * 350, ranks=ranks)
+        links = self.links(card)
+        self.assertEqual(len(links), 2)
+        for link in links:
+            self.assertGreater(len(link.geturl()), 512)
+            self.assertEqual(len(parse_qs(link.query)["summoners"][0].split(",")), 5)
+        self.assertLess(len(card), 5800)
+        post = await self.server.queues.send(embed=card)
+        await voice_lobbies.publish(self.bot, dict(channel=10, message=post.id, phase="active", rooms={}))
+        self.assertEqual(self.links(post.embeds[0]), links)
+        view = pcl_ui.layout(embed=card)
+        self.assertLessEqual(view.content_length(), 4000)
+        controls = list(pcl_ui.walk(view.to_components()))
+        self.assertTrue(all(len(item.get("url", "")) <= 512 for item in controls))
+        self.assertEqual(sum(c.get("content", "").count("Multi-OP.GG") for c in controls), 2)
+
+    async def test_legacy_search_reserves_space_before_countdown_is_appended(self):
+        profiles = {p["discord_id"]: f"https://op.gg/lol/summoners/jp/{quote('あ' * 13)}{p['discord_id']}-JP1"
+                    for team in self.teams for p in team}
+        with patch.object(queue_ranks, "_cache", {}), patch.object(queue_ranks, "draft_snapshot", AsyncMock(return_value={})):
+            ranks = await queue_ranks.labels(tuple(profiles), lambda _: profiles)
+        card = self.build(ranks=ranks)
+        # Exercise the boundary where Discord accepts the first post but not its voice edit.
+        size = len("## " + card.title + "\n" + card.description) + len("-# " + card.footer.text)
+        size += sum(len(f"**{f.name}**\n{f.value}") if f.name != "\u200b" else len(f.value)
+                    for f in card.fields)
+        self.assertLessEqual(size, 3990)
+        card.description += "x" * (3990 - size)
+        view = pcl_ui.layout(embed=card)
+        self.assertLessEqual(view.content_length(), 3800)
+        post = await self.server.queues.send(view=view)
+        game = dict(channel=10, message=post.id, phase="pending", deadline=1900000000,
+                    rooms={"blue": 10**18, "red": 10**18})
+        await voice_lobbies.publish(self.bot, game)
+        self.assertIn(voice_lobbies.FIELD, pcl_ui.text(post))
+        self.assertEqual(pcl_ui.text(post).count("/multisearch/jp?"), 2)
 
     async def test_captains_rank_art_uses_position_rating_not_external_rank(self):
         from unittest.mock import AsyncMock

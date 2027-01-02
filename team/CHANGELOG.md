@@ -11,6 +11,13 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
+## 2027-01-02 — cxal-team-opgg-01 — Open both teams in OP.GG Multi-Search
+- By — @cxal-dev
+- Public — skip
+- Changed — Link each final side on the Open Queue and Captains Draft Match Ready card in lane order. Use approved public Riot IDs and show the count on partial searches. Rebuild the links after swaps.
+- Verified — 1,347 offline tests passed. Checked 2,048 profile combinations, simultaneous games, swaps, restart recovery, voice updates and 24 link checks at six widths.
+- Follow-up — Confirm the links in Discord on naturally formed teams.
+
 ## 2027-01-02 — cxal-draft-names-01 — Use Discord usernames in the snake draft
 - By — @cxal-dev · PR #274
 - Public — skip
