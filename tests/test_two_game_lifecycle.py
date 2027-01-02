@@ -10,8 +10,10 @@ import sys
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import quote
 
 import discord
+import queue_ranks
 import voice_access
 from discord.ext import commands
 
@@ -58,6 +60,7 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
         app.penalties = Mock(policy=lambda: NS(enabled=False))
         app.promotion_eligible = lambda *_: True
         app.restart_queue_expire_task = Mock()
+        self.real_panel_ranks = app.panel_ranks
         app.panel_ranks = AsyncMock(return_value={})
         self.real_start = app.start_ready_check
         app.start_ready_check = AsyncMock()
@@ -135,6 +138,43 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
     def team_posts(self):
         return [p.id for p in self.channel.posts.values()
                 if p.author.id == self.guild.me.id and p.embeds and "PCL Match Ready" in p.embeds[0].title]
+
+    async def test_final_team_searches_follow_each_game_and_staff_swap(self):
+        app = self.app
+        app.panel_ranks = self.real_panel_ranks
+        self.enterContext(patch.object(queue_ranks, "_cache", {}))
+        self.enterContext(patch.object(queue_ranks, "draft_snapshot", AsyncMock(return_value={})))
+        app.approved_profile_urls = lambda ids: {uid: f"https://op.gg/lol/summoners/na/Slot{uid}-NA1" for uid in ids}
+
+        def check(post, teams):
+            card = self.channel.posts[post].embeds[0]
+            self.assertEqual(card.description.count("/multisearch/na?"), 2)
+            for side, team in zip(("Blue", "Red"), teams):
+                players = sorted(team, key=lambda player: app.ROLES.index(player["assigned_role"]))
+                ids = ",".join(f"Slot{player['discord_id']}#NA1" for player in players)
+                self.assertIn(f"{side} Multi-OP.GG](https://op.gg/lol/multisearch/na?summoners={quote(ids)})",
+                              card.description)
+
+        app.active_queue_type = "captains"
+        app.player_queue.update(self.roster(range(10, 20)))
+        draft = app.captain_draft = app.CaptainDraftView(self.channel)
+        self.addCleanup(draft.stop)
+        draft.captains = [10, 15]
+        draft.assignments = [dict(zip(app.ROLES, range(uid, uid + 5))) for uid in draft.captains]
+        draft.teams = [list(t.values()) for t in draft.assignments]
+        draft.confirmed = [True, True]
+        await app.generate_teams(self.guild.context(self.channel), drafted=draft)
+        draft.completed = True
+        first = app.last_teams_message_id
+        check(first, (app.last_blue_team, app.last_red_team))
+        await self.launch()
+        second = await self.play(30)
+        check(second, (app.last_blue_team, app.last_red_team))
+        original = self.channel.posts[second].embeds[0].to_dict()
+        self.assertTrue(await app.swap_players(self.guild.context(self.channel), "12", "17", react=False))
+        check(first, (app.other_game["blue"], app.other_game["red"]))
+        self.assertEqual(original, self.channel.posts[second].embeds[0].to_dict())
+        self.assertEqual(len(self.team_posts()), 2)
 
     async def test_open_lost_team_send_reply_adopts_original_after_restart(self):
         send = self.channel.send
@@ -245,9 +285,13 @@ class TwoGameLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.app.setqueuetime.callback(ctx, "5m")
             self.assertTrue(self.app.queue_locked)
             self.assertIsNone(self.app.queue_expire_at)
+        self.app.panel_ranks.return_value = queue_ranks.PanelLabels(
+            {}, {i: f"https://op.gg/lol/summoners/na/Recovered{i}-NA1" for i in range(10, 20)})
         await self.app.retry_missing_match_posts()
         await self.app.retry_missing_match_posts()
         self.assertEqual(self.team_posts(), [self.app.last_teams_message_id])
+        recovered = self.channel.posts[self.app.last_teams_message_id].embeds[0]
+        self.assertEqual(recovered.description.count("/multisearch/na?"), 2)
         self.assertEqual(len(self.guild.history.posts), 1)
         self.assert_scoring_card(self.app.last_teams_message_id, self.app.last_match_history_message_id)
 
