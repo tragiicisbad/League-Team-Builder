@@ -79,7 +79,7 @@ def snapshot(d, actor, scope, number, secret, stats, urls):
         opponents = {index[other]: lanes for other, lanes in record.get("_pairs", {}).items()
                      if other in index and other in scope[2] and other in stats}
         players.append(dict(
-            name=d.available_player_display(uid)[0], rating=p["rating"],
+            name=d.draft_name(uid), rating=p["rating"],
             rank=rank_for_rating(p["rating"]).split()[0].lower(),
             prefs=list(three_roles.preferences(p)), allowed=list(three_roles.allowed(p)),
             ratings={r: p.get("role_ratings", {}).get(r) for r in ROLES},
@@ -122,7 +122,7 @@ async def apply(d, side, body):
         picks = draft_roles.info(d)[1].get(uid)
         if not picks:
             raise web.HTTPConflict()
-        summary = [f"**{draft_roles.TEAMS[t]}** gets {draft_roles.label(d, u)}"
+        summary = [f"**{draft_roles.TEAMS[t]}** gets {d.draft_label(u)}"
                    + (" automatically" if u != uid else "") for _, t, u in picks]
 
         async def pick(event):

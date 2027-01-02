@@ -53,7 +53,8 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                      'captain_draft':None,'active_queue_type':'captains','MAX_QUEUE_SIZE':10,
                      'stop_queue_expire_task':Mock(), 'logging':Mock(), 'queue_message_id':123,
                      'save_queue_snapshot': Mock(), 'flush_queue_snapshot': AsyncMock(),
-                     'bot':SimpleNamespace(_connection=Mock(), get_emoji=Mock(return_value=None)),
+                     'bot':SimpleNamespace(_connection=Mock(), get_emoji=Mock(return_value=None),
+                                           get_user=lambda uid: SimpleNamespace(name=f"Player {uid}")),
                      'approved_profile_urls':Mock(return_value={}),
                      'RANK_RATINGS':RANK_RATINGS, 'rank_for_rating':rank_for_rating}
         exec(compile(ast.Module(body=[emoji_mapping, *display_helpers, selector, ratings, start, clear,
@@ -71,6 +72,64 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                                guild=SimpleNamespace(id=10, me=object(), get_member=Mock(return_value=None)),
                                permissions_for=Mock(return_value=SimpleNamespace(external_emojis=True)))
 
+    async def test_account_names_begin_at_snake_draft_and_keep_real_pings(self):
+        import draft_recovery
+        ns, channel = self.draft_namespace(), self.draft_channel()
+        members = {uid: SimpleNamespace(id=uid, name=f"handle_{uid}", nick="Alias",
+                                        display_name="Alias", global_name="Profile") for uid in range(10)}
+        channel.guild.get_member.side_effect = members.get
+        channel.guild.fetch_member = AsyncMock()
+        before = copy.deepcopy(ns["player_queue"])
+        d = await self.make_draft(ns, channel)
+        self.addCleanup(d.stop)
+        self.assertEqual(d.setup_content(), "<@0> <@1>")
+        self.assertEqual(d.available_player_display(2)[0], "Alias")
+        self.assertNotIn("handle", str((await d.embed()).to_dict()))
+        d.priority_captain, d.first_pick_captain = 0, 0
+        d.started, d.order = True, [0,1,1,0,0,1,1,0]
+        await d.resolve_missing_names()
+        channel.guild.fetch_member.assert_not_awaited()
+        d.refresh_controls()
+        self.assertEqual(d.children[0].options[0].label, "handle_2")
+        self.assertIn("<@0>", d.pick_prompt())
+        draw = await d.embed()
+        self.assertIn(r"Draw winner: handle\_0", draw.description)
+        self.assertNotIn("<@", str(draw.to_dict()))
+        d.teams[0].append(2)
+        d.assignments[0]["Top"] = 2
+        roles = ns["CaptainRoleView"](d, 0)
+        self.addCleanup(roles.stop)
+        self.assertIn(r"handle\_2", roles.embed().description)
+        self.assertEqual([o.label for o in roles.children[0].options], ["handle_0", "handle_2"])
+        for value in ("Profile", "Alias", "Player 2"):
+            self.assertNotIn(value, str((await d.embed()).to_dict()))
+        self.assertEqual(ns["player_queue"], before)
+        self.assertNotIn("handle", str(draft_recovery.checkpoint(d, 123, False)))
+
+    async def test_discord_cache_misses_never_reuse_nicknames_or_expose_raw_ids(self):
+        ns, channel = self.draft_namespace(), self.draft_channel()
+        ns["player_queue"][7].update(test_player=True, name="Test seven")
+        channel.guild.get_member.side_effect = lambda uid: None if uid in (1, 2, 3, 4, 5, 7) else SimpleNamespace(name="cached")
+        ns["bot"].get_user = Mock(side_effect=lambda uid: SimpleNamespace(name="account") if uid == 1 else None)
+        async def fetch(uid):
+            if uid == 3:
+                raise discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "no access")
+            if uid == 4:
+                raise OSError("offline")
+            return SimpleNamespace(id=uid if uid == 2 else 99, name="fetched", display_name="Alias")
+        channel.guild.fetch_member = AsyncMock(side_effect=fetch)
+        d = await self.make_draft(ns, channel)
+        self.addCleanup(d.stop)
+        d.started = True
+        await d.resolve_missing_names()
+        self.assertCountEqual([c.args[0] for c in channel.guild.fetch_member.await_args_list], [2, 3, 4, 5])
+        self.assertEqual([d.draft_name(i) for i in (1,2,3,4,5,7)],
+                         ["account", "fetched", "Player 04", "Player 05", "Player 06", "Test seven"])
+        channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(name="recovered") if uid == 3 else None
+        self.assertEqual(d.draft_player_option(3).label, "recovered")
+        self.assertEqual(d.draft_label(7), "Test seven")
+        self.assertEqual(channel.guild.fetch_member.await_count, 4)
+
     async def test_available_player_rating_display_uses_draft_snapshot_and_discord_limits(self):
         class DraftEmoji(discord.PartialEmoji):
             guild_id = 20
@@ -86,7 +145,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             players[uid].update(rating=rating, role_ratings={"Top": 9000}, season_rating_change=1000)
         names = {0: "X" * 180, 1: "Same Name", 6: "Same Name"}
         channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
-            display_name=names.get(uid, f"Player {uid}"))
+            name=names.get(uid, f"Player {uid}"), display_name="Server nickname")
         emojis = {}
         for value in namespace["RANK_EMOJIS"].values():
             emoji = DraftEmoji.from_str(value)
@@ -137,7 +196,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
     async def test_approved_links_follow_picks_and_refresh_after_revocation_or_failure(self):
         namespace = self.draft_namespace()
         channel = self.draft_channel()
-        channel.guild.get_member.return_value = SimpleNamespace(display_name="Same *Name*")
+        channel.guild.get_member.return_value = SimpleNamespace(name="Same *Name*", display_name="Same *Name*")
         profiles = {uid: f"https://op.gg/lol/summoners/na/Draft{uid}-NA1" for uid in (0, 1, 2, 3)}
         lookup = namespace["approved_profile_urls"]
         lookup.side_effect = lambda roster: dict(profiles)
@@ -187,7 +246,7 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
     async def test_long_approved_links_fit_discord_when_roster_is_full(self):
         namespace = self.draft_namespace()
         channel = self.draft_channel()
-        channel.guild.get_member.return_value = SimpleNamespace(display_name="*" * 200)
+        channel.guild.get_member.return_value = SimpleNamespace(name="*" * 200, display_name="Nickname")
         profiles = {}
         for uid, player in namespace["player_queue"].items():
             player.update(name="A" * 200, rating=2**31 - 10 + uid, primary_role="Support", secondary_role="Jungle")
@@ -219,6 +278,28 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(displayed.count(f"Master +{view.roster[uid]['rating'] - 2800} - [N/A]({url})"), 1)
             if complete:
                 self.assertIn(" - Support", displayed)
+
+    async def test_compact_snake_board_keeps_distinguishing_last_character_and_links(self):
+        ns, channel = self.draft_namespace(), self.draft_channel()
+        handles = {uid: "a" * 30 + "_" + str(uid) for uid in range(10)}
+        channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
+            name=handles[uid], display_name="Shared nickname")
+        profiles = {uid: f"https://op.gg/lol/summoners/kr/{quote('漢' * 51)}{uid}-KR1"
+                    for uid in range(10)}
+        ns["approved_profile_urls"].return_value = profiles
+        d = await self.make_draft(ns, channel)
+        self.addCleanup(d.stop)
+        d.started, d.priority_captain, d.order = True, 0, [0, 1, 1, 0, 0, 1, 1, 0]
+        d.solo_ranks = {url: "Grandmaster 856 LP" for url in profiles.values()}
+        d.refresh_controls()
+        layout = pcl_ui.layout(embed=await d.embed(), content=d.pick_prompt(), controller=d, split=True)
+        self.assertLessEqual(layout.content_length(), 4000)
+        self.assertLessEqual(layout.total_children_count, 40)
+        text = "\n".join(c.content for c in layout.walk_children() if isinstance(c, discord.ui.TextDisplay))
+        self.assertNotIn("Shared nickname", text)
+        for uid, handle in handles.items():
+            self.assertIn(discord.utils.escape_markdown(handle), text)
+            self.assertIn(profiles[uid], str(layout.to_components()))
 
     async def test_every_combination_of_pair_gaps(self):
         import captain_auction
@@ -977,7 +1058,21 @@ class CaptainsTests(unittest.IsolatedAsyncioTestCase):
             click.data["values"] = [str(view.remaining_players()[0])]
             await view.children[0].callback(click)
             if turn == 3:
-                view = await restart(view)
+                # Old saved signup names are nicknames. Keep a successful lookup if another times out.
+                async def cold_cache(uid):
+                    if uid == 1:
+                        await asyncio.Event().wait()
+                    return SimpleNamespace(id=uid, name=f"account_{uid}", display_name="Server alias")
+
+                ns["bot"].get_user = lambda uid: None
+                channel.guild.fetch_member = AsyncMock(side_effect=cold_cache)
+                view = await asyncio.wait_for(restart(view), timeout=5)
+                self.assertEqual(view.draft_name(0), "account_0")
+                self.assertEqual(view.draft_name(1), "Player 02")
+                self.assertIn(r"account\_0", "\n".join(f.value for f in (await view.embed()).fields))
+                self.assertEqual(channel.guild.fetch_member.await_count, 10)
+                channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(name=f"account_{uid}")
+                self.assertEqual(view.draft_name(1), "account_1")
         for side in (0, 1):
             for index in range(5):
                 private = ns["CaptainRoleView"](view, side)
