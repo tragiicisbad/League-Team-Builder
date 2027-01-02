@@ -1,5 +1,9 @@
 # Manage public OP.GG accounts
 
+After Captains Draft or Open Queue forms teams, the Match Ready card links each side to OP.GG Multi-Search. The link uses approved public Riot IDs in lane order. Staff swaps rebuild both links for that game. Existing messages are snapshots, so changing an approval takes effect the next time the card is rebuilt.
+
+If a link covers fewer than five players, its label shows the count. Multi-Search takes one server per link. For mixed servers the card labels the largest group, preferring NA on ties. Individual rank links remain available where space permits. A side with no valid public IDs has no search link.
+
 Use a private staff channel for commands that contain profile URLs. Staff approvals make the selected link public through `!profile`, `!opgg`, and the clickable rank in Captains Draft. Check the Riot ID and region before saving. For manual assignments and imports, confirm the player has approved public linking. The saved-link action uses the staff review rules below.
 
 | Command | Result |
