@@ -234,7 +234,7 @@ def restore(d, a):
 def panel(d):
     a = d.auction
     uid, price = leader(a)
-    high = f"{d.draft_label(uid)} • **{price} coins**" if price else "No bids yet"
+    high = f"<@{uid}> • **{price} coins**" if price else "No bids yet"
     minimum = next_bid(price)
     embed = discord.Embed(title="Captain auction", color=0xF7CB72,
         description=f"{high}\nNext bid **{minimum}+** in steps of {BID_STEP}  •  Ends <t:{math.ceil(a['end'])}:R>\n"
@@ -242,7 +242,7 @@ def panel(d):
                     "Other winners face the closest eligible rating. No bids? The two lowest captain.")
     if price:
         embed.add_field(name="Recent bids", value="\n".join(
-            f"{d.draft_label(u)}  ·  {v}" for u,v in reversed(a["bids"])))
+            f"<@{u}>  ·  {v}" for u,v in reversed(a["bids"])))
     embed.set_footer(text="Public bids • Final 5 seconds extend up to 60 seconds total • Only the winner pays")
     return embed
 

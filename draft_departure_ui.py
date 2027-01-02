@@ -35,8 +35,7 @@ def position(a, uid):
 def options(a):
     choices = []
     for n, (uid, player) in enumerate(a.player_queue.items(), 1):
-        name = (a.captain_draft.draft_name(uid) if a.captain_draft else
-                " ".join(str(player["name"]).split()) or "Player")
+        name = " ".join(str(player["name"]).split()) or "Player"
         choices.append(discord.SelectOption(label=f"{n:02} · {name}"[:100], value=str(uid),
                                             description=position(a, uid)))
     return choices
@@ -50,12 +49,11 @@ def overview(a):
 
 def prompt(a, uid):
     seat = list(a.player_queue).index(uid) + 1
-    label = a.captain_draft.draft_label(uid) if a.captain_draft else f"<@{uid}>"
     reset = ("The whole draft restarts. Captains and pick order can change. All side choices, picks, "
              "roles and confirmations reset. No bid is charged for this draft." if a.captain_draft else
              "The current ready check ends. All ready responses reset.")
     return (f"**Game #{a.game_number} · {phase(a)}**\n"
-            f"Remove {label} from this lobby · #{seat:02} · {position(a, uid)}\n\n"
+            f"Remove <@{uid}> from this lobby · #{seat:02} · {position(a, uid)}\n\n"
             f"**What resets**\n{reset}\n\n"
             "**Who stays**\nThe other nine keep their places. The first eligible waitlisted player who fits "
             "joins them. Everyone else keeps their order. If nobody fits, the lobby waits.\n\n"
