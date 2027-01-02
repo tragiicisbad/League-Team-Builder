@@ -1223,10 +1223,12 @@ def build_teams_embed(title="PCL Match Ready", description=None, *, ranks=None, 
         return embed
 
     totals = calculate_current_team_totals(*teams)
+    ordered = [sorted(team, key=lambda p: ROLES.index(p["assigned_role"])) for team in teams]
+    if mode in ("open", "captains") and getattr(ranks, "profiles", None):
+        match_ready.add_team_links(embed, ordered, ranks.profiles)
     match_ready.columns(embed, totals, *(
-        [clean_assigned_line(p, (ranks or {}).get(p["discord_id"], ""))
-         for p in sorted(team, key=lambda p: ROLES.index(p["assigned_role"]))]
-        for team in teams
+        [clean_assigned_line(p, (ranks or {}).get(p["discord_id"], "")) for p in team]
+        for team in ordered
     ))
     if all(teams):
         lane_diff, largest, _, over_cap = lane_balance_stats(*teams)
@@ -1927,6 +1929,8 @@ async def recover_team_post(guild):
     if post is None:
         if not intent or intent["tournament"]:
             return
+        if active_queue_type in ("open", "captains"):
+            embed = build_teams_embed(ranks=await panel_ranks(last_blue_team + last_red_team))
         post = await channel.send(embed=embed, nonce=f"team:{panel}", allowed_mentions=discord.AllowedMentions.none())
     captains = [p["discord_id"] for p in last_blue_team + last_red_team if p.get("draft_captain")]
     draft = SimpleNamespace(captains=captains, confirmed=[True, True]) if captains else None

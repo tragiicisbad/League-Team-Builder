@@ -1,8 +1,53 @@
 """Queue-side team comparison. Match history has a separate renderer."""
+from urllib.parse import quote_plus, urlencode
+
 import discord
 
 import pcl_ui
+from opgg_profiles import parse_profile
 from voice_lobbies import FIELD as VOICE_FIELD
+
+
+def team_link(side, team, profiles):
+    """Build one regional Multi-Search in the same order as the displayed lanes."""
+    regions = {}
+    for player in team:
+        if player.get("test_player"):
+            continue
+        url = profiles.get(player["discord_id"])
+        profile = parse_profile(url) if url else None
+        if not profile or not profile.name or "," in profile.name:
+            continue  # Commas separate accounts, even after query decoding.
+        # Multi-Search lists one SEA server for older PH, SG and TH profile links.
+        region = "sea" if profile.region in {"ph", "sg", "th"} else profile.region
+        riot_id = f"{profile.name}#{profile.tag}"
+        regions.setdefault(region, {})[riot_id.lower()] = riot_id
+    if not regions:
+        return ""
+
+    # Multi-Search accepts one server. Prefer NA on a tie and label partial teams.
+    region = max(regions, key=lambda r: (len(regions[r]), r == "na"))
+    ids = list(regions[region].values())
+    base = f"https://op.gg/lol/multisearch/{region}?"
+    while ids:
+        url = base + urlencode({"summoners": ",".join(ids)})
+        # Leave room for the other side, lobby details and the voice countdown.
+        if len(url) <= 1024:
+            label = f"{side} Multi-OP.GG"
+            if len(ids) < len(team):
+                label += f" ({len(ids)}/{len(team)})"
+            if len(regions) > 1:
+                label += f" {region.upper()}"
+            return f"**[{label}]({url})**"
+        ids.remove(max(ids, key=lambda name: len(quote_plus(name))))
+    return ""
+
+
+def add_team_links(embed, teams, profiles):
+    links = [team_link(side, team, profiles) for side, team in zip(("🔵 Blue", "🔴 Red"), teams)]
+    row = "　".join(filter(None, links))
+    if row:
+        embed.description = "\n".join(filter(None, (embed.description, row)))
 
 
 def player_label(player):

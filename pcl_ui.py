@@ -189,16 +189,23 @@ def layout(embed=None, controller=None, content=None, marker=None, actions=None,
             box.add_item(ui.Separator())
         for row in controls:
             box.add_item(row)
-    if view.content_length() > 4000:
+    # Match Ready edits and voice_lobbies.publish append the countdown after layout.
+    team_search = "https://op.gg/lol/multisearch/"
+    text_budget = 3800 if team_search in intro else 4000
+    if view.content_length() > text_budget:
         # Encoded Riot names can produce ten 500-character URLs.
         links = []
 
         def move_link(match):
+            # Keep team searches labelled by side. They can exceed a button's
+            # URL limit, so move the individual profile links instead.
+            if match.group(2).startswith(team_search):
+                return match.group(0)
             links.append(ui.Button(label=f"OP.GG {len(links)+1}", url=match.group(2)))
             return f"{match.group(1)} [#{len(links)}]"
 
         for item in list(view.walk_children()):
-            if isinstance(item, ui.TextDisplay) and view.content_length() > 4000:
+            if isinstance(item, ui.TextDisplay) and view.content_length() > text_budget:
                 item.content = re.sub(r"\[([^\]]+)\]\((https://op\.gg/[^)]+)\)", move_link, item.content)
         for start in range(0, len(links), 5):
             box.add_item(ui.ActionRow(*links[start:start+5]))

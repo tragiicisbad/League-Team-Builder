@@ -10,6 +10,14 @@ from draft_ranks import draft_snapshot
 _cache = {}
 
 
+class PanelLabels(dict):
+    """Keep the final approval snapshot separate from the link budget for rank text."""
+
+    def __init__(self, labels, profiles):
+        super().__init__(labels)
+        self.profiles = profiles
+
+
 async def labels(ids, approved, *, budget=1100):
     if not ids:
         return {}
@@ -29,7 +37,7 @@ async def labels(ids, approved, *, budget=1100):
                 _cache[url] = (rank or "N/A", time.monotonic() + (300 if rank else 20))
             while len(_cache) > 512:
                 _cache.pop(next(iter(_cache)))
-        return format_labels(ids, profiles, budget=budget)
+        return PanelLabels(format_labels(ids, profiles, budget=budget), profiles)
     except Exception:
         logging.warning("Optional queue Solo/Duo lookup unavailable")
         return {}
