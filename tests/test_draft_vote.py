@@ -21,8 +21,6 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         ns.update(team_generation_lock=asyncio.Lock(), generate_teams=AsyncMock(),
                   game_number=12, waitlist_queue={44: {}}, is_admin_member=lambda user: user.id == 99)
         self.d = d = await self.h.make_draft(ns, self.h.draft_channel())
-        d.channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
-            name=f"account{uid}", display_name="Same nickname")
         self.addCleanup(d.stop)
         ns["captain_draft"] = d
         self.assertEqual(d.captains, list(captains))
@@ -47,17 +45,6 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.d.format_vote)
         self.assertFalse(website_draft.active(self.d))
         return click
-
-    async def test_vote_shows_distinct_usernames_with_identical_long_prefixes(self):
-        prefix = "a" * 31
-        self.d.channel.guild.get_member.side_effect = lambda uid: SimpleNamespace(
-            name=prefix + str(uid), display_name="Same nickname")
-        await self.start()
-        text = self.read()
-        self.assertNotIn("<@", text)
-        self.assertNotIn("Same nickname", text)
-        for uid in self.d.roster:
-            self.assertIn(prefix + str(uid), text)
 
     async def test_board_is_complete_has_no_pick_advice_and_preserves_all_players(self):
         before = deepcopy(self.ns["player_queue"])
@@ -86,7 +73,7 @@ class Ballot(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not b.emoji for b in self.d.children))
         for team in (self.d.format_vote.offer.blue, self.d.format_vote.offer.red):
             for p in team:
-                line = next(s for s in text.splitlines() if f"account{p['discord_id']}" in s)
+                line = next(s for s in text.splitlines() if p["name"] in s)
                 role = p["assigned_role"]
                 self.assertIn(role, line)
                 self.assertIn(f"{p['role_ratings'][role]:,}", line)
