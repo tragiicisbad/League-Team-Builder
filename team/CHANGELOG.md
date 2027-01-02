@@ -11,12 +11,12 @@ Add the newest entry first. Edit mistakes or remove duplicate entries. If a chan
 - Follow-up — Future task ID or none
 ```
 
-## 2026-12-28 — cxal-draft-names-01 — Use Discord usernames throughout Captains Draft
-- By — @cxal-dev
+## 2027-01-02 — cxal-draft-names-01 — Use Discord usernames in the snake draft
+- By — @cxal-dev · PR #274
 - Public — skip
-- Changed — Discord and the private web room use account usernames for players, including paired picks, votes, bids and role choices. Keep captain notifications, player IDs, saved history and draft rules unchanged. Use a numbered placeholder if Discord cannot supply a username.
-- Verified — 1,340 offline tests, three local PostgreSQL suites and the web draft at four viewport sizes passed. Covered nickname changes, identical names, automatic picks and restart with a timed-out lookup.
-- Follow-up — Confirm presentation in the next natural Discord draft.
+- Changed — Show Discord account usernames from the first pick through role confirmation on the board, in private menus and in the captain web room. Preserve native turn notifications and earlier signup, bidding and vote screens.
+- Verified — 1,340 repository tests passed. Checked duplicate nicknames, cache misses, restart, long handles, paired picks and four browser widths with synthetic players.
+- Follow-up — Confirm native Discord rendering in a future natural draft.
 
 ## 2026-12-28 — cxal-queue-gap-01 — Review an Open Queue lane gap from the signup
 - By — @cxal-dev
